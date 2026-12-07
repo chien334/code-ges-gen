@@ -24,7 +24,7 @@ export function layer(
   },
 ) {
   const app = {
-    client: options.client ?? "opencode",
+    client: options.client ?? "codevista",
     version: options.version ?? "unknown",
     channel: options.channel ?? "local",
   }
@@ -33,9 +33,11 @@ export function layer(
     Layer.orDie,
     Layer.merge(Layer.succeed(References.MinimumLogLevel, Logging.minimumLogLevel())),
   )
-  if (!options.endpoint) return local
+  const endpoint = Otlp.resolveEndpoint(options.endpoint)
+  if (!endpoint) return local
+  const gated = { ...options, endpoint }
   const logs = Logger.layer(
-    [...Logging.loggers(app.channel === "local", app.channel), ...Otlp.loggers(options, app)],
+    [...Logging.loggers(app.channel === "local", app.channel), ...Otlp.loggers(gated, app)],
     { mergeWithExisting: false },
   ).pipe(
     Layer.provide(LayerNode.compile(filesystem)),
@@ -45,7 +47,7 @@ export function layer(
     Layer.orDie,
     Layer.merge(Layer.succeed(References.MinimumLogLevel, Logging.minimumLogLevel())),
   )
-  return Layer.merge(logs, Otlp.tracingLayer(options, app)).pipe(Layer.catchCause(() => local))
+  return Layer.merge(logs, Otlp.tracingLayer(gated, app)).pipe(Layer.catchCause(() => local))
 }
 
 // Layer.suspend: constructing the loggers eagerly at module scope performs

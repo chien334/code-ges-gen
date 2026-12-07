@@ -216,7 +216,11 @@ describe("web UI", () => {
           const fallback = yield* Effect.promise(() => fetch(`${origin}/workspace/example`))
           expect(yield* Effect.promise(() => fallback.text())).toContain("embedded")
           expect(fallback.headers.get("content-security-policy")).toContain("default-src 'self'")
-          expect(fallback.headers.get("content-security-policy")).toContain("connect-src * data: blob:")
+          expect(fallback.headers.get("content-security-policy")).toContain("img-src 'self' data: blob:")
+          expect(fallback.headers.get("content-security-policy")).toContain(
+            "connect-src 'self' http://localhost:* http://127.0.0.1:* http://[::1]:* ws://localhost:* ws://127.0.0.1:* ws://[::1]:* data: blob:",
+          )
+          expect(fallback.headers.get("content-security-policy")).not.toContain("connect-src *")
           expect(fallback.headers.get("content-security-policy")).toContain("worker-src 'self' blob:")
           expect(fallback.headers.get("content-security-policy")).toContain("frame-src 'self' blob:")
           expect(fallback.headers.get("content-security-policy")).toContain("object-src 'self' blob:")

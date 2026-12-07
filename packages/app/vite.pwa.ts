@@ -36,7 +36,7 @@ export function serviceWorker(directory: string) {
       },
     },
     workbox: {
-      // Workbox runs after Sentry's upload and cleanup, so do not publish an unuploaded map.
+      // Do not publish a service-worker sourcemap.
       sourcemap: false,
       globDirectory: directory,
       clientsClaim: false,
