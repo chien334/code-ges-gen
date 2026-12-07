@@ -265,8 +265,6 @@ export const DialogConnectProvider: Component<{
 
 const CLAUDE_CODE_SETUP_URL = "https://code.claude.com/docs/en/setup"
 
-const CONSOLE_URL = "https://opencode.ai/console"
-
 const STEP_CLASS =
   "flex flex-col items-start gap-5 px-2 text-[13px] font-[440] leading-5 tracking-[-0.04px] text-v2-text-text-muted"
 
@@ -279,10 +277,6 @@ const METHOD_ICON = {
   command: "terminal",
   external: "server",
 } as const satisfies Record<ProviderConnectMethod["type"], string>
-
-const providerNote = (id: string) => {
-  if (id === "opencode-go") return "dialog.provider.opencodeGo.tagline" as const
-}
 
 const rank = (id: string) => (popularProviders.includes(id) ? popularProviders.indexOf(id) : popularProviders.length)
 
@@ -297,15 +291,19 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
     filter: "",
   })
 
-  // MCP servers are connected and managed from the MCP dialog, not here. OpenCode Go connects through OpenCode, so
-  // it's only listed for people who already saved a Go key.
+  // MCP servers are connected and managed from the MCP dialog, not here. Hide legacy cloud OpenCode entries unless
+  // credentials already exist.
   const all = createMemo(() => {
     const query = store.filter.trim().toLowerCase()
 
     return integrations
       .list()
       .filter((row) => row.metadata?.source !== "mcp")
-      .filter((row) => row.id !== "opencode-go" || row.connections.some((item) => item.type === "credential"))
+      .filter(
+        (row) =>
+          (row.id !== "opencode-go" && row.id !== "opencode") ||
+          row.connections.some((item) => item.type === "credential"),
+      )
       .filter((row) => !query || `${row.id} ${row.name}`.toLowerCase().includes(query))
   })
 
@@ -440,13 +438,6 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
                               {language.t("dialog.provider.environmentOnly")}
                             </span>
                           </Show>
-                          <Show when={!disabled(provider) && !account() && providerNote(provider.id)}>
-                            {(key) => (
-                              <span class="min-w-0 shrink-[999] truncate font-[440] text-v2-text-text-muted">
-                                {language.t(key())}
-                              </span>
-                            )}
-                          </Show>
                           <Show when={account()}>
                             {(label) => (
                               <Badge data-slot="provider-connected" class="min-w-0 shrink truncate">
@@ -471,8 +462,25 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
             )}
           </For>
           <Show when={all().length === 0}>
-            <div class="flex h-24 items-center justify-center text-[13px] font-[440] text-v2-text-text-muted">
-              {language.t("dialog.provider.empty")}
+            <div class="flex flex-col items-center justify-center gap-1.5 px-4 py-6 text-center text-[13px] font-[440] text-v2-text-text-muted">
+              <Show
+                when={store.filter.trim().length > 0}
+                fallback={
+                  <>
+                    <p class="font-[530] text-v2-text-text-base">No local providers configured</p>
+                    <p>
+                      Configure Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible with an explicit{" "}
+                      <code class="text-v2-text-text-base">baseURL</code> in{" "}
+                      <code class="text-v2-text-text-base">codevista.json</code>.
+                    </p>
+                    <p>
+                      See <code class="text-v2-text-text-base">docs/local-providers.md</code> for examples.
+                    </p>
+                  </>
+                }
+              >
+                {language.t("dialog.provider.empty")}
+              </Show>
             </div>
           </Show>
         </div>
@@ -1034,20 +1042,7 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
 
     return (
       <form onSubmit={(event) => submitEntry(event, "apiKey")} class={STEP_CLASS}>
-        <p>
-          {language.t("provider.connect.console.serviceKeyDescription")}{" "}
-          <a
-            href={CONSOLE_URL}
-            class="inline-flex items-center gap-0.5 font-[530] text-v2-text-text-base hover:text-v2-text-text-muted"
-            onClick={(event) => {
-              event.preventDefault()
-              platform.openExternal(CONSOLE_URL)
-            }}
-          >
-            {language.t("provider.connect.console.key.console")}
-            <Icon name="arrow-up-right" size="small" class="text-v2-icon-icon-muted" />
-          </a>
-        </p>
+        <p>{language.t("provider.connect.console.serviceKeyDescription")}</p>
         <EntryField
           name="apiKey"
           label={language.t("provider.connect.console.key.label")}
@@ -1393,9 +1388,6 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
           <p>{language.t("provider.connect.console.noModels")}</p>
         </div>
         <StepActions>
-          <Button variant="ghost" onClick={() => platform.openExternal(CONSOLE_URL)}>
-            {language.t("provider.connect.console.openAgain")}
-          </Button>
           <Button
             variant="submit"
             disabled={input.body.refreshing}

@@ -41,7 +41,12 @@ const list = Effect.fn("cli.auth.list")(function* (input) {
     })),
   )
   if (rows.length === 0) {
-    process.stdout.write("No authenticated integrations" + EOL)
+    process.stdout.write(
+      [
+        "No authenticated integrations.",
+        "Local providers (ollama, vllm, lmstudio, openai-compatible, anthropic-compatible) are configured via codevista.json with an explicit baseURL.",
+      ].join(EOL) + EOL,
+    )
     return
   }
   const width = Math.max(...rows.map((row) => row.integration.length)) + 2

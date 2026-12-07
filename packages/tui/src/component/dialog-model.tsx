@@ -2,7 +2,8 @@ import type { ModelInfo } from "@codevista/client"
 import { createMemo, createSignal, Show } from "solid-js"
 import { useLocal } from "../context/local"
 import { DialogSelect } from "../ui/dialog-select"
-import { useDialog } from "../ui/dialog"
+import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
+import { useTheme } from "../context/theme"
 import { DialogIntegration } from "./dialog-integration"
 import { DialogVariant } from "./dialog-variant"
 import * as fuzzysort from "fuzzysort"
@@ -14,7 +15,7 @@ import { useNewDesigns } from "../config"
 import { DialogFreeModels } from "./dialog-model-free"
 import { FavoriteMarker, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
 
-const signInDefaults = new Map([["google-ai-plan", { modelID: "gemini-4-hydrogen", variant: "high" }]])
+const signInDefaults = new Map<string, { modelID: string; variant: string }>()
 
 /** After a sign-in: selects the provider's recommended model, or lists the models the integration just connected. */
 export function openAfterSignIn(
@@ -71,7 +72,7 @@ export function DialogModel(props: { integrationID?: string }) {
 }
 
 function DialogConnectedModels(props: {
-  // Lists only the models of this integration's providers, such as OpenCode's workspace and OpenCode Go.
+  // Lists only the models of this integration's providers.
   integrationID?: string
   onSelect: (providerID: string, modelID: string) => void
   onConnect: () => void
@@ -80,6 +81,7 @@ function DialogConnectedModels(props: {
   const newDesigns = useNewDesigns()
   const data = useData()
   const location = useLocation()
+  const theme = useTheme().surface("dialog")
   const [query, setQuery] = createSignal("")
   // Under new designs, favoriting does not reorder the list until the dialog is reopened.
   const favoritesAtOpen = [...local.model.favorite()]
@@ -92,9 +94,7 @@ function DialogConnectedModels(props: {
     if (newDesigns()) return favorite ? <FavoriteMarker /> : undefined
     return isFreeModel(model) ? "Free" : undefined
   }
-  // OpenCode's own free models get their own group at the end of the list instead of joining "OpenCode".
-  const freeGroup = (model: ModelInfo) =>
-    newDesigns() && !props.integrationID && model.providerID === "opencode" && isFreeModel(model)
+  const freeGroup = (_model: ModelInfo) => false
 
   const connected = useConnected()
   const providers = createMemo(
@@ -250,6 +250,15 @@ function DialogConnectedModels(props: {
       skipFilter={true}
       title={title()}
       current={local.model.standard()}
+      emptyView={
+        <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET} flexDirection="column" gap={1}>
+          <text fg={theme.text.muted}>No models configured.</text>
+          <text fg={theme.text.muted}>
+            Add a local provider (Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible) in codevista.json
+            with an explicit baseURL.
+          </text>
+        </box>
+      }
     />
   )
 }

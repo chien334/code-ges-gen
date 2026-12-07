@@ -10,13 +10,14 @@ import { createMemo, onCleanup, onMount, type Component, For, Show } from "solid
 import { useLocal, type ModelSelection } from "@/providers/models/selection"
 import { isFreeModel } from "@/providers/models/models"
 import { useIntegrations } from "@/providers/catalog/integrations"
+import { popularProviders } from "@/providers/catalog/order"
 import { decode64 } from "@/runtime/persistence/base64"
 import { useLanguage } from "@/runtime/i18n/language"
 import { ModelTooltip } from "./tooltip"
 
 type ModelState = ModelSelection
 
-const featuredProviders = ["opencode", "openai", "anthropic", "google", "github-copilot"]
+const featuredProviders = popularProviders
 
 const displayModelName = (name: string) => name.replace(/\s+(?:\(free\)|free)$/i, "")
 
@@ -36,8 +37,7 @@ export const DialogSelectModelUnpaid: Component<{ model?: ModelState }> = (props
     return c ? `${c.provider.id}:${c.id}` : undefined
   })
 
-  const providerName = (provider: { id: string; name: string }) =>
-    provider.id === "opencode" ? language.t("provider.connect.opencode.name") : provider.name
+  const providerName = (provider: { id: string; name: string }) => provider.name
 
   const freeModels = createMemo(() => model.list().filter(isFreeModel))
 
@@ -98,7 +98,20 @@ export const DialogSelectModelUnpaid: Component<{ model?: ModelState }> = (props
                   {language.t("dialog.model.unpaid.freeModels.title")}
                 </div>
               </div>
-              <For each={freeModels()}>
+              <Show
+                when={freeModels().length > 0}
+                fallback={
+                  <div class="flex w-full flex-col gap-1 px-3 py-2 text-[13px] font-[440] leading-5 tracking-[-0.04px] text-v2-text-text-muted">
+                    <p>No local models configured yet.</p>
+                    <p>
+                      Add Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible in{" "}
+                      <code class="text-v2-text-text-base">codevista.json</code> (see{" "}
+                      <code class="text-v2-text-text-base">docs/local-providers.md</code>).
+                    </p>
+                  </div>
+                }
+              >
+                <For each={freeModels()}>
                 {(item) => (
                   <Tooltip
                     class="w-full"
@@ -131,7 +144,8 @@ export const DialogSelectModelUnpaid: Component<{ model?: ModelState }> = (props
                     </button>
                   </Tooltip>
                 )}
-              </For>
+                </For>
+              </Show>
             </div>
 
             <div class="flex w-full flex-col">
@@ -172,11 +186,6 @@ export const DialogSelectModelUnpaid: Component<{ model?: ModelState }> = (props
                         />
                         <span class="flex min-w-0 flex-col">
                           <span class="truncate">{providerName(provider)}</span>
-                          <Show when={provider.id === "opencode"}>
-                            <span class="truncate font-[440] text-v2-text-text-muted">
-                              {language.t("dialog.provider.opencode.note")}
-                            </span>
-                          </Show>
                         </span>
                       </button>
                     )}

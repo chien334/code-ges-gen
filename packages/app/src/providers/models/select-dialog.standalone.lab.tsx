@@ -27,7 +27,7 @@ function makeModel(input: {
     api: {
       id: input.id,
       url: `https://api.${input.providerID}.example/v1`,
-      npm: `@codevista/ai/providers/${input.providerID}`,
+      npm: "@codevista/ai/providers/openai-compatible",
     },
     name: input.name,
     family: input.family,
@@ -174,7 +174,7 @@ const goUsage = (percents: [number, number, number], limited = false): UsageLimi
   })
 
   return {
-    workspace: { id: "wrk_lab", name: "Personal", usageURL: "https://opencode.ai/workspace/wrk_lab/usage" },
+    workspace: { id: "wrk_lab", name: "Personal", usageURL: "http://localhost:11434" },
     go: { rolling: window(percents[0], 2), weekly: window(percents[1], 96), monthly: window(percents[2], 432) },
     budgets: [],
   }

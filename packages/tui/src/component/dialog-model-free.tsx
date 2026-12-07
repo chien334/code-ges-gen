@@ -4,6 +4,8 @@ import { useData } from "../context/data"
 import { useLocal } from "../context/local"
 import { useLocation } from "../context/location"
 import { modelPreferenceKey } from "../model-preference"
+import { useTheme } from "../context/theme"
+import { DIALOG_LIST_INSET } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
 import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites } from "./model-options"
 
@@ -15,6 +17,7 @@ export function DialogFreeModels(props: {
   const local = useLocal()
   const data = useData()
   const location = useLocation()
+  const theme = useTheme().surface("dialog")
   const [query, setQuery] = createSignal("")
   // Favoriting does not reorder the list until the dialog is reopened.
   const favoritePriority = new Set(local.model.favorite().map(modelPreferenceKey))
@@ -54,9 +57,18 @@ export function DialogFreeModels(props: {
 
   return (
     <DialogSelect
-      title="Free models"
-      description="Connect a provider for access to more models"
+      title="Select model"
+      description="Configure a local provider in codevista.json (Ollama, vLLM, LM Studio, OpenAI-compatible, Anthropic-compatible)"
       options={options()}
+      emptyView={
+        <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET} flexDirection="column" gap={1}>
+          <text fg={theme.text.muted}>No local models configured.</text>
+          <text fg={theme.text.muted}>
+            Add Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible in codevista.json with an explicit
+            baseURL.
+          </text>
+        </box>
+      }
       actions={[
         {
           command: "model.dialog.provider",

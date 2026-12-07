@@ -47,14 +47,12 @@ import {
 } from "../util/form"
 
 const INTEGRATION_PRIORITY: Record<string, number> = {
-  opencode: 0,
-  "opencode-go": 1,
-  "google-ai-plan": 2,
-  openai: 3,
-  anthropic: 4,
-  "claude-agent": 5,
-  "github-copilot": 6,
-  google: 7,
+  ollama: 0,
+  vllm: 1,
+  lmstudio: 2,
+  "openai-compatible": 3,
+  "openai-compatible-responses": 4,
+  "anthropic-compatible": 5,
 }
 
 type ConnectMethod = Exclude<IntegrationInfo["methods"][number], { type: "env" }>
@@ -68,10 +66,14 @@ const SUBMIT = Symbol("submit")
 // Device-flow codes such as "R283-GOUEO"; when present they are copied instead of the URL.
 const OAUTH_CODE = /[A-Z0-9]{4}-[A-Z0-9]{4,5}/
 
-// OpenCode Go connects through OpenCode, so it's only listed for people who already saved a Go key.
+// Hide legacy cloud OpenCode entries unless credentials already exist.
 export function integrationOptions(list: IntegrationInfo[]) {
   return list
-    .filter((integration) => integration.id !== "opencode-go" || credentialConnections(integration).length > 0)
+    .filter(
+      (integration) =>
+        (integration.id !== "opencode-go" && integration.id !== "opencode") ||
+        credentialConnections(integration).length > 0,
+    )
     .toSorted(
       (a, b) =>
         (INTEGRATION_PRIORITY[a.id] ?? 99) - (INTEGRATION_PRIORITY[b.id] ?? 99) ||
@@ -164,8 +166,12 @@ export function DialogIntegration(
       title="Connect an integration"
       options={options()}
       emptyView={
-        <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No integrations available</text>
+        <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET} flexDirection="column" gap={1}>
+          <text fg={theme.text.muted}>No local providers configured.</text>
+          <text fg={theme.text.muted}>
+            Configure Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible in codevista.json with an
+            explicit baseURL.
+          </text>
         </box>
       }
       noMatchView={

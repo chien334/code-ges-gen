@@ -19,14 +19,12 @@ import {
 } from "./shared"
 
 const integrationPriority = new Map([
-  ["opencode-go", 0],
-  ["opencode", 1],
-  ["google-ai-plan", 2],
-  ["openai", 3],
-  ["anthropic", 4],
-  ["claude-agent", 5],
-  ["github-copilot", 6],
-  ["google", 7],
+  ["ollama", 0],
+  ["vllm", 1],
+  ["lmstudio", 2],
+  ["openai-compatible", 3],
+  ["openai-compatible-responses", 4],
+  ["anthropic-compatible", 5],
 ])
 
 export default Runtime.handler(
@@ -73,18 +71,23 @@ const findIntegration = Effect.fn("cli.auth.login.integration")(function* (clien
   const integrations = yield* loadIntegrations(client)
   if (target) return yield* resolveIntegration(integrations, target)
   const choices = loginChoices(integrations)
-  if (choices.length === 0) return yield* Effect.fail(new Error("No authentication integrations are available"))
+  if (choices.length === 0)
+    return yield* Effect.fail(
+      new Error(
+        "No authentication integrations are available. Configure local providers (ollama, vllm, lmstudio, openai-compatible, anthropic-compatible) in codevista.json with an explicit baseURL (see docs/local-providers.md).",
+      ),
+    )
   const id = yield* prompt<string>(() => selectIntegration(choices))
   return yield* resolveIntegration(integrations, id)
 })
 
-// OpenCode Go connects through OpenCode, so it's only offered to people who already saved a Go key.
+// Hide legacy cloud OpenCode entries unless credentials already exist.
 export function loginChoices(integrations: IntegrationInfo[]): IntegrationChoice[] {
   return integrations
     .filter((integration) => connectMethods(integration).length > 0)
     .filter(
       (integration) =>
-        integration.id !== "opencode-go" ||
+        (integration.id !== "opencode-go" && integration.id !== "opencode") ||
         integration.connections.some((connection) => connection.type === "credential"),
     )
     .toSorted(
