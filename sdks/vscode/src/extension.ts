@@ -5,6 +5,7 @@ import { getConfig, resolveLocale } from "./config.js";
 import { CODEVISTA_DIFF_SCHEME, CodeVistaDiffProvider, DiffRequest } from "./diff.js";
 import { LocalServerManager, validateServerUrl } from "./server.js";
 import { CodeVistaSidebarProvider } from "./sidebar.js";
+import { formatWorkflowCommand, WORKFLOW_QUICK_ITEMS, WorkflowQuickItem } from "./workflows.js";
 
 export const TERMINAL_NAME = "CodeVista";
 export const ACP_TERMINAL_NAME = "CodeVista ACP";
@@ -138,6 +139,10 @@ export function activate(context: vscode.ExtensionContext) {
     await startAcpSession();
   });
 
+  const runWorkflowDisposable = vscode.commands.registerCommand("codevista.runWorkflow", async () => {
+    await runWorkflowCommand();
+  });
+
   context.subscriptions.push(
     outputChannel,
     serverManager,
@@ -153,6 +158,7 @@ export function activate(context: vscode.ExtensionContext) {
     restartServerDisposable,
     openDiffDisposable,
     startAcpDisposable,
+    runWorkflowDisposable,
   );
 
   async function requireBinaryPath(): Promise<string | undefined> {
@@ -246,6 +252,52 @@ export function activate(context: vscode.ExtensionContext) {
     terminal.show();
     terminal.sendText(formatShellCommand(binaryPath, ["acp"]));
     vscode.window.showInformationMessage(vscode.l10n.t("Started CodeVista ACP server in terminal."));
+  }
+
+  async function runWorkflowCommand() {
+    const picks: Array<vscode.QuickPickItem & { readonly item: WorkflowQuickItem }> = WORKFLOW_QUICK_ITEMS.map(
+      (item) => ({
+        label: vscode.l10n.t(item.labelKey),
+        description: item.command,
+        detail: vscode.l10n.t(item.descriptionKey),
+        item,
+      }),
+    );
+
+    const selected = await vscode.window.showQuickPick(picks, {
+      placeHolder: vscode.l10n.t("Select a CodeVista workflow or SDLC command"),
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!selected) {
+      return;
+    }
+
+    const userInput = selected.item.needsInput
+      ? await vscode.window.showInputBox({
+          prompt: vscode.l10n.t(selected.item.inputPromptKey ?? "Describe the task or target (optional)"),
+          placeHolder: vscode.l10n.t(selected.item.inputPlaceholderKey ?? "e.g., Add OAuth2 login flow"),
+        })
+      : "";
+    if (selected.item.needsInput && userInput === undefined) {
+      return;
+    }
+
+    const formatted = formatWorkflowCommand(selected.item.command, userInput);
+    const existingTerminal = findCodeVistaTerminal();
+    if (existingTerminal) {
+      existingTerminal.show(false);
+      existingTerminal.sendText(formatted, true);
+      return;
+    }
+
+    await openTerminal();
+    const createdTerminal = findCodeVistaTerminal();
+    if (!createdTerminal) {
+      return;
+    }
+    createdTerminal.show(false);
+    createdTerminal.sendText(formatted, true);
   }
 }
 

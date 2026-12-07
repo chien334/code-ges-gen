@@ -11,6 +11,7 @@
   "cmd.restartServer.title": "CodeVista: Restart Local Server",
   "cmd.openDiff.title": "CodeVista: Open Diff",
   "cmd.startAcp.title": "CodeVista: Start ACP Server",
+  "command.runWorkflow.title": "CodeVista: Run Workflow...",
   "config.title": "CodeVista",
   "config.binaryPath.description": "Custom path to the CodeVista CLI binary. Leave empty to use the bundled binary or PATH lookup.",
   "config.serverUrl.description": "Optional local or allowlisted CodeVista server URL passed via --server.",

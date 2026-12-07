@@ -11,6 +11,7 @@
   "cmd.restartServer.title": "CodeVista: Khởi động lại máy chủ cục bộ",
   "cmd.openDiff.title": "CodeVista: Mở so sánh thay đổi (Diff)",
   "cmd.startAcp.title": "CodeVista: Khởi động máy chủ ACP",
+  "command.runWorkflow.title": "CodeVista: Chạy quy trình (Workflow)...",
   "config.title": "CodeVista",
   "config.binaryPath.description": "Đường dẫn tùy chỉnh tới tệp thực thi CodeVista CLI. Để trống để dùng bản đóng gói sẵn hoặc tìm trong PATH.",
   "config.serverUrl.description": "URL máy chủ CodeVista cục bộ hoặc trong danh sách cho phép (truyền qua --server).",
