@@ -17,6 +17,8 @@ export interface BrokerConfig {
   bootstrapAdminPassword: string | null;
   bootstrapAdminName: string;
   langfusePublicUrl: string | null;
+  allowedUpstreamHosts: string[];
+  allowExternalUpstream: boolean;
   trustProxy: boolean;
   rateLimitIpMax: number;
   rateLimitEmailMax: number;
@@ -33,6 +35,18 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
+}
+
+function parseHostList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((item) => item.trim().toLowerCase())
+        .filter((item) => item.length > 0),
+    ),
+  );
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): BrokerConfig {
@@ -61,6 +75,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     bootstrapAdminPassword: env.BOOTSTRAP_ADMIN_PASSWORD || null,
     bootstrapAdminName: env.BOOTSTRAP_ADMIN_NAME?.trim() || "CodeVista Admin",
     langfusePublicUrl: env.LANGFUSE_PUBLIC_URL?.trim() ? trimTrailingSlash(env.LANGFUSE_PUBLIC_URL.trim()) : null,
+    allowedUpstreamHosts: parseHostList(env.ALLOWED_UPSTREAM_HOSTS),
+    allowExternalUpstream: env.ALLOW_EXTERNAL_UPSTREAM === "true" || env.ALLOW_EXTERNAL_UPSTREAM === "1",
     trustProxy: env.TRUST_PROXY === "true" || env.TRUST_PROXY === "1",
     rateLimitIpMax: parsePositiveInt(env.RATE_LIMIT_IP_MAX, 20),
     rateLimitEmailMax: parsePositiveInt(env.RATE_LIMIT_EMAIL_MAX, 10),

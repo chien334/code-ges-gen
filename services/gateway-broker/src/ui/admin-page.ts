@@ -26,7 +26,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       tab_users: "Users",
       tab_teams: "Teams",
       tab_sessions: "Active Sessions / Keys",
-      tab_models: "Internal Models",
+      tab_models: "AI Router / Models",
       tab_audit: "Masked I/O Audit Logs",
       tab_events: "Admin Events",
       litellm_health: "LiteLLM Gateway",
@@ -49,7 +49,10 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       revoke: "Revoke",
       delete: "Delete",
       create_team: "Create Team",
-      add_model: "Add Internal Model",
+      add_model: "Add Model / Key",
+      discover_models: "Discover /models",
+      pool_banner: "Multi-user key pool: add multiple API keys under the same Model Name for automatic rotation, retries & 429 cooldown (LiteLLM router). For subscription OAuth accounts, connect 9Router at http://9router:20128/v1.",
+      pool_badge: "keys in pool",
       apply: "Apply",
       reset: "Reset",
       prev: "Previous",
@@ -77,7 +80,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       col_expires: "Expires",
       col_model_name: "Model Name",
       col_upstream: "LiteLLM Target",
-      col_api_base: "Internal API Base",
+      col_api_base: "API Base URL",
       col_time: "Timestamp",
       col_user: "User",
       col_tokens: "Tokens",
@@ -89,7 +92,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       col_action: "Action",
       col_target: "Target",
       col_details: "Details",
-      model_hint: "Only private RFC1918 IPs, loopback, Docker service names (e.g. ollama, vllm, mock-llm), host.docker.internal, *.local, *.internal, *.lan are allowed.",
+      model_hint: "Allows private RFC1918 IPs, loopback, Docker services (ollama, vllm, 9router, mock-llm), *.local/*.internal/*.lan, plus HTTPS hosts allowlisted via ALLOWED_UPSTREAM_HOSTS.",
       confirm_revoke_user: "Revoke all active refresh tokens and virtual keys for this user across all devices?",
       confirm_revoke_session: "Revoke this active session and its virtual key?",
       confirm_delete_model: "Delete this model from LiteLLM?"
@@ -109,7 +112,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       tab_users: "Người dùng",
       tab_teams: "Nhóm",
       tab_sessions: "Phiên / Khóa hoạt động",
-      tab_models: "Mô hình nội bộ",
+      tab_models: "AI Router / Mô hình",
       tab_audit: "Nhật ký I/O đã che",
       tab_events: "Sự kiện quản trị",
       litellm_health: "Cổng LiteLLM",
@@ -132,7 +135,10 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       revoke: "Thu hồi",
       delete: "Xóa",
       create_team: "Tạo nhóm",
-      add_model: "Thêm mô hình nội bộ",
+      add_model: "Thêm mô hình / Key",
+      discover_models: "Quét danh sách /models",
+      pool_banner: "Chia tải nhiều người dùng (kiểu 9Router): thêm nhiều API key cùng một Tên mô hình để tự xoay vòng, retry & cooldown khi 429. Hoặc nối 9Router nội bộ tại http://9router:20128/v1.",
+      pool_badge: "key trong pool",
       apply: "Lọc",
       reset: "Đặt lại",
       prev: "Trước",
@@ -160,7 +166,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       col_expires: "Hết hạn",
       col_model_name: "Tên mô hình",
       col_upstream: "Đích LiteLLM",
-      col_api_base: "API Base nội bộ",
+      col_api_base: "API Base URL",
       col_time: "Thời gian",
       col_user: "Người dùng",
       col_tokens: "Token",
@@ -172,7 +178,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
       col_action: "Hành động",
       col_target: "Đối tượng",
       col_details: "Chi tiết",
-      model_hint: "Chỉ cho phép IP RFC1918 nội bộ, loopback, tên dịch vụ Docker (vd: ollama, vllm, mock-llm), host.docker.internal, *.local, *.internal, *.lan.",
+      model_hint: "Cho phép IP nội bộ RFC1918, loopback, dịch vụ Docker (ollama, vllm, 9router, mock-llm), *.local/*.internal/*.lan, và domain HTTPS đã khai báo trong ALLOWED_UPSTREAM_HOSTS.",
       confirm_revoke_user: "Thu hồi toàn bộ refresh token và virtual key của người dùng này trên mọi thiết bị?",
       confirm_revoke_session: "Thu hồi phiên và virtual key này?",
       confirm_delete_model: "Xóa mô hình này khỏi LiteLLM?"
@@ -795,13 +801,53 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
   }
 
   function openAddModelDialog() {
-    var nameIn = el("input", { type: "text", required: "true", placeholder: "qwen2.5-coder-32b" });
-    var targetIn = el("input", { type: "text", required: "true", placeholder: "openai/qwen2.5-coder-32b" });
+    var nameIn = el("input", { type: "text", required: "true", placeholder: "qwen3-coder-flash" });
+    var targetIn = el("input", { type: "text", required: "true", placeholder: "openai/qwen3-coder-flash" });
     var apiBaseIn = el("input", { type: "url", required: "true", placeholder: "http://192.168.82.50:11434/v1" });
-    var apiKeyIn = el("input", { type: "password", placeholder: "optional internal token" });
+    var apiKeyIn = el("input", { type: "password", placeholder: "API key (encrypted in LiteLLM DB)" });
     var rpmIn = el("input", { type: "number", min: "1" });
     var tpmIn = el("input", { type: "number", min: "1" });
     var errEl = el("div", { className: "hidden" });
+    var discoveredSel = el("select", { className: "hidden" });
+    discoveredSel.addEventListener("change", function() {
+      var picked = discoveredSel.value;
+      if (!picked) return;
+      nameIn.value = picked;
+      targetIn.value = "openai/" + picked;
+    });
+    var discoverBtn = el("button", {
+      type: "button",
+      className: "btn-sm",
+      textContent: t("discover_models"),
+      onClick: async function() {
+        errEl.className = "hidden";
+        var base = apiBaseIn.value.trim();
+        if (!base) {
+          errEl.className = "alert alert-error";
+          errEl.textContent = "API Base URL is required";
+          return;
+        }
+        discoverBtn.disabled = true;
+        try {
+          var res = await apiFetch("/admin/api/models/discover", {
+            method: "POST",
+            body: JSON.stringify({ api_base: base, api_key: apiKeyIn.value || undefined })
+          });
+          var list = res.models || [];
+          discoveredSel.textContent = "";
+          discoveredSel.appendChild(el("option", { value: "", textContent: "-- " + list.length + " models found --" }));
+          list.forEach(function(id) {
+            discoveredSel.appendChild(el("option", { value: id, textContent: id }));
+          });
+          discoveredSel.className = "";
+        } catch (err) {
+          errEl.className = "alert alert-error";
+          errEl.textContent = err.message;
+        } finally {
+          discoverBtn.disabled = false;
+        }
+      }
+    });
 
     var form = el("form", {
       onSubmit: async function(e) {
@@ -829,10 +875,11 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
     }, [
       el("p", { className: "muted", textContent: t("model_hint") }),
       errEl,
+      el("div", { className: "field" }, [el("label", { textContent: t("col_api_base") }), apiBaseIn]),
+      el("div", { className: "field" }, [el("label", { textContent: "API Key" }), apiKeyIn]),
+      el("div", { className: "field", style: "display:flex; gap:8px; align-items:center;" }, [discoverBtn, discoveredSel]),
       el("div", { className: "field" }, [el("label", { textContent: t("col_model_name") }), nameIn]),
       el("div", { className: "field" }, [el("label", { textContent: t("col_upstream") }), targetIn]),
-      el("div", { className: "field" }, [el("label", { textContent: t("col_api_base") }), apiBaseIn]),
-      el("div", { className: "field" }, [el("label", { textContent: "API Key (optional)" }), apiKeyIn]),
       el("div", { className: "field" }, [el("label", { textContent: "RPM" }), rpmIn]),
       el("div", { className: "field" }, [el("label", { textContent: "TPM" }), tpmIn]),
       el("button", { type: "submit", className: "btn-primary", textContent: t("save") })
@@ -841,11 +888,22 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
   }
 
   function renderModelsTab() {
+    var poolCounts = {};
+    state.models.forEach(function(m) {
+      poolCounts[m.model_name] = (poolCounts[m.model_name] || 0) + 1;
+    });
     var tbody = el("tbody", null, state.models.length === 0
       ? [el("tr", null, [el("td", { colspan: "5", className: "muted", textContent: t("no_data") })])]
       : state.models.map(function(m) {
+          var count = poolCounts[m.model_name] || 1;
+          var nameCell = count > 1
+            ? el("td", { className: "mono" }, [
+                document.createTextNode(m.model_name + " "),
+                el("span", { className: "badge", textContent: count + "x" })
+              ])
+            : el("td", { className: "mono", textContent: m.model_name });
           return el("tr", null, [
-            el("td", { className: "mono", textContent: m.model_name }),
+            nameCell,
             el("td", { className: "mono", textContent: m.litellm_model }),
             el("td", { className: "mono", textContent: m.api_base || "-" }),
             el("td", { className: "mono", textContent: (m.rpm ?? "-") + " / " + (m.tpm ?? "-") }),
@@ -874,6 +932,7 @@ export function renderAdminPage(opts: { lang: UiLang; cspNonce: string }): strin
         el("h2", { style: "margin:0; font-size:1.1rem;", textContent: t("tab_models") }),
         el("button", { type: "button", className: "btn-primary btn-sm", textContent: t("add_model"), onClick: openAddModelDialog })
       ]),
+      el("p", { className: "muted", style: "margin:0 0 12px 0; font-size:0.85rem;", textContent: t("pool_banner") }),
       el("div", { className: "table-wrapper", tabindex: "0", role: "region", "aria-label": t("tab_models") }, [
         el("table", null, [
           el("thead", null, [

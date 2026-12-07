@@ -153,6 +153,8 @@ services:
       PUBLIC_GATEWAY_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL must be set}/v1
       LANGFUSE_PUBLIC_URL: ${LANGFUSE_PUBLIC_URL:?LANGFUSE_PUBLIC_URL must be set}
       LANGFUSE_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-codevista-main}
+      ALLOWED_UPSTREAM_HOSTS: ${ALLOWED_UPSTREAM_HOSTS:-}
+      ALLOW_EXTERNAL_UPSTREAM: ${ALLOW_EXTERNAL_UPSTREAM:-false}
       ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-28800}
       REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-1209600}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-30}
@@ -319,6 +321,21 @@ services:
       retries: 20
       start_period: 30s
 
+  # Optional 9Router upstream pool (multi-account OAuth/combo/RTK saver behind LiteLLM).
+  # Start with: docker compose --profile 9router up -d
+  # Then add models in CodeVista Admin (/admin) with api_base=http://9router:20128/v1
+  9router:
+    image: ${NINEROUTER_IMAGE:-decolua/9router:latest}
+    profiles: ["9router"]
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "${NINEROUTER_BIND:-127.0.0.1}:${NINEROUTER_PORT:-20128}:20128"
+    volumes:
+      - ninerouter_data:/data
+    networks:
+      - gateway-internal
+
   mock-llm:
     image: oven/bun:1-slim
     profiles: ["test"]
@@ -356,3 +373,4 @@ volumes:
   minio_data:
   caddy_data:
   caddy_config:
+  ninerouter_data:

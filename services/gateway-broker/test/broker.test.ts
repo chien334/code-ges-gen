@@ -1561,4 +1561,43 @@ describe("CodeVista Gateway Broker", () => {
       await mockLitellmServer.stop(true);
     }
   });
+
+  test("upstream allowlist permits explicit HTTPS domains while keeping defaults & metadata IPs blocked", () => {
+    expect(validateInternalApiBase("https://ws-1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1").ok).toBe(false);
+    expect(
+      validateInternalApiBase("https://ws-1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", {
+        allowedUpstreamHosts: ["ws-1.ap-southeast-1.maas.aliyuncs.com"],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateInternalApiBase("https://ws-2.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", {
+        allowedUpstreamHosts: ["*.maas.aliyuncs.com"],
+      }).ok,
+    ).toBe(true);
+    // Non-HTTPS external host rejected even when allowlisted
+    expect(
+      validateInternalApiBase("http://ws-1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", {
+        allowedUpstreamHosts: ["ws-1.ap-southeast-1.maas.aliyuncs.com"],
+      }).ok,
+    ).toBe(false);
+    // Unlisted external host still rejected
+    expect(
+      validateInternalApiBase("https://api.openai.com/v1", {
+        allowedUpstreamHosts: ["*.maas.aliyuncs.com"],
+      }).ok,
+    ).toBe(false);
+    // Cloud metadata IPs always blocked even if allowExternalUpstream is true
+    expect(
+      validateInternalApiBase("http://169.254.169.254/latest/meta-data", {
+        allowExternalUpstream: true,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateInternalApiBase("http://100.100.100.200/latest/meta-data", {
+        allowExternalUpstream: true,
+      }).ok,
+    ).toBe(false);
+    // 9Router internal Docker service name is always allowed
+    expect(validateInternalApiBase("http://9router:20128/v1").ok).toBe(true);
+  });
 });

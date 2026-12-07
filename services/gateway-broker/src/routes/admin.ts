@@ -650,6 +650,58 @@ export async function handleAdminRoute(
     return jsonResponse({ models });
   }
 
+  // POST /admin/api/models/discover (fetch OpenAI-compatible GET /models list without logging/storing key)
+  if (method === "POST" && path === "/admin/api/models/discover") {
+    const body = await readJsonBody(req);
+    if (!body) return jsonResponse({ error: "invalid_request" }, 400);
+
+    const validatedBase = validateInternalApiBase(body.api_base, {
+      allowedUpstreamHosts: config.allowedUpstreamHosts,
+      allowExternalUpstream: config.allowExternalUpstream,
+    });
+    if (!validatedBase.ok) {
+      return jsonResponse({ error: "invalid_api_base", message: validatedBase.error }, 400);
+    }
+
+    const rawApiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
+    const modelsUrl = validatedBase.url.endsWith("/models") ? validatedBase.url : `${validatedBase.url}/models`;
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (rawApiKey) headers.Authorization = `Bearer ${rawApiKey}`;
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const res = await fetch(modelsUrl, {
+          method: "GET",
+          headers,
+          redirect: "error",
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          return jsonResponse(
+            { error: "upstream_error", message: `Upstream /models returned HTTP ${res.status}` },
+            502,
+          );
+        }
+        const payload = (await res.json()) as { data?: Array<{ id?: unknown }> };
+        const ids = Array.from(
+          new Set(
+            (Array.isArray(payload?.data) ? payload.data : [])
+              .map((item) => (typeof item?.id === "string" ? item.id.trim() : ""))
+              .filter((id) => id.length > 0),
+          ),
+        ).sort();
+        return jsonResponse({ models: ids, api_base: validatedBase.url });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to reach upstream /models";
+      return jsonResponse({ error: "upstream_error", message: msg }, 502);
+    }
+  }
+
   // POST /admin/api/models
   if (method === "POST" && path === "/admin/api/models") {
     const body = await readJsonBody(req);
@@ -675,7 +727,10 @@ export async function handleAdminRoute(
       );
     }
 
-    const validatedBase = validateInternalApiBase(rawApiBase);
+    const validatedBase = validateInternalApiBase(rawApiBase, {
+      allowedUpstreamHosts: config.allowedUpstreamHosts,
+      allowExternalUpstream: config.allowExternalUpstream,
+    });
     if (!validatedBase.ok) {
       return jsonResponse({ error: "invalid_api_base", message: validatedBase.error }, 400);
     }

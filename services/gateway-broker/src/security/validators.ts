@@ -247,7 +247,33 @@ function isAllowedIPv6(rawHost: string): boolean {
   return false;
 }
 
-export function validateInternalApiBase(raw: unknown): { ok: true; url: string } | { ok: false; error: string } {
+export interface UpstreamValidationOptions {
+  allowedUpstreamHosts?: readonly string[];
+  allowExternalUpstream?: boolean;
+}
+
+function isHostAllowlisted(host: string, allowlist: readonly string[]): boolean {
+  for (const rawRule of allowlist) {
+    const rule = rawRule.trim().toLowerCase();
+    if (!rule) continue;
+    if (rule.startsWith("*.")) {
+      const suffix = rule.slice(1); // ".example.com"
+      if (suffix.length > 2 && host.endsWith(suffix) && host.length > suffix.length) {
+        return true;
+      }
+      continue;
+    }
+    if (host === rule) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function validateInternalApiBase(
+  raw: unknown,
+  options?: UpstreamValidationOptions,
+): { ok: true; url: string } | { ok: false; error: string } {
   if (typeof raw !== "string") {
     return { ok: false, error: "api_base must be a URL string" };
   }
@@ -319,8 +345,20 @@ export function validateInternalApiBase(raw: unknown): { ok: true; url: string }
     return { ok: true, url: trimmed.replace(/\/+$/, "") };
   }
 
+  const allowedList = options?.allowedUpstreamHosts ?? [];
+  const externalAllowed = options?.allowExternalUpstream === true || isHostAllowlisted(host, allowedList);
+  if (externalAllowed) {
+    if (parsed.protocol !== "https:") {
+      return {
+        ok: false,
+        error: `External upstream host "${host}" must use https://`,
+      };
+    }
+    return { ok: true, url: trimmed.replace(/\/+$/, "") };
+  }
+
   return {
     ok: false,
-    error: `External domain "${host}" is forbidden; only internal/private hosts, RFC1918 IPs, Docker service names, host.docker.internal, *.local, *.internal, and *.lan are allowed`,
+    error: `External domain "${host}" is forbidden; allowlist it via ALLOWED_UPSTREAM_HOSTS or use an internal host (RFC1918 IP, Docker service, host.docker.internal, *.local, *.internal, *.lan)`,
   };
 }
