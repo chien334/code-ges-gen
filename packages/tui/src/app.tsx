@@ -115,6 +115,15 @@ import { ClientMcp } from "./context/client-mcp"
 import { PanelProvider, usePanel } from "./context/panel"
 import { SessionFrame } from "./component/session-frame"
 import { createTuiClipboard } from "./clipboard"
+import {
+  getTuiLocale,
+  LOCALE_LABELS,
+  parseLocaleArg,
+  resolveTuiLocale,
+  setTuiLocale,
+  t,
+  type SupportedLocale,
+} from "./i18n"
 
 const appGlobalBindingCommands = ["session.list", "session.new", "open.menu", "terminal.suspend"] as const
 
@@ -215,6 +224,12 @@ export type TuiInput = {
 }
 
 export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+  setTuiLocale(
+    resolveTuiLocale({
+      flag: parseLocaleArg(process.argv),
+      env: input.environment ? { ...process.env, ...input.environment } : process.env,
+    }),
+  )
   const log = input.log ?? (() => {})
   const global = yield* Global.Service
   const config = Config.resolve(yield* Effect.tryPromise(() => input.config.get()), {
@@ -770,6 +785,7 @@ function App() {
   })
 
   const connected = useConnected()
+  const [locale, setLocale] = createSignal<SupportedLocale>(getTuiLocale())
   const appCommands = createMemo(() =>
     [
       {
@@ -1172,6 +1188,22 @@ function App() {
         slash: { name: "themes" },
         run: () => {
           dialog.replace(() => <DialogThemeList />)
+        },
+        category: "System",
+      },
+      {
+        name: "app.language.toggle",
+        title: `${t("tui.language.title", undefined, locale())}: ${LOCALE_LABELS[locale() === "en" ? "vi" : "en"]}`,
+        slash: { name: "language" },
+        run: () => {
+          const next = locale() === "en" ? "vi" : "en"
+          setTuiLocale(next)
+          setLocale(next)
+          toast.show({
+            variant: "info",
+            message: t("tui.language.applied", { language: LOCALE_LABELS[next] }, next),
+          })
+          dialog.clear()
         },
         category: "System",
       },

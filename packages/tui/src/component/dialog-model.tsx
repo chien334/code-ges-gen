@@ -14,6 +14,7 @@ import { useLocation } from "../context/location"
 import { useNewDesigns } from "../config"
 import { DialogFreeModels } from "./dialog-model-free"
 import { FavoriteMarker, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
+import { t } from "../i18n"
 
 const signInDefaults = new Map<string, { modelID: string; variant: string }>()
 
@@ -216,7 +217,7 @@ function DialogConnectedModels(props: {
     () =>
       (props.integrationID &&
         data.location.integration.list(location.ref)?.find((item) => item.id === props.integrationID)?.name) ||
-      "Select model",
+      t("tui.model.title"),
   )
 
   return (
@@ -252,11 +253,8 @@ function DialogConnectedModels(props: {
       current={local.model.standard()}
       emptyView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET} flexDirection="column" gap={1}>
-          <text fg={theme.text.muted}>No models configured.</text>
-          <text fg={theme.text.muted}>
-            Add a local provider (Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible) in codevista.json
-            with an explicit baseURL.
-          </text>
+          <text fg={theme.text.muted}>{t("tui.model.empty.title")}</text>
+          <text fg={theme.text.muted}>{t("tui.model.empty.hint")}</text>
         </box>
       }
     />

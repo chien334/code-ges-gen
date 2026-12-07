@@ -7,6 +7,7 @@ import {
   formatMessage,
   getTuiLocale,
   normalizeLocale,
+  parseLocaleArg,
   resolveTuiLocale,
   setTuiLocale,
   t,
@@ -104,6 +105,14 @@ describe("TUI locale normalization and resolution", () => {
     ).toBe("vi")
 
     expect(resolveTuiLocale({ env: {} })).toBe("en")
+  })
+
+  test("parseLocaleArg parses --locale value and --locale=value", () => {
+    expect(parseLocaleArg(["--locale", "vi"])).toBe("vi")
+    expect(parseLocaleArg(["--locale=vi-VN"])).toBe("vi-VN")
+    expect(parseLocaleArg(["--locale"])).toBeUndefined()
+    expect(parseLocaleArg(["--locale="])).toBeUndefined()
+    expect(parseLocaleArg(["--locale", "--help"])).toBeUndefined()
   })
 })
 

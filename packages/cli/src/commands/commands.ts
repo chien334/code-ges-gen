@@ -1,27 +1,36 @@
+import "../i18n/init"
 import { Argument, Flag, GlobalFlag } from "effect/cli"
 import { Schema } from "effect"
 import { CliFlag } from "../framework/flag"
 import { Spec } from "../framework/spec"
+import { SUPPORTED_LOCALES, t } from "../i18n"
 import { parseServerURL } from "../services/service-urls"
 import { Updater } from "../services/updater"
 
 export const PrintLogs = GlobalFlag.Setting("print-logs")({
   flag: Flag.Boolean("print-logs").pipe(
-    Flag.withDescription("Print logs to stderr (server logs require --standalone)"),
+    Flag.withDescription(t("cli.flag.printLogs.description")),
     Flag.withDefault(false),
+  ),
+})
+
+export const Locale = GlobalFlag.Setting("locale")({
+  flag: Flag.Literals("locale", SUPPORTED_LOCALES).pipe(
+    Flag.withDescription(t("cli.flag.locale.description")),
+    Flag.optional,
   ),
 })
 
 export const Standalone = GlobalFlag.Setting("standalone")({
   flag: Flag.Boolean("standalone").pipe(
-    Flag.withDescription("Run with a private server instead of the background service"),
+    Flag.withDescription(t("cli.flag.standalone.description")),
     Flag.withDefault(false),
   ),
 })
 
 export const Server = GlobalFlag.Setting("server")({
   flag: Flag.String("server").pipe(
-    Flag.withDescription("Connect to a server URL instead of the background service"),
+    Flag.withDescription(t("cli.flag.server.description")),
     Flag.optional,
   ),
 })
@@ -70,7 +79,7 @@ const LoginParams = {
 }
 
 const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NAME : "codevista", {
-  description: "CodeVista command line interface",
+  description: t("cli.description"),
   params: {
     ...ServerParams,
     ...PermissionParams,
@@ -80,19 +89,23 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
     ),
     continue: Flag.Boolean("continue").pipe(
       Flag.withAlias("c"),
-      Flag.withDescription("Continue the last session"),
+      Flag.withDescription(t("cli.flag.continue.description")),
       Flag.withDefault(false),
     ),
     session: Flag.String("session").pipe(
       Flag.withAlias("s"),
-      Flag.withDescription("Session ID to continue, or to create if it does not exist"),
+      Flag.withDescription(t("cli.flag.session.description")),
       Flag.optional,
     ),
-    prompt: Flag.String("prompt").pipe(Flag.withAlias("p"), Flag.withDescription("Prompt to use"), Flag.optional),
+    prompt: Flag.String("prompt").pipe(
+      Flag.withAlias("p"),
+      Flag.withDescription(t("cli.flag.prompt.description")),
+      Flag.optional,
+    ),
   },
   commands: [
     Spec.make("upgrade", {
-      description: "Upgrade CodeVista to the latest or a specific version",
+      description: t("cli.cmd.upgrade.description"),
       aliases: ["update"],
       params: {
         target: Argument.String("target").pipe(
@@ -121,7 +134,7 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       },
     }),
     Spec.make("acp", {
-      description: "Start an Agent Client Protocol server",
+      description: t("cli.cmd.acp.description"),
       params: {
         login: Flag.Boolean("login").pipe(
           Flag.withDescription("Run auth login instead of starting the server"),
@@ -186,11 +199,11 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       ],
     }),
     Spec.make("auth", {
-      description: "manage integrations and credentials",
+      description: t("cli.cmd.auth.description"),
       globalFlags: ServerFlags,
       commands: [
         Spec.make("list", {
-          description: "list integrations and credentials",
+          description: t("cli.cmd.auth.list.description"),
           params: {
             format: Flag.Literals("format", ["default", "json"]).pipe(
               Flag.withDescription("Output format"),
@@ -199,11 +212,11 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
           },
         }),
         Spec.make("login", {
-          description: "connect an integration",
+          description: t("cli.cmd.auth.login.description"),
           params: LoginParams,
         }),
         Spec.make("logout", {
-          description: "log out of a saved account",
+          description: t("cli.cmd.auth.logout.description"),
           params: {
             target: Argument.String("target").pipe(
               Argument.withDescription("Integration ID or name"),
@@ -255,14 +268,14 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       params: LoginParams,
     }),
     Spec.make("mcp", {
-      description: "Manage MCP (Model Context Protocol) servers",
+      description: t("cli.cmd.mcp.description"),
       commands: [
         Spec.make("list", {
-          description: "List configured MCP servers and their status",
+          description: t("cli.cmd.mcp.list.description"),
           globalFlags: ServerFlags,
         }),
         Spec.make("add", {
-          description: "Add an MCP server to your configuration",
+          description: t("cli.cmd.mcp.add.description"),
           params: {
             name: Argument.String("name").pipe(Argument.withDescription("Name of the MCP server")),
             command: Argument.String("command").pipe(
@@ -346,11 +359,11 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       ],
     }),
     Spec.make("models", {
-      description: "List all available models",
+      description: t("cli.cmd.models.description"),
       globalFlags: ServerFlags,
     }),
     Spec.make("stats", {
-      description: "Show shareable usage statistics",
+      description: t("cli.cmd.stats.description"),
       globalFlags: ServerFlags,
       params: {
         days: Flag.Int("days").pipe(
@@ -417,7 +430,7 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       },
     }),
     Spec.make("run", {
-      description: "Run CodeVista with a message",
+      description: t("cli.cmd.run.description"),
       globalFlags: ServerFlags,
       params: {
         message: Argument.String("message").pipe(
@@ -426,12 +439,12 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
         ),
         continue: Flag.Boolean("continue").pipe(
           Flag.withAlias("c"),
-          Flag.withDescription("Continue the last session"),
+          Flag.withDescription(t("cli.flag.continue.description")),
           Flag.withDefault(false),
         ),
         session: Flag.String("session").pipe(
           Flag.withAlias("s"),
-          Flag.withDescription("Session ID to continue, or to create if it does not exist"),
+          Flag.withDescription(t("cli.flag.session.description")),
           Flag.optional,
         ),
         fork: Flag.Boolean("fork").pipe(
@@ -469,11 +482,11 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       },
     }),
     Spec.make("session", {
-      description: "Manage sessions",
+      description: t("cli.cmd.session.description"),
       globalFlags: ServerFlags,
       commands: [
         Spec.make("list", {
-          description: "List top-level sessions in the current project, newest first",
+          description: t("cli.cmd.session.list.description"),
           params: {
             maxCount: Flag.Int("max-count").pipe(
               Flag.withAlias("n"),
@@ -488,13 +501,13 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
           },
         }),
         Spec.make("delete", {
-          description: "Delete a session and its child sessions",
+          description: t("cli.cmd.session.delete.description"),
           params: {
             sessionID: Argument.String("sessionID").pipe(Argument.withDescription("Session ID to delete")),
           },
         }),
         Spec.make("export", {
-          description: "Export session data as JSON",
+          description: t("cli.cmd.session.export.description"),
           params: {
             session: Argument.String("session").pipe(
               Argument.withDescription("Session ID to export"),
@@ -507,7 +520,7 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
           },
         }),
         Spec.make("import", {
-          description: "Import session data from a JSON file or URL",
+          description: t("cli.cmd.session.import.description"),
           params: {
             file: Argument.String("file").pipe(Argument.withDescription("JSON file or URL to import")),
             directory: Flag.String("directory").pipe(
@@ -631,7 +644,7 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       },
     }),
     Spec.make("serve", {
-      description: "Start the v2 API and web server",
+      description: t("cli.cmd.serve.description"),
       params: {
         hostname: Flag.String("hostname").pipe(Flag.optional),
         port: Flag.Int("port").pipe(

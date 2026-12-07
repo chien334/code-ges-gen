@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { initCliLocale } from "./i18n/init"
 import { ensurePluginRuntime } from "@codevista/plugin/runtime"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Cause, Effect } from "effect"
@@ -33,6 +34,7 @@ process.env.NO_PROXY = noProxy
 process.env.no_proxy = noProxy
 
 ensurePluginRuntime()
+initCliLocale()
 
 if (process.env.CODEVISTA_SSH_ASKPASS_PORT) {
   const { askpass } = await import("./ssh-askpass")

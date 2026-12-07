@@ -8,6 +8,7 @@ import { useTheme } from "../context/theme"
 import { DIALOG_LIST_INSET } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
 import { FavoriteMarker, ModelDetail, isFreeModel, prioritizeFavorites } from "./model-options"
+import { t } from "../i18n"
 
 /** Model picker for users without a connected provider, under the "new-designs" experiment. */
 export function DialogFreeModels(props: {
@@ -57,16 +58,13 @@ export function DialogFreeModels(props: {
 
   return (
     <DialogSelect
-      title="Select model"
-      description="Configure a local provider in codevista.json (Ollama, vLLM, LM Studio, OpenAI-compatible, Anthropic-compatible)"
+      title={t("tui.model.title")}
+      description={t("tui.model.empty.hint")}
       options={options()}
       emptyView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET} flexDirection="column" gap={1}>
-          <text fg={theme.text.muted}>No local models configured.</text>
-          <text fg={theme.text.muted}>
-            Add Ollama, vLLM, LM Studio, OpenAI-compatible, or Anthropic-compatible in codevista.json with an explicit
-            baseURL.
-          </text>
+          <text fg={theme.text.muted}>{t("tui.model.empty.title")}</text>
+          <text fg={theme.text.muted}>{t("tui.model.empty.hint")}</text>
         </box>
       }
       actions={[

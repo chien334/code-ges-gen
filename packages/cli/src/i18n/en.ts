@@ -15,10 +15,10 @@ export const CLI_EN = {
   "cli.cmd.serve.description": "Start the local API and web server",
   "cli.cmd.web.description": "Open the CodeVista web interface",
   "cli.cmd.models.description": "List all available models",
-  "cli.cmd.auth.description": "Manage provider integrations and credentials",
-  "cli.cmd.auth.list.description": "List configured integrations and credentials",
-  "cli.cmd.auth.login.description": "Connect a provider or integration",
-  "cli.cmd.auth.logout.description": "Log out of a saved account",
+  "cli.cmd.auth.description": "manage integrations and credentials",
+  "cli.cmd.auth.list.description": "list integrations and credentials",
+  "cli.cmd.auth.login.description": "connect an integration",
+  "cli.cmd.auth.logout.description": "log out of a saved account",
   "cli.cmd.config.description": "View or edit CodeVista configuration",
   "cli.cmd.session.description": "Manage sessions",
   "cli.cmd.session.list.description": "List sessions in the current project, newest first",
@@ -32,7 +32,10 @@ export const CLI_EN = {
   "cli.cmd.stats.description": "Show usage statistics",
   "cli.cmd.acp.description": "Start an Agent Client Protocol (ACP) server",
   "cli.cmd.upgrade.description": "Upgrade CodeVista to the latest or a specific version",
-  "cli.cmd.upgrade.offlineNotice": "Auto-upgrade is disabled in offline mode. Install updates manually from your local package source.",
+  "cli.cmd.upgrade.intro": "Upgrade",
+  "cli.cmd.upgrade.offlineNotice": "Online self-updates are disabled in CodeVista local-only mode.",
+  "cli.cmd.upgrade.offlineDocsHint": "Install updated offline packages per docs/offline-install.md.",
+  "cli.cmd.upgrade.done": "Done",
   "cli.cmd.offline.notice": "Running in offline mode. External network requests are disabled.",
 
   // Common flags
@@ -49,6 +52,7 @@ export const CLI_EN = {
   "cli.flag.prompt.description": "Initial prompt to send",
   "cli.flag.standalone.description": "Run with a private server instead of the background service",
   "cli.flag.server.description": "Connect to a server URL instead of the background service",
+  "cli.flag.printLogs.description": "Print logs to stderr (server logs require --standalone)",
 
   // Errors
   "cli.error.generic": "Error: {{message}}",
@@ -69,5 +73,5 @@ export const CLI_EN = {
   "cli.empty.models.lmstudio": "LM Studio: set baseURL to http://localhost:1234/v1",
   "cli.empty.models.openaiCompatible": "OpenAI-compatible: set provider type to openai-compatible with your baseURL and optional API key",
   "cli.empty.models.anthropicCompatible": "Anthropic-compatible: set provider type to anthropic-compatible with your baseURL and API key",
-  "cli.empty.models.docsHint": "Run 'codevista config' or edit codevista.json, then re-run 'codevista models'.",
+  "cli.empty.models.docsHint": "Run 'codevista config' or edit codevista.json, then re-run 'codevista models'. See docs/local-providers.md for full examples.",
 } as const

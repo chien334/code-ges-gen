@@ -49,6 +49,22 @@ export function resolveTuiLocale(options?: {
   return "en"
 }
 
+export function parseLocaleArg(argv: readonly string[]): string | undefined {
+  for (const [index, arg] of argv.entries()) {
+    if (!arg) continue
+    if (arg === "--locale") {
+      const next = argv[index + 1]
+      if (next && !next.startsWith("-")) return next
+      return undefined
+    }
+    if (arg.startsWith("--locale=")) {
+      const value = arg.slice("--locale=".length)
+      return value || undefined
+    }
+  }
+  return undefined
+}
+
 export function setTuiLocale(locale: SupportedLocale): void {
   currentLocale = locale
 }

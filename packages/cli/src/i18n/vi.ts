@@ -17,9 +17,9 @@ export const CLI_VI: Record<CliMessageKey, string> = {
   "cli.cmd.serve.description": "Khởi động máy chủ API cục bộ và giao diện web",
   "cli.cmd.web.description": "Mở giao diện web CodeVista",
   "cli.cmd.models.description": "Liệt kê tất cả các mô hình khả dụng",
-  "cli.cmd.auth.description": "Quản lý tích hợp nhà cung cấp và thông tin xác thực",
-  "cli.cmd.auth.list.description": "Liệt kê các tích hợp và thông tin xác thực đã cấu hình",
-  "cli.cmd.auth.login.description": "Kết nối nhà cung cấp hoặc tích hợp",
+  "cli.cmd.auth.description": "Quản lý tích hợp và thông tin xác thực",
+  "cli.cmd.auth.list.description": "Liệt kê tích hợp và thông tin xác thực",
+  "cli.cmd.auth.login.description": "Kết nối tích hợp",
   "cli.cmd.auth.logout.description": "Đăng xuất khỏi tài khoản đã lưu",
   "cli.cmd.config.description": "Xem hoặc chỉnh sửa cấu hình CodeVista",
   "cli.cmd.session.description": "Quản lý các phiên làm việc",
@@ -34,7 +34,10 @@ export const CLI_VI: Record<CliMessageKey, string> = {
   "cli.cmd.stats.description": "Hiển thị thống kê sử dụng",
   "cli.cmd.acp.description": "Khởi động máy chủ ACP (Agent Client Protocol)",
   "cli.cmd.upgrade.description": "Nâng cấp CodeVista lên phiên bản mới nhất hoặc phiên bản chỉ định",
-  "cli.cmd.upgrade.offlineNotice": "Tự động nâng cấp bị tắt ở chế độ ngoại tuyến. Hãy cài đặt bản cập nhật thủ công từ nguồn gói cục bộ.",
+  "cli.cmd.upgrade.intro": "Nâng cấp",
+  "cli.cmd.upgrade.offlineNotice": "Tự động nâng cấp trực tuyến bị tắt trong chế độ chỉ cục bộ của CodeVista.",
+  "cli.cmd.upgrade.offlineDocsHint": "Cài đặt các gói cập nhật ngoại tuyến theo hướng dẫn tại docs/offline-install.md.",
+  "cli.cmd.upgrade.done": "Hoàn tất",
   "cli.cmd.offline.notice": "Đang chạy ở chế độ ngoại tuyến. Các yêu cầu mạng ra ngoài đã bị tắt.",
 
   // Common flags
@@ -51,6 +54,7 @@ export const CLI_VI: Record<CliMessageKey, string> = {
   "cli.flag.prompt.description": "Lời nhắc ban đầu cần gửi",
   "cli.flag.standalone.description": "Chạy với máy chủ riêng thay vì dịch vụ nền",
   "cli.flag.server.description": "Kết nối tới URL máy chủ thay vì dịch vụ nền",
+  "cli.flag.printLogs.description": "In nhật ký ra stderr (nhật ký máy chủ yêu cầu --standalone)",
 
   // Errors
   "cli.error.generic": "Lỗi: {{message}}",
@@ -71,5 +75,5 @@ export const CLI_VI: Record<CliMessageKey, string> = {
   "cli.empty.models.lmstudio": "LM Studio: đặt baseURL thành http://localhost:1234/v1",
   "cli.empty.models.openaiCompatible": "Tương thích OpenAI: đặt loại nhà cung cấp là openai-compatible cùng baseURL và API key (tùy chọn)",
   "cli.empty.models.anthropicCompatible": "Tương thích Anthropic: đặt loại nhà cung cấp là anthropic-compatible cùng baseURL và API key",
-  "cli.empty.models.docsHint": "Chạy 'codevista config' hoặc chỉnh sửa codevista.json, sau đó chạy lại 'codevista models'.",
+  "cli.empty.models.docsHint": "Chạy 'codevista config' hoặc chỉnh sửa codevista.json, sau đó chạy lại 'codevista models'. Xem docs/local-providers.md để biết thêm ví dụ.",
 }

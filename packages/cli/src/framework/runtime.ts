@@ -1,6 +1,7 @@
-import { Effect, FileSystem, Scope } from "effect"
+import { Effect, FileSystem, Option, Scope } from "effect"
 import { Command } from "effect/cli"
-import { PrintLogs } from "../commands/commands"
+import { Locale, PrintLogs } from "../commands/commands"
+import { setCliLocale } from "../i18n"
 import { Spec } from "./spec"
 import { Global } from "@codevista/util/global"
 import { Updater } from "../services/updater"
@@ -82,7 +83,7 @@ export function handlers<const Root extends Spec.Any>(root: Root, handlers: Hand
 }
 
 export function run(commands: Spec.Any, handlers: ReadonlyArray<LazyHandler>, options: { readonly version: string }) {
-  return Command.run(provide(commands, handlers).pipe(Command.withGlobalFlags([PrintLogs])), options) as Effect.Effect<
+  return Command.run(provide(commands, handlers).pipe(Command.withGlobalFlags([PrintLogs, Locale])), options) as Effect.Effect<
     void,
     unknown,
     Command.Environment
@@ -96,6 +97,8 @@ function provide(node: Spec.Any, handlers: ReadonlyArray<LazyHandler>): Provided
         Command.withHandler((input) =>
           Effect.gen(function* () {
             if (yield* PrintLogs) process.env.CODEVISTA_PRINT_LOGS = "1"
+            const requestedLocale = yield* Locale
+            if (Option.isSome(requestedLocale)) setCliLocale(requestedLocale.value)
             const module = yield* Effect.promise(handler.load)
             return yield* module.default(input)
           }),
