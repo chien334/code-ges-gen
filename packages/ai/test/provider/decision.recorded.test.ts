@@ -50,7 +50,7 @@ const opencode = recordedTests({
   prefix: "opencode-decision",
   provider: "opencode",
   protocol: "system-one",
-  requires: ["OPENCODE_API_KEY"],
+  requires: ["CODEVISTA_API_KEY"],
   metadata: { model: "jev-1.13-free" },
 })
 
@@ -127,7 +127,7 @@ describe("Decision recorded", () => {
 
   opencode.effect("decides choice score and predicate questions", () =>
     assertDecision(
-      OpenCode.opencode({ apiKey: process.env.OPENCODE_API_KEY ?? "fixture" }).model("jev-1.13-free", {
+      OpenCode.opencode({ apiKey: process.env.CODEVISTA_API_KEY ?? "fixture" }).model("jev-1.13-free", {
         api: "system-one",
       }),
     ),

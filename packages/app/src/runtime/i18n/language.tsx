@@ -87,7 +87,7 @@ export function localizedListParts<Value>(locale: string, items: readonly Value[
 }
 
 function cookie(locale: Locale) {
-  return `oc_locale=${encodeURIComponent(locale)}; Path=/; Max-Age=31536000; SameSite=Lax`
+  return `cv_locale=${encodeURIComponent(locale)}; Path=/; Max-Age=31536000; SameSite=Lax`
 }
 
 const LOCALES: readonly Locale[] = DESKTOP_NATIVE_LOCALES

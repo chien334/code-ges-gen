@@ -175,7 +175,7 @@ const layer = Layer.effect(
           models.select(session, model.available).pipe(Effect.orElseSucceed(() => undefined)),
           websearch.available(),
           flags.enabled("full_codemode"),
-          flags.enabled("opencode_api"),
+          flags.enabled("codevista_api"),
           flags.enabled("codemode_agents"),
           agentRunner.current,
         ],
@@ -189,7 +189,7 @@ const layer = Layer.effect(
       const tools = yield* registry.snapshot(policy, {
         mode,
         services,
-        // `opencode://` reaches this server's own API, which a confined workspace environment must not.
+        // `codevista://` reaches this server's own API, which a confined workspace environment must not.
         api: Context.make(
           CodeModeApi.Service,
           environment.id === Environment.localID ? (opencodeApi ? api : CodeModeApi.disabled) : CodeModeApi.unavailable,

@@ -8,7 +8,7 @@ import { Global } from "@opencode/util/global"
 import { CodeModeSnapshots } from "./snapshots.js"
 
 /** Marks a file as a Code Mode snapshot, so a foreign file is refused before its header is decoded. */
-export const MAGIC = "OPENCODE_CODEMODE_SNAPSHOT"
+export const MAGIC = "CODEVISTA_CODEMODE_SNAPSHOT"
 export const VERSION = 1
 /** The most a snapshot file may hold, header included. */
 export const MAX_BYTES = 64 * 1024 * 1024

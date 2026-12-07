@@ -1,14 +1,14 @@
 export * as ConfigFlag from "./flag.js"
 
-/** The `OPENCODE_FLAGS` entry that enables all flags except opt-in-only flags, as in `all,-media_blob`. */
+/** The `CODEVISTA_FLAGS` entry that enables all flags except opt-in-only flags, as in `all,-media_blob`. */
 export const wildcard = "all"
 
 /**
  * Flags default to on in local and dev builds and off in releases, except for `optInOnly` flags, which must be
- * named explicitly in `experimental.<key>` or `OPENCODE_FLAGS`. Read a flag with Core's `Flag.enabled("<key>")`.
+ * named explicitly in `experimental.<key>` or `CODEVISTA_FLAGS`. Read a flag with Core's `Flag.enabled("<key>")`.
  */
 export const registry = {
-  todo: "Enable the experimental todowrite tool. Off by default in every build, including local and dev; opt in with OPENCODE_FLAGS=todo or experimental.todo: true.",
+  todo: "Enable the experimental todowrite tool. Off by default in every build, including local and dev; opt in with CODEVISTA_FLAGS=todo or experimental.todo: true.",
   media_blob: "Store new session media once in a deduplicated blob table instead of inline in every message row.",
   artifacts: "Enable experimental artifacts backed by pluggable providers.",
   console_watches:
@@ -23,8 +23,8 @@ export const registry = {
     "Give sessions a shared global memory/, docs/ and scripts/ workspace the agent can use freely, tidied by a daily maintenance session that reads recent conversations across projects.",
   project_overlay:
     "Load a personal config dir for each project from ~/.config/opencode/project/<project-id>/, read like an extra .opencode dir that ranks above the repo's own.",
-  opencode_api:
-    'Let Code Mode scripts call the OpenCode HTTP API with fetch("opencode:///api/..."), in-process and already signed in, with calls checked as the equivalent opencode api shell command. On by default in local and dev builds and unavailable in releases.',
+  codevista_api:
+    'Let Code Mode scripts call the OpenCode HTTP API with fetch("codevista:///api/..."), in-process and already signed in, with calls checked as the equivalent opencode api shell command. On by default in local and dev builds and unavailable in releases.',
   mcp_skills:
     "Load skills from MCP servers that offer them (the io.modelcontextprotocol/skills extension), named <server>:<skill>.",
   compaction_jobs:
@@ -43,5 +43,5 @@ export const ui: readonly Key[] = ["full_codemode"]
 
 export const optInOnly: ReadonlySet<Key> = new Set(["todo"])
 
-/** Flags that stay off outside local and dev builds, whatever `OPENCODE_FLAGS` or config say. */
-export const localOnly: ReadonlySet<Key> = new Set(["opencode_api", "google_ai_plan"])
+/** Flags that stay off outside local and dev builds, whatever `CODEVISTA_FLAGS` or config say. */
+export const localOnly: ReadonlySet<Key> = new Set(["codevista_api", "google_ai_plan"])

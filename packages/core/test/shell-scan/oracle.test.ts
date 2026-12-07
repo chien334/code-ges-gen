@@ -38,7 +38,7 @@ function quote(source: string) {
 }
 
 function marker(index: number) {
-  return `__OPENCODE_SHELL_ORACLE_${index}__`
+  return `__CODEVISTA_SHELL_ORACLE_${index}__`
 }
 
 // Runs every source in its own subshell of one real shell process and returns each fixture's logged lines.

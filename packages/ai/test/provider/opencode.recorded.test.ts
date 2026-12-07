@@ -5,8 +5,8 @@ import { opencode } from "../../src/providers/opencode.js"
 import { recordedTests } from "../recorded-test.js"
 import { generateResponse } from "../lib/response.js"
 
-const provider = opencode({ apiKey: process.env.OPENCODE_API_KEY ?? "fixture" })
-const recorded = recordedTests({ prefix: "opencode", provider: "opencode", requires: ["OPENCODE_API_KEY"] })
+const provider = opencode({ apiKey: process.env.CODEVISTA_API_KEY ?? "fixture" })
+const recorded = recordedTests({ prefix: "opencode", provider: "opencode", requires: ["CODEVISTA_API_KEY"] })
 
 // The cheapest model OpenCode serves in each language format.
 const cases = [

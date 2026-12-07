@@ -118,7 +118,7 @@ const upgradeSocket = (sockets: WebSocketServer, incoming: IncomingMessage) =>
 
 /**
  * Narrow experimental upgrade route for remote desktop browser streaming.
- * Authenticates a single-use, attachment-bound ticket from `x-opencode-browser-ticket`,
+ * Authenticates a single-use, attachment-bound ticket from `x-codevista-browser-ticket`,
  * checks origin, upgrades to a raw binary WebSocket, and hands ownership directly to the
  * live browser attachment. Never exposes a general TCP proxy API.
  */

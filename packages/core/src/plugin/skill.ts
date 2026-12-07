@@ -30,8 +30,8 @@ export const Plugin = define({
   effect: Effect.fn(function* (ctx) {
     const reportContent = yield* reportContentWithDiagnostics(ctx.app)
     const environment = yield* Environment.Service
-    // The API section and its files describe `opencode://` fetch, which only a local environment has.
-    const api = environment.id === Environment.localID && (yield* Flag.enabled("opencode_api"))
+    // The API section and its files describe `codevista://` fetch, which only a local environment has.
+    const api = environment.id === Environment.localID && (yield* Flag.enabled("codevista_api"))
     const skills = yield* Skill.Service
     // Skill.Service rather than ctx.skill, whose editor can't add a skill's files.
     yield* skills.transform((editor) => {
@@ -41,7 +41,7 @@ export const Plugin = define({
           name: Skill.Name.make("CodeVista"),
           description: CodeVistaDescription,
           path: AbsolutePath.make("skill://codevista/SKILL.md"),
-          // With opencode:// fetch, its API section points there instead of the `codevista api` command.
+          // With codevista:// fetch, its API section points there instead of the `codevista api` command.
           content: api
             ? CodeVistaContent.replace(/## \[API\][^]*?(?=## \[Client\])/, `${apiContent}\n`)
             : CodeVistaContent,

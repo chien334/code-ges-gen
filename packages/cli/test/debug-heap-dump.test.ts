@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { ServiceConfig } from "../src/services/service-config"
-import { OPENCODE_VERSION } from "../src/version"
+import { CODEVISTA_VERSION } from "../src/version"
 import { isolatedEnv } from "./fixture/environment"
 import { tmpdir } from "./fixture/tmpdir"
 
@@ -77,7 +77,7 @@ test("explains when the server predates heap dumps", async () => {
   using server = fake(() => new Response(null, { status: 404 }))
 
   const result = await cli(root.path, ["debug", "heap-dump", "--server", server.url.href], {
-    OPENCODE_PASSWORD: "secret",
+    CODEVISTA_PASSWORD: "secret",
   })
 
   expect(result.stderr.trim()).toBe(
@@ -93,14 +93,14 @@ function fake(handle: (request: Request) => Response) {
     port: 0,
     fetch: (request) =>
       new URL(request.url).pathname === "/api/info"
-        ? Response.json({ version: OPENCODE_VERSION, pid: process.pid, urls: [] })
+        ? Response.json({ version: CODEVISTA_VERSION, pid: process.pid, urls: [] })
         : handle(request),
   })
 }
 
 async function register(root: string, url: string) {
   const file = path.join(root, "state", "codevista", ServiceConfig.filename())
-  const info = { version: OPENCODE_VERSION, url, pid: process.pid, password: "secret" }
+  const info = { version: CODEVISTA_VERSION, url, pid: process.pid, password: "secret" }
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, JSON.stringify(info))
   return { file, info }

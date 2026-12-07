@@ -187,7 +187,7 @@ const sessionAccess = (provider: string, credential: Credential.Value, model: Mo
   return {
     apiKey: Redacted.make(credential.type === "oauth" ? credential.access : credential.key),
     baseURL,
-    ...(typeof orgID === "string" ? { headers: { "x-opencode-org-id": orgID } } : {}),
+    ...(typeof orgID === "string" ? { headers: { "x-codevista-org-id": orgID } } : {}),
   }
 }
 

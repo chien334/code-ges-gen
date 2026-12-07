@@ -1,28 +1,28 @@
 import { Option, Schema } from "effect"
 
-declare const OPENCODE_VERSION: string
-declare const OPENCODE_CHANNEL: string
-declare const OPENCODE_ARTIFACT: string
-declare const OPENCODE_RELEASE_HIGHLIGHTS: string
+declare const CODEVISTA_VERSION: string
+declare const CODEVISTA_CHANNEL: string
+declare const CODEVISTA_ARTIFACT: string
+declare const CODEVISTA_RELEASE_HIGHLIGHTS: string
 
-const version = typeof OPENCODE_VERSION === "string" ? OPENCODE_VERSION : "local"
-const channel = typeof OPENCODE_CHANNEL === "string" ? OPENCODE_CHANNEL : "local"
-const artifact = typeof OPENCODE_ARTIFACT === "string" ? OPENCODE_ARTIFACT : "cli"
+const version = typeof CODEVISTA_VERSION === "string" ? CODEVISTA_VERSION : "local"
+const channel = typeof CODEVISTA_CHANNEL === "string" ? CODEVISTA_CHANNEL : "local"
+const artifact = typeof CODEVISTA_ARTIFACT === "string" ? CODEVISTA_ARTIFACT : "cli"
 // Stable release builds embed the release notes' Highlights; every other build has none.
 const highlights =
-  typeof OPENCODE_RELEASE_HIGHLIGHTS === "string"
+  typeof CODEVISTA_RELEASE_HIGHLIGHTS === "string"
     ? Option.getOrElse(
         Schema.decodeUnknownOption(
           Schema.fromJsonString(Schema.Array(Schema.Struct({ title: Schema.String, body: Schema.String }))),
-        )(OPENCODE_RELEASE_HIGHLIGHTS),
+        )(CODEVISTA_RELEASE_HIGHLIGHTS),
         () => [],
       )
     : []
 
 export {
-  version as OPENCODE_VERSION,
-  channel as OPENCODE_CHANNEL,
-  artifact as OPENCODE_ARTIFACT,
-  highlights as OPENCODE_HIGHLIGHTS,
+  version as CODEVISTA_VERSION,
+  channel as CODEVISTA_CHANNEL,
+  artifact as CODEVISTA_ARTIFACT,
+  highlights as CODEVISTA_HIGHLIGHTS,
 }
-export const OPENCODE_LOCAL = channel === "local"
+export const CODEVISTA_LOCAL = channel === "local"

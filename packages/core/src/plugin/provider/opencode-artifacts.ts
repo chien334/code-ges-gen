@@ -10,7 +10,7 @@ import { IntegrationConnection } from "../../integration/connection.js"
 import { OpencodeWatches } from "./opencode-watches.js"
 
 /** The `GET /api/v2/config` response header Console sends while the caller may share artifacts. */
-export const header = "x-opencode-artifacts"
+export const header = "x-codevista-artifacts"
 const providerID = "console"
 
 type Connection = NonNullable<Effect.Success<ReturnType<Context["integration"]["connection"]["active"]>>>

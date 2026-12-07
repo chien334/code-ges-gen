@@ -58,7 +58,7 @@ const description = (shell?: string, codeMode = false) =>
           "Commands still running after their timeout move to the background.",
           "Background commands return immediately, and you will be notified when they complete.",
         ]),
-    "The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
+    "The current session ID is available in the CODEVISTA_SESSION_ID environment variable.",
   ].join(" ")
 
 export const Input = Schema.Struct({
@@ -554,7 +554,7 @@ export const Plugin = {
                   invocation.env.AGENT = "1"
                   invocation.env.OPENCODE = "1"
                   invocation.env.AI_AGENT ||= "opencode"
-                  invocation.env.OPENCODE_SESSION_ID = context.sessionID
+                  invocation.env.CODEVISTA_SESSION_ID = context.sessionID
                   // Appended, so an rg already on the user's PATH still wins, as it does for the search tools.
                   if (rg) {
                     const key = Object.keys(invocation.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH"

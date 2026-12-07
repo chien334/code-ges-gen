@@ -568,7 +568,7 @@ it.effect(
       }).pipe(Effect.provideService(Clock.Clock, offSleeps.clock), Effect.provideService(Iroh.Testing, noIroh))
 
       // Wake with {env:...} substitution in inline config: evaluated at layer build time, not route construction time.
-      const envKey = "OPENCODE_WORKERD_MACHINES_TEST"
+      const envKey = "CODEVISTA_WORKERD_MACHINES_TEST"
       const withEnv = (value: string) =>
         Effect.acquireRelease(
           Effect.sync(() => {

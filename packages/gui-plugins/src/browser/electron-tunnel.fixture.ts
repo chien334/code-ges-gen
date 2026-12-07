@@ -85,7 +85,7 @@ void electron.app.whenReady().then(async () => {
 
   tunnelServer.on("upgrade", (req, sock, head) => {
     const url = new URL(req.url ?? "/", "http://fixture")
-    const ticket = req.headers["x-opencode-browser-ticket"]
+    const ticket = req.headers["x-codevista-browser-ticket"]
 
     if (Predicate.isString(ticket) && ticket.length > 0 && !url.searchParams.has("ticket")) stats.ticketHeader = true
 

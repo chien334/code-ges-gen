@@ -392,13 +392,13 @@ await ai.write(asset, "./report.pdf") // also ai.bytes(asset), ai.base64(asset),
 
 ## OpenCode
 
-`opencode()` is OpenCode's pay-as-you-go API, authenticated with `OPENCODE_API_KEY`. Models default to Chat
+`opencode()` is OpenCode's pay-as-you-go API, authenticated with `CODEVISTA_API_KEY`. Models default to Chat
 Completions; name another API with `{ api }`. Each API reaches its own OpenCode endpoint with the auth header it expects.
 
 ```ts
 import { opencode } from "@opencode/ai/providers"
 
-const provider = opencode({ apiKey: process.env.OPENCODE_API_KEY })
+const provider = opencode({ apiKey: process.env.CODEVISTA_API_KEY })
 
 provider.model("kimi-k3") // chat-completions
 provider.model("claude-opus-4-7", { api: "messages" })

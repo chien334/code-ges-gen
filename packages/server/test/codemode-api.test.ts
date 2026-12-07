@@ -18,7 +18,7 @@ import { it } from "../../core/test/lib/effect"
 import { noToolCalls } from "../../core/test/lib/tool"
 import { createRoutes } from "../src/routes"
 
-it.live("sends Code Mode opencode:// requests to the server's own router with the server's credential", () =>
+it.live("sends Code Mode codevista:// requests to the server's own router with the server's credential", () =>
   Effect.gen(function* () {
     const root = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-codemode-api-")))
     const directory = path.join(root.path, "project")
@@ -41,7 +41,7 @@ it.live("sends Code Mode opencode:// requests to the server's own router with th
         new Request("http://opencode.local/api/session", {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Basic ${btoa("opencode:secret")}` },
-          // opencode:// asks as the opencode api command, so the session allows it without a prompt.
+          // codevista:// asks as the opencode api command, so the session allows it without a prompt.
           body: JSON.stringify({
             location: { directory },
             permissions: [{ action: "*", resource: "*", effect: "allow" }],
@@ -65,12 +65,12 @@ it.live("sends Code Mode opencode:// requests to the server's own router with th
         api,
       ).execute(
         {
-          code: `const info = await (await fetch("opencode:///api/info")).json()
-            const location = await (await fetch("opencode:///api/location")).json()
-            const child = await (await fetch("opencode:///api/session", {
+          code: `const info = await (await fetch("codevista:///api/info")).json()
+            const location = await (await fetch("codevista:///api/location")).json()
+            const child = await (await fetch("codevista:///api/session", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ title: "child", parentID: (await (await fetch("opencode:///api/session/current")).json()).data.id }),
+              body: JSON.stringify({ title: "child", parentID: (await (await fetch("codevista:///api/session/current")).json()).data.id }),
             })).json()
             return [info.version, location.directory, child.data.title, child.data.parentID]`,
         },
@@ -78,7 +78,7 @@ it.live("sends Code Mode opencode:// requests to the server's own router with th
           sessionID: parent.id,
           agent: Agent.ID.make("build"),
           messageID: SessionMessage.ID.create(),
-          id: Tool.CallID.make("call_opencode_api"),
+          id: Tool.CallID.make("call_codevista_api"),
           progress: () => Effect.void,
           tool: noToolCalls,
         },

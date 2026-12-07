@@ -278,7 +278,7 @@ export function CodeModeSearchTool(props: ToolProps) {
     return Predicate.isString(value) && value.trim() ? value.trim() : undefined
   })
 
-  const marker = "__OPENCODE_LOADED_TOOLS__"
+  const marker = "__CODEVISTA_LOADED_TOOLS__"
   const loadedParts = createMemo(() => i18n.t("ui.timeline.codemode.loadedTools", { name: marker }).split(marker))
 
   return (

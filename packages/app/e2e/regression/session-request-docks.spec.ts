@@ -631,7 +631,7 @@ test("gives a Location elicitation's hung reply back after 30 s and closes it on
   // The server takes the reply and never answers it.
   await page.route(/\/api\/session\/global\/form\/frm_mcp_global\/reply(\?|$)/, (route) => {
     if (route.request().method() !== "POST") return route.fallback()
-    replies.push({ body: route.request().postDataJSON(), directory: route.request().headers()["x-opencode-directory"] })
+    replies.push({ body: route.request().postDataJSON(), directory: route.request().headers()["x-codevista-directory"] })
   })
 
   await page.goto(sessionHref(sessionID))

@@ -8,7 +8,7 @@ export function debuggingSwitches(build: { packaged: boolean; channel: string },
 
 /**
  * The remote debugging port, only in debug builds. The dev server opens 9222 unless told otherwise; Beta opens one only
- * when `OPENCODE_DESKTOP_REMOTE_DEBUGGING_PORT` names it. `0` lets Chromium pick a free port.
+ * when `CODEVISTA_DESKTOP_REMOTE_DEBUGGING_PORT` names it. `0` lets Chromium pick a free port.
  */
 export function remoteDebuggingPort(build: { readonly packaged: boolean; readonly channel: string }, value?: string) {
   if (!debugBuild(build)) return undefined

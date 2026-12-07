@@ -1774,7 +1774,7 @@ describe("ModelResolver", () => {
   )
 
   it.effect("defaults opencode and opencode-go models on https opencode.ai hosts to gzip", () =>
-    withEnv({ OPENCODE_DISABLE_GZIP: undefined }, () =>
+    withEnv({ CODEVISTA_DISABLE_GZIP: undefined }, () =>
       Effect.gen(function* () {
         const go = Provider.ID.make("opencode-go")
         const hosted = yield* ModelResolver.fromCatalogModel(
@@ -1798,7 +1798,7 @@ describe("ModelResolver", () => {
   )
 
   it.effect("skips default gzip for non-opencode hosts, variant proxies, and other providers", () =>
-    withEnv({ OPENCODE_DISABLE_GZIP: undefined }, () =>
+    withEnv({ CODEVISTA_DISABLE_GZIP: undefined }, () =>
       Effect.gen(function* () {
         const localModel = yield* ModelResolver.fromCatalogModel(
           model("@opencode/ai/providers/openai-compatible", {
@@ -1858,8 +1858,8 @@ describe("ModelResolver", () => {
     ),
   )
 
-  it.effect("respects explicit encoding overrides and OPENCODE_DISABLE_GZIP", () =>
-    withEnv({ OPENCODE_DISABLE_GZIP: undefined }, () =>
+  it.effect("respects explicit encoding overrides and CODEVISTA_DISABLE_GZIP", () =>
+    withEnv({ CODEVISTA_DISABLE_GZIP: undefined }, () =>
       Effect.gen(function* () {
         const disabled = yield* ModelResolver.fromCatalogModel(
           model("@opencode/ai/providers/openai-compatible", {
@@ -1887,7 +1887,7 @@ describe("ModelResolver", () => {
       }),
     ).pipe(
       Effect.andThen(
-        withEnv({ OPENCODE_DISABLE_GZIP: "1" }, () =>
+        withEnv({ CODEVISTA_DISABLE_GZIP: "1" }, () =>
           Effect.gen(function* () {
             const envDisabled = yield* ModelResolver.fromCatalogModel(
               model("@opencode/ai/providers/openai-compatible", {

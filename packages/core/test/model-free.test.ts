@@ -28,8 +28,8 @@ const other = Provider.ID.make("other")
 
 for (const flag of [undefined, "1"]) {
   for (const providerID of [Provider.ID.opencode, Provider.ID.make("opencode-go")])
-    it.effect(`${providerID} catalog with OPENCODE_DISABLE_FREE_MODELS=${flag}`, () =>
-      withEnv({ OPENCODE_DISABLE_FREE_MODELS: flag }, () =>
+    it.effect(`${providerID} catalog with CODEVISTA_DISABLE_FREE_MODELS=${flag}`, () =>
+      withEnv({ CODEVISTA_DISABLE_FREE_MODELS: flag }, () =>
         Effect.gen(function* () {
           const providers = yield* Provider.Service
           const models = yield* Model.Service

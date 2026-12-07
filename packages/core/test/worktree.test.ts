@@ -308,7 +308,7 @@ describe("Worktree", () => {
         projectID: initial.id,
         commands: {
           start:
-            "bun -e \"await Bun.write('setup.json', JSON.stringify([process.env.OPENCODE_WORKTREE_BASE, process.env.OPENCODE_WORKTREE_PATH, process.cwd()]))\"",
+            "bun -e \"await Bun.write('setup.json', JSON.stringify([process.env.CODEVISTA_WORKTREE_BASE, process.env.CODEVISTA_WORKTREE_PATH, process.cwd()]))\"",
         },
       })
 

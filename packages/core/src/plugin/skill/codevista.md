@@ -20,7 +20,7 @@ say so instead of falling back to V1.
 Terminal and TUI preferences (`run`, `mini`, themes, input, sessions, tabs,
 diffs, alerts, keybindings, terminal plugins, debugging) live in global
 `~/.config/codevista/cli.json` (or `$XDG_CONFIG_HOME/codevista/cli.json`).
-There is no project-local CLI config. `OPENCODE_CLI_CONFIG_CONTENT` merges
+There is no project-local CLI config. `CODEVISTA_CLI_CONFIG_CONTENT` merges
 inline JSON over it. Most settings are also under `Ctrl+P` → **Open settings**.
 
 - [CLI settings](https://opencode.ai/docs/cli/config): terminal-only settings;
@@ -148,7 +148,7 @@ project:
 - Run `codevista --standalone` (private server) to isolate shared-service issues.
 - Inspect `~/.local/share/codevista/log/codevista.log` (`role=cli` for client
   startup, `role=server` for sessions, providers, plugins, permissions, tools).
-- Reproduce once with `OPENCODE_LOG_LEVEL=DEBUG` when normal logs aren't enough.
+- Reproduce once with `CODEVISTA_LOG_LEVEL=DEBUG` when normal logs aren't enough.
 - Do not delete or edit the database, service registration, or service config
   while diagnosing; back up persistent data before inspecting externally.
 - Redact API keys, auth headers, prompts, file contents, and other sensitive

@@ -29,7 +29,7 @@ it.live("returns LocationNotFoundError for a missing folder and recovers once it
       handler(
         new Request("http://opencode.local/api/session", {
           method: "POST",
-          headers: { "content-type": "application/json", "x-opencode-directory": encodeURIComponent(directory) },
+          headers: { "content-type": "application/json", "x-codevista-directory": encodeURIComponent(directory) },
           body: JSON.stringify({ location: { directory } }),
         }),
       ),
@@ -48,7 +48,7 @@ it.live("returns LocationNotFoundError for a missing folder and recovers once it
       const response = yield* Effect.promise(() =>
         handler(
           new Request(`http://opencode.local${endpoint}`, {
-            headers: { "x-opencode-directory": encodeURIComponent(directory) },
+            headers: { "x-codevista-directory": encodeURIComponent(directory) },
           }),
         ),
       )
@@ -63,7 +63,7 @@ it.live("returns LocationNotFoundError for a missing folder and recovers once it
     const recovered = yield* Effect.promise(() =>
       handler(
         new Request("http://opencode.local/api/model", {
-          headers: { "x-opencode-directory": encodeURIComponent(directory) },
+          headers: { "x-codevista-directory": encodeURIComponent(directory) },
         }),
       ),
     )
@@ -222,7 +222,7 @@ it.live("serves the HttpApi and enforces Basic auth like the Node server", () =>
       Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
     )
     expect(body.version).toBe("test-version")
-    expect(body.paths.tmp).toEndWith("opencode")
+    expect(body.paths.tmp).toEndWith("codevista")
     expect(body.capabilities?.persistentPty).toBe(true)
   }),
 )
@@ -311,7 +311,7 @@ it.live("applies custom CORS origins to HTTP responses and PTY ticket checks", (
             handler(
               new Request("http://opencode.local/api/experimental/persistent-pty/pty_missing/connect-token", {
                 method: "POST",
-                headers: { origin, authorization: `Basic ${btoa("opencode:secret")}`, "x-opencode-ticket": "1" },
+                headers: { origin, authorization: `Basic ${btoa("opencode:secret")}`, "x-codevista-ticket": "1" },
               }),
             ),
           )
@@ -386,7 +386,7 @@ it.live("applies custom CORS origins to HTTP responses and PTY ticket checks", (
           method: "POST",
           headers: {
             authorization: `Basic ${btoa("opencode:secret")}`,
-            "x-opencode-ticket": "1",
+            "x-codevista-ticket": "1",
           },
         }),
       ).then((response) => response.json()),
@@ -563,7 +563,7 @@ it.live("routes pending requests through the Session's instance", () =>
       )
 
     // Session routing must ignore the caller's unrelated Location.
-    const headers = { "x-opencode-directory": encodeURIComponent(config.path) }
+    const headers = { "x-codevista-directory": encodeURIComponent(config.path) }
     expect(yield* loaded()).toEqual([])
     for (const resource of ["permission", "form"]) {
       const response = yield* Effect.promise(() =>
@@ -580,7 +580,7 @@ it.live("routes pending requests through the Session's instance", () =>
     const global = yield* Effect.promise(() =>
       handler(
         new Request("http://opencode.local/api/session/global/form", {
-          headers: { "x-opencode-directory": encodeURIComponent(process.cwd()) },
+          headers: { "x-codevista-directory": encodeURIComponent(process.cwd()) },
         }),
       ),
     )
@@ -614,7 +614,7 @@ it.live("routes pending requests through the Session's instance", () =>
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-opencode-directory": encodeURIComponent(process.cwd()),
+            "x-codevista-directory": encodeURIComponent(process.cwd()),
           },
           body: JSON.stringify({ title: "Global form", fields: [{ key: "answer", type: "string" }] }),
         }),
@@ -625,7 +625,7 @@ it.live("routes pending requests through the Session's instance", () =>
     const globalForms = yield* Effect.promise(() =>
       handler(
         new Request("http://opencode.local/api/session/global/form", {
-          headers: { "x-opencode-directory": encodeURIComponent(process.cwd()) },
+          headers: { "x-codevista-directory": encodeURIComponent(process.cwd()) },
         }),
       ),
     )

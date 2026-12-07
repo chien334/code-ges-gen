@@ -960,7 +960,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
               {
                 name: input.name,
                 arguments: input.args ?? {},
-                ...(input.sessionID === undefined ? {} : { _meta: { "ai.opencode/sessionID": input.sessionID } }),
+                ...(input.sessionID === undefined ? {} : { _meta: { "ai.codevista/sessionID": input.sessionID } }),
               },
               {
                 signal: claim(signal, input),

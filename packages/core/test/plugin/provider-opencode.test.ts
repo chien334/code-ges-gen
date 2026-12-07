@@ -128,7 +128,7 @@ function consoleServer(orgID: string | null | undefined, unavailable = false) {
 }
 
 // Console's config answer while the workspace has instructions and skills.
-const withLists = { headers: { "x-opencode-instructions-skills": "1" } }
+const withLists = { headers: { "x-codevista-instructions-skills": "1" } }
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Expected value")
@@ -1776,7 +1776,7 @@ describe("OpencodePlugin", () => {
             if (path === "/api/v2/config")
               return Response.json(
                 { policies, providers: { remote: { name: "Remote" } } },
-                { headers: { ...withLists.headers, "x-opencode-event-watches": "1", "x-opencode-artifacts": "1" } },
+                { headers: { ...withLists.headers, "x-codevista-event-watches": "1", "x-codevista-artifacts": "1" } },
               )
             if (path === "/api/v2/instructions")
               return Response.json({ instructions: [{ id: "style", content: "Use tabs." }] })
@@ -2170,7 +2170,7 @@ describe("OpencodePlugin", () => {
   )
 
   const resolveFromConsole = (server: string, settings: { baseURL: string; encoding?: "none" }) =>
-    withEnv({ OPENCODE_DISABLE_GZIP: undefined }, () =>
+    withEnv({ CODEVISTA_DISABLE_GZIP: undefined }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2233,7 +2233,7 @@ describe("OpencodePlugin", () => {
   )
 
   it.effect("uses a public key and disables paid models without credentials", () =>
-    withEnv({ OPENCODE_API_KEY: undefined }, () =>
+    withEnv({ CODEVISTA_API_KEY: undefined }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2251,7 +2251,7 @@ describe("OpencodePlugin", () => {
   )
 
   it.effect("keeps free models without credentials", () =>
-    withEnv({ OPENCODE_API_KEY: undefined }, () =>
+    withEnv({ CODEVISTA_API_KEY: undefined }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2271,7 +2271,7 @@ describe("OpencodePlugin", () => {
   )
 
   it.effect("treats output-only cost as free without credentials", () =>
-    withEnv({ OPENCODE_API_KEY: undefined }, () =>
+    withEnv({ CODEVISTA_API_KEY: undefined }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2288,8 +2288,8 @@ describe("OpencodePlugin", () => {
     ),
   )
 
-  it.effect("uses OPENCODE_API_KEY as credentials", () =>
-    withEnv({ OPENCODE_API_KEY: "secret" }, () =>
+  it.effect("uses CODEVISTA_API_KEY as credentials", () =>
+    withEnv({ CODEVISTA_API_KEY: "secret" }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2297,7 +2297,7 @@ describe("OpencodePlugin", () => {
         yield* integrations.transform((editor) =>
           editor.method.update({
             integrationID: Integration.ID.make("opencode"),
-            method: { type: "env", names: ["OPENCODE_API_KEY"] },
+            method: { type: "env", names: ["CODEVISTA_API_KEY"] },
           }),
         )
         yield* catalog.transform((catalog) => {
@@ -2314,7 +2314,7 @@ describe("OpencodePlugin", () => {
   )
 
   it.effect("uses configured provider env vars as credentials", () =>
-    withEnv({ OPENCODE_API_KEY: undefined, CUSTOM_OPENCODE_API_KEY: "secret" }, () =>
+    withEnv({ CODEVISTA_API_KEY: undefined, CUSTOM_CODEVISTA_API_KEY: "secret" }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2322,7 +2322,7 @@ describe("OpencodePlugin", () => {
         yield* integrations.transform((editor) => {
           editor.method.update({
             integrationID: Integration.ID.make("opencode"),
-            method: { type: "env", names: ["CUSTOM_OPENCODE_API_KEY"] },
+            method: { type: "env", names: ["CUSTOM_CODEVISTA_API_KEY"] },
           })
         })
         yield* catalog.transform((catalog) => {
@@ -2341,7 +2341,7 @@ describe("OpencodePlugin", () => {
   )
 
   it.effect("uses configured apiKey as credentials", () =>
-    withEnv({ OPENCODE_API_KEY: undefined }, () =>
+    withEnv({ CODEVISTA_API_KEY: undefined }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2363,7 +2363,7 @@ describe("OpencodePlugin", () => {
   )
 
   it.effect("ignores non-opencode providers and models", () =>
-    withEnv({ OPENCODE_API_KEY: undefined }, () =>
+    withEnv({ CODEVISTA_API_KEY: undefined }, () =>
       Effect.gen(function* () {
         const catalog = yield* Provider.Service
         const models = yield* Model.Service
@@ -2771,7 +2771,7 @@ for (const key of [undefined, "secret"]) {
   testEffect(Layer.empty).effect(
     `disabled free models with ${key ? "an API key" : "a Console login after startup"}`,
     () =>
-      withEnv({ OPENCODE_DISABLE_FREE_MODELS: "true", OPENCODE_API_KEY: key }, () =>
+      withEnv({ CODEVISTA_DISABLE_FREE_MODELS: "true", CODEVISTA_API_KEY: key }, () =>
         Effect.gen(function* () {
           const catalog = yield* Provider.Service
           const models = yield* Model.Service
@@ -2780,7 +2780,7 @@ for (const key of [undefined, "secret"]) {
           yield* integrations.transform((editor) =>
             editor.method.update({
               integrationID: Integration.ID.make("opencode"),
-              method: { type: "env", names: ["OPENCODE_API_KEY"] },
+              method: { type: "env", names: ["CODEVISTA_API_KEY"] },
             }),
           )
           yield* catalog.transform((editor) => {

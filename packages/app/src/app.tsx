@@ -62,7 +62,7 @@ function BodyTypography() {
 
 // Prod crashes reach Sentry only when someone clicks Report; other channels send them as they happen.
 // Builds that set no channel, such as the web app's, count as prod.
-const CAPTURES_CRASHES = ["local", "dev", "beta"].includes(import.meta.env.VITE_OPENCODE_CHANNEL ?? "")
+const CAPTURES_CRASHES = ["local", "dev", "beta"].includes(import.meta.env.VITE_CODEVISTA_CHANNEL ?? "")
 
 export function AppBaseProviders(
   props: ParentProps<{

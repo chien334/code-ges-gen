@@ -9,7 +9,7 @@ describe("Core test environment", () => {
   })
 
   test("isolates global home and XDG roots", () => {
-    const home = process.env.OPENCODE_TEST_HOME
+    const home = process.env.CODEVISTA_TEST_HOME
     expect(home).toBeDefined()
     if (!home) return
 
@@ -20,9 +20,9 @@ describe("Core test environment", () => {
     expect(Global.Path.cache).toBe(path.join(home, ".cache", "codevista"))
     expect(Global.Path.state).toBe(path.join(home, ".local", "state", "codevista"))
     expect(os.tmpdir()).toBe(path.join(home, "tmp"))
-    expect(process.env.OPENCODE_CONFIG_DIR).toBe(Global.Path.config)
-    expect(process.env.OPENCODE_CONFIG).toBeUndefined()
-    expect(process.env.OPENCODE_CONFIG_CONTENT).toBeUndefined()
+    expect(process.env.CODEVISTA_CONFIG_DIR).toBe(Global.Path.config)
+    expect(process.env.CODEVISTA_CONFIG).toBeUndefined()
+    expect(process.env.CODEVISTA_CONFIG_CONTENT).toBeUndefined()
     expect(process.env.AWS_REGION).toBeUndefined()
     expect(process.env.GOOGLE_VERTEX_PROJECT).toBeUndefined()
     expect(process.env.NPM_CONFIG_REGISTRY).toBeUndefined()
@@ -37,7 +37,7 @@ describe("Core test environment", () => {
         "--preload",
         "./test/preload.ts",
         "-e",
-        'import { Global } from "@opencode/util/global"; console.log(JSON.stringify({ home: Global.Path.home, config: Global.Path.config, data: Global.Path.data, envHome: process.env.OPENCODE_TEST_HOME }))',
+        'import { Global } from "@opencode/util/global"; console.log(JSON.stringify({ home: Global.Path.home, config: Global.Path.config, data: Global.Path.data, envHome: process.env.CODEVISTA_TEST_HOME }))',
       ],
       cwd: path.resolve(import.meta.dir, ".."),
       env: {

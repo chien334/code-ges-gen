@@ -41,7 +41,7 @@ const fetch = (input: string | URL, given: Init = {}) =>
     // Rules match the URL, so `https://user@evil.com` would slip past a rule for `https://evil.com/*`.
     if (parsed?.username || parsed?.password)
       return yield* Effect.fail(new TypeError("fetch cannot be used with credentials in the URL."))
-    if (parsed?.protocol === "opencode:") return yield* fetchOpencode(url, init)
+    if (parsed?.protocol === "codevista:") return yield* fetchOpencode(url, init)
     const execution = yield* CodeModeExecution.Service
     const permission = yield* Permission.Service
     const source = { type: "tool" as const, messageID: execution.messageID, id: execution.id }
@@ -130,8 +130,8 @@ const fetchOpencode = (url: string, init: Init) =>
     const headers = new Headers(init.headers)
     // Without a directory the server would answer for its own default Location, not the session's.
     const location = yield* Effect.serviceOption(Location.Service)
-    if (Option.isSome(location) && !headers.has("x-opencode-directory") && !path.includes("location[directory]="))
-      headers.set("x-opencode-directory", encodeURIComponent(location.value.directory))
+    if (Option.isSome(location) && !headers.has("x-codevista-directory") && !path.includes("location[directory]="))
+      headers.set("x-codevista-directory", encodeURIComponent(location.value.directory))
     const response = yield* api.fetch(
       new Request(new URL(path, "http://opencode.local").href, {
         method,

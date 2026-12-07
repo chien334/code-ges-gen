@@ -4,12 +4,15 @@ import { parseTarget, quote, sshArgs, tunnelArgs, commandFailureDetail, SshFailu
 
 describe("SSH connection commands", () => {
   test("classifies a missing SSH executable from the platform error", () => {
+    // SAFETY: PlatformError.systemError requires an options object with a literal SystemErrorTag `_tag`.
+    /* oxlint-disable anti-slop-effect/no-manual-tagged-construction -- see SAFETY above */
     const error = PlatformError.systemError({
       _tag: "NotFound",
       module: "ChildProcessSpawner",
       method: "spawn",
       pathOrDescriptor: "ssh",
     })
+    /* oxlint-enable anti-slop-effect/no-manual-tagged-construction */
 
     expect(SshFailure.from(error).code).toBe("ssh-missing")
   })
@@ -31,13 +34,13 @@ describe("SSH connection commands", () => {
     expect(
       commandFailureDetail(1, {
         stdout:
-          'OPENCODE_SSH_REGISTRATION_BEGIN\n{"password":"secret"}\nOPENCODE_SSH_REGISTRATION_END\nFailed to read next file',
+          'CODEVISTA_SSH_REGISTRATION_BEGIN\n{"password":"secret"}\nCODEVISTA_SSH_REGISTRATION_END\nFailed to read next file',
         stderr: "",
       }),
     ).toBe("Failed to read next file")
     expect(
       commandFailureDetail(1, {
-        stdout: 'OPENCODE_SSH_REGISTRATION_BEGIN\n{"password":"secret"}',
+        stdout: 'CODEVISTA_SSH_REGISTRATION_BEGIN\n{"password":"secret"}',
         stderr: "read interrupted",
       }),
     ).toBe("read interrupted")

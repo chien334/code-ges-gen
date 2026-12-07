@@ -8059,7 +8059,7 @@
         "operationId": "experimental.mcp.client.token",
         "parameters": [
           {
-            "name": "x-opencode-ticket",
+            "name": "x-codevista-ticket",
             "in": "header",
             "schema": {
               "type": "string"
@@ -11479,7 +11479,7 @@
             "required": true
           },
           {
-            "name": "x-opencode-ticket",
+            "name": "x-codevista-ticket",
             "in": "header",
             "schema": {
               "type": "string"
@@ -12345,7 +12345,7 @@
             "required": true
           },
           {
-            "name": "x-opencode-ticket",
+            "name": "x-codevista-ticket",
             "in": "header",
             "schema": {
               "type": "string"
@@ -13130,7 +13130,7 @@
             }
           }
         },
-        "description": "Upgrade to a binary WebSocket carrying multiplexed TCP streams for one live desktop browser attachment. Requires a short-lived, single-use attachment-bound ticket in the x-opencode-browser-ticket header minted through authenticated browser RPC. Never accepts a session ID or browser cookie alone. Experimental: may change without compatibility guarantees.",
+        "description": "Upgrade to a binary WebSocket carrying multiplexed TCP streams for one live desktop browser attachment. Requires a short-lived, single-use attachment-bound ticket in the x-codevista-browser-ticket header minted through authenticated browser RPC. Never accepts a session ID or browser cookie alone. Experimental: may change without compatibility guarantees.",
         "summary": "Open a browser attachment binary stream tunnel",
         "x-websocket": true
       }
@@ -20407,7 +20407,7 @@
               "project_overlay": {
                 "type": "boolean"
               },
-              "opencode_api": {
+              "codevista_api": {
                 "type": "boolean"
               },
               "mcp_skills": {

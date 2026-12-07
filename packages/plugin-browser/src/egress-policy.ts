@@ -103,7 +103,7 @@ export interface AttachmentPolicyOptions {
 export type AttachmentPolicy = ReturnType<typeof makePolicy>
 
 export function readAllowPrivateLanEnv(env: Readonly<Record<string, string | undefined>> = process.env) {
-  const value = env.OPENCODE_BROWSER_ALLOW_PRIVATE_LAN?.trim().toLowerCase()
+  const value = env.CODEVISTA_BROWSER_ALLOW_PRIVATE_LAN?.trim().toLowerCase()
   return value === "1" || value === "true" || value === "yes"
 }
 

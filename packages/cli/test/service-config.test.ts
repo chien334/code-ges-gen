@@ -5,7 +5,7 @@ import { Effect, FileSystem } from "effect"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { ServiceConfig } from "../src/services/service-config"
-import { OPENCODE_VERSION } from "../src/version"
+import { CODEVISTA_VERSION } from "../src/version"
 import { it } from "../../core/test/lib/effect"
 import { isolatedEnv } from "./fixture/environment"
 import { tmpdir } from "./fixture/tmpdir"
@@ -112,12 +112,12 @@ test("CLI refuses to overwrite an invalid service.json on serve --service while 
   using server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: () => Response.json({ version: OPENCODE_VERSION, pid: 2_147_483_647, urls: [] }),
+    fetch: () => Response.json({ version: CODEVISTA_VERSION, pid: 2_147_483_647, urls: [] }),
   })
   const url = server.url.origin
   await fs.writeFile(
     registration,
-    JSON.stringify({ id: "running", version: OPENCODE_VERSION, url, pid: 2_147_483_647 }),
+    JSON.stringify({ id: "running", version: CODEVISTA_VERSION, url, pid: 2_147_483_647 }),
   )
 
   expect(await cli("service", "status")).toEqual({ stdout: url, stderr: "", exitCode: 0 })

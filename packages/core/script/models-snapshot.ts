@@ -9,7 +9,7 @@ const MINIMUM_PROVIDERS = 100
 export const committedSnapshot = new URL("../src/models-dev/snapshot.txt", import.meta.url)
 
 export async function fetchModelsSnapshot() {
-  const source = process.env.OPENCODE_MODELS_URL || "https://models.opencode.ai"
+  const source = process.env.CODEVISTA_MODELS_URL || "https://models.opencode.ai"
   const url = `${source}${ModelsDev.catalogPath}`
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
   if (!response.ok) throw new Error(`${url} returned ${response.status} ${response.statusText}`)
@@ -92,7 +92,7 @@ export function compiledModelsSnapshotModule(compiled: ModelsDev.CompiledSnapsho
 }
 
 export async function bundledModelsSnapshot() {
-  const file = process.env.OPENCODE_MODELS_SNAPSHOT
+  const file = process.env.CODEVISTA_MODELS_SNAPSHOT
   const { compiled, providers } = await compile(await Bun.file(file ?? committedSnapshot).text())
   if (file) {
     if (providers < MINIMUM_PROVIDERS)

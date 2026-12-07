@@ -91,7 +91,7 @@ describe("SkillPlugin.Plugin", () => {
     ),
   )
 
-  it.effect("leaves opencode:// fetch out of the codevista skill in a confined workspace environment", () =>
+  it.effect("leaves codevista:// fetch out of the codevista skill in a confined workspace environment", () =>
     Effect.gen(function* () {
       const skill = yield* Skill.Service
       yield* SkillPlugin.Plugin.effect(
@@ -105,11 +105,11 @@ describe("SkillPlugin.Plugin", () => {
       )
       const codevista = (yield* skill.list()).find((item) => item.id === "codevista")
       expect(codevista?.content).toBe(SkillPlugin.CodeVistaContent)
-      expect(codevista?.content).not.toContain("opencode://")
+      expect(codevista?.content).not.toContain("codevista://")
     }),
   )
 
-  it.effect("advertises opencode:// fetch in the codevista skill on the server's own environment", () =>
+  it.effect("advertises codevista:// fetch in the codevista skill on the server's own environment", () =>
     Effect.gen(function* () {
       const skill = yield* Skill.Service
       yield* SkillPlugin.Plugin.effect(
@@ -122,7 +122,7 @@ describe("SkillPlugin.Plugin", () => {
         Effect.provide(localEnvironment),
       )
       const codevista = (yield* skill.list()).find((item) => item.id === "codevista")
-      expect(codevista?.content).toContain("opencode://")
+      expect(codevista?.content).toContain("codevista://")
     }),
   )
 })

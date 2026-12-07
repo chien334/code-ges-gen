@@ -169,7 +169,7 @@ export const services: Effect.Effect<Context.Context<Services>, never, Services>
   return Option.isSome(environment) ? Context.add(picked, Environment.Service, environment.value) : picked
 })
 
-/** What `opencode://` fetch acts through: this process's OpenCode API and the session's Location. */
+/** What `codevista://` fetch acts through: this process's OpenCode API and the session's Location. */
 export type Api = CodeModeApi.Service | Location.Service
 
 export type Inventory = {
@@ -473,7 +473,7 @@ export const create = (
   permission: Permission.Interface,
   /** The session's services, which full Code Mode's `path` and `Bun` globals act through. */
   services?: Context.Context<Services>,
-  /** What `opencode://` fetch sends requests through. Without it, `opencode://` fails as unavailable. */
+  /** What `codevista://` fetch sends requests through. Without it, `codevista://` fails as unavailable. */
   api?: Context.Context<Api>,
   /** What runs agent() and llm() with `mode.agents`. */
   agents?: Context.Context<Agents>,

@@ -31,7 +31,7 @@ export interface CreateOptions<R = never> extends AppOptions {
    * WebSocket origin checks. Removed in the next minor.
    */
   readonly cors?: ServerOptions["cors"]
-  /** @deprecated The server's `OPENCODE_SIMULATE` switch, not an SDK option. Removed in the next minor. */
+  /** @deprecated The server's `CODEVISTA_SIMULATE` switch, not an SDK option. Removed in the next minor. */
   readonly simulation?: ServerOptions["simulation"]
 }
 

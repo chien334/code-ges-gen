@@ -57,7 +57,7 @@ it.live("follows the project's codevista.json", () =>
   }),
 )
 
-it.live("lets OPENCODE_FLAGS override config", () =>
+it.live("lets CODEVISTA_FLAGS override config", () =>
   Effect.gen(function* () {
     const on = yield* request({
       channel: "latest",

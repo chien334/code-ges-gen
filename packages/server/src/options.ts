@@ -60,7 +60,7 @@ const HttpListenerOptions = Schema.Struct({
 export const ServerOptions = Schema.Struct({
   ...AppOptions.fields,
   ...HttpListenerOptions.fields,
-  // Swaps the service graph for the simulation backend (`OPENCODE_SIMULATE`).
+  // Swaps the service graph for the simulation backend (`CODEVISTA_SIMULATE`).
   simulation: Schema.optional(Schema.Boolean),
 })
 export type ServerOptions = typeof ServerOptions.Type

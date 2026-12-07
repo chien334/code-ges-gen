@@ -307,7 +307,7 @@ export const createBrowserNetwork = Effect.fn("BrowserNetwork.create")(function*
   const network: BrowserNetwork = {
     activate(capabilities) {
       const advertised = capabilities.includes(BrowserTunnelHost.STREAM_CAPABILITY)
-      const forcedLegacy = process.env.OPENCODE_BROWSER_TUNNEL_TRANSPORT?.trim().toLowerCase() === "legacy"
+      const forcedLegacy = process.env.CODEVISTA_BROWSER_TUNNEL_TRANSPORT?.trim().toLowerCase() === "legacy"
       dispatch({ type: "activated", advertised, forcedLegacy })
     },
     async grantPrivateTarget(url, extraPorts) {
