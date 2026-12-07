@@ -19,6 +19,7 @@ import { Socket } from "effect/socket"
 import { makeGlobalNode } from "@codevista/util/effect/app-node"
 import { SessionSchema } from "./schema.js"
 import { webSocketConstructor } from "../effect/app-node-platform.js"
+import { EgressGuard } from "../effect/egress-guard.js"
 
 const ROTATE_AFTER_MS = 55 * 60 * 1000
 const CONNECT_TIMEOUT = "15 seconds"
@@ -93,6 +94,7 @@ const transportError = (
     readonly code?: string
     readonly phase?: TransportError["phase"]
     readonly delivery?: TransportError["delivery"]
+    readonly cause?: unknown
   },
 ) =>
   new AIError({
@@ -346,7 +348,13 @@ export const makeLayer = (connector: WebSocketConnector) =>
           ? owner.channel
           : yield* open(owner, exchange, key).pipe(
               Effect.catch((error) => {
-                if (error.reason._tag === "Transport" && error.reason.code === "owner-closed") return Effect.fail(error)
+                if (
+                  error.reason._tag === "Transport" &&
+                  (error.reason.code === "owner-closed" ||
+                    error.reason.code === "egress-blocked" ||
+                    error.reason.cause instanceof EgressGuard.EgressBlockedError)
+                )
+                  return Effect.fail(error)
                 // Any connect failure, transient or not, pins the Session to HTTP until restart or move:
                 // a network that refuses the upgrade would otherwise charge every step for a failed connect.
                 owner.httpFallback = true
@@ -562,12 +570,27 @@ export const makeLayer = (connector: WebSocketConnector) =>
   )
 
 export const layer = Layer.unwrap(
-  Effect.map(Socket.WebSocketConstructor, (constructor) =>
-    makeLayer({
-      open: (input) =>
-        WebSocketTransport.open(input).pipe(Effect.provideService(Socket.WebSocketConstructor, constructor)),
-    }),
-  ),
+  Effect.map(Socket.WebSocketConstructor, (constructor) => {
+    const guarded = EgressGuard.createGuardedWebSocketConstructor(constructor)
+    return makeLayer({
+      open: (input) => {
+        const decision = EgressGuard.checkWebSocketAllowed(input.url)
+        if (!decision.ok) {
+          return Effect.fail(
+            transportError(decision.error.message, {
+              url: input.url,
+              operation: "request",
+              code: "egress-blocked",
+              phase: "connect",
+              delivery: "not-sent",
+              cause: decision.error,
+            }),
+          )
+        }
+        return WebSocketTransport.open(input).pipe(Effect.provideService(Socket.WebSocketConstructor, guarded))
+      },
+    })
+  }),
 )
 
 export const node = makeGlobalNode({ service: Service, layer, deps: [webSocketConstructor] })

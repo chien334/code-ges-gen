@@ -21,6 +21,7 @@ import { ConfigNormalize } from "./config/normalize.js"
 import { ConfigDiscovery } from "./config/discovery.js"
 import { ConfigWatch } from "./config/watch.js"
 import { ConfigIntegration } from "./config/integration.js"
+import { EgressGuard } from "./effect/egress-guard.js"
 import { ManagedPolicy } from "./managed-policy.js"
 import { Connection } from "@codevista/schema/connection"
 import { WellKnown } from "./wellknown.js"
@@ -423,6 +424,10 @@ export const layer = (options?: Options) =>
 
       const initial = yield* ConfigDiscovery.discover(options)
       let { configs, isInput, sources, integrationResults } = yield* load(initial)
+      const egressAllowlist = yield* Effect.acquireRelease(
+        Effect.sync(() => EgressGuard.registerConfiguredAllowedHosts(configuredAllowedHosts(configs))),
+        (registration) => Effect.sync(() => registration.dispose()),
+      )
       const updates = yield* PubSub.unbounded<Watcher.Update>()
       const reloads = yield* PubSub.sliding<void>(1)
       // Readiness rescans recover writes made before a watch attached.
@@ -465,6 +470,7 @@ export const layer = (options?: Options) =>
         if (isDeepStrictEqual(configs, next.configs) && !compatibilityChanged) return
         sources = next.sources
         configs = next.configs
+        egressAllowlist.update(configuredAllowedHosts(configs))
         yield* bus.publish(Event.Updated, {})
       })
 
@@ -640,6 +646,13 @@ function pruneEmptyObjectPath(text: string, [rootKey, childKey]: readonly [strin
   const withoutChild = emptyChild ? editConfigJson(text, [rootKey, childKey], undefined) : text
   const remaining = Object.keys(root).filter((key) => key !== childKey || !emptyChild)
   return remaining.length === 0 ? editConfigJson(withoutChild, [rootKey], undefined) : withoutChild
+}
+
+function configuredAllowedHosts(entries: readonly Entry[]): readonly string[] {
+  const configured = entries.findLast(
+    (entry): entry is Document => entry.type === "document" && entry.info.network?.allowedHosts !== undefined,
+  )
+  return configured?.info.network?.allowedHosts ?? []
 }
 
 function editConfigJson(text: string, jsonPath: string[], value: unknown) {

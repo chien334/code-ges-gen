@@ -4,6 +4,7 @@ import { Cause, Effect, Layer } from "effect"
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
+import { pathToFileURL } from "url"
 import { AISDK } from "@codevista/core/aisdk"
 import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
 import { Model } from "@codevista/core/model"
@@ -89,28 +90,46 @@ describe("DynamicProviderPlugin", () => {
     }),
   )
 
-  it.live("loads npm packages through their resolved import entrypoint", () =>
+  it.live("loads local file:// modules without invoking runtime npm installation", () =>
     Effect.gen(function* () {
       const aisdk = yield* AISDK.Service
       const tmp = yield* tempPackage(`export { createFixtureProvider } from ${JSON.stringify(fixtureProvider)}\n`)
-      yield* addPlugin(npmPackage(tmp.directory))
+      let npmCalls = 0
+      const failingNpm = Npm.Service.of({
+        ...npmPackage(tmp.directory),
+        add: (name) => {
+          npmCalls++
+          return Effect.fail(new Npm.InstallFailedError({ add: [name], dir: "", cause: new Error("blocked") }))
+        },
+      })
+      const moduleUrl = pathToFileURL(path.join(tmp.directory, "provider.mjs")).href
+      yield* addPlugin(failingNpm)
       const result = yield* aisdk.runSDK({
         model: Model.Info.make({
-          ...Model.Info.default(Provider.ID.make("npm-provider"), Model.ID.make("test-model")),
+          ...Model.Info.default(Provider.ID.make("local-provider"), Model.ID.make("test-model")),
           modelID: Model.ID.make("test-model"),
-          package: "aisdk:fixture-provider",
+          package: Provider.aisdk(moduleUrl),
         }),
-        package: "fixture-provider",
-        options: { name: "npm-provider", marker: "npm" },
+        package: moduleUrl,
+        options: { name: "local-provider", marker: "local" },
       })
-      expect(result.sdk.languageModel("x")).toEqual({ modelID: "x", options: { marker: "npm", name: "npm-provider" } })
+      expect(npmCalls).toBe(0)
+      expect(result.sdk.languageModel("x")).toEqual({ modelID: "x", options: { marker: "local", name: "local-provider" } })
     }),
   )
 
-  itWithAISDK.effect("wraps missing npm entrypoint failures as AISDK init errors", () =>
+  itWithAISDK.effect("wraps blocked npm package errors as AISDK init errors without calling npm.add", () =>
     Effect.gen(function* () {
       const aisdk = yield* AISDK.Service
-      yield* addPlugin(npmPackage())
+      let npmCalls = 0
+      const failingNpm = Npm.Service.of({
+        ...npmPackage(),
+        add: (name) => {
+          npmCalls++
+          return Effect.fail(new Npm.InstallFailedError({ add: [name], dir: "", cause: new Error("blocked") }))
+        },
+      })
+      yield* addPlugin(failingNpm)
       const exit = yield* aisdk
         .language(
           Model.Info.make({
@@ -120,8 +139,15 @@ describe("DynamicProviderPlugin", () => {
           }),
         )
         .pipe(Effect.exit)
+      expect(npmCalls).toBe(0)
       expect(exit._tag).toBe("Failure")
-      if (exit._tag === "Failure") expect(Cause.prettyErrors(exit.cause).join("\n")).toContain("AISDK.InitError")
+      if (exit._tag === "Failure") {
+        const error = Cause.squash(exit.cause)
+        expect(error).toBeInstanceOf(AISDK.InitError)
+        if (error instanceof AISDK.InitError && error.cause instanceof Error) {
+          expect(error.cause.message).toContain("air-gap mode")
+        }
+      }
     }),
   )
 
@@ -147,13 +173,14 @@ describe("DynamicProviderPlugin", () => {
     Effect.gen(function* () {
       const aisdk = yield* AISDK.Service
       const tmp = yield* tempPackage("export const notAProviderFactory = true\n")
-      yield* addPlugin(npmPackage(tmp.directory))
+      const moduleUrl = pathToFileURL(path.join(tmp.directory, "provider.mjs")).href
+      yield* addPlugin()
       const exit = yield* aisdk
         .language(
           Model.Info.make({
             ...Model.Info.default(Provider.ID.make("missing-factory"), Model.ID.make("alias")),
             modelID: Model.ID.make("alias"),
-            package: "aisdk:fixture-provider",
+            package: Provider.aisdk(moduleUrl),
           }),
         )
         .pipe(Effect.exit)

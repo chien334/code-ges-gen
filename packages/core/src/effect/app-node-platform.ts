@@ -4,9 +4,26 @@ import { Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
 import { Socket } from "effect/socket"
 import { makeGlobalNode } from "@codevista/util/effect/app-node"
-import { httpClient } from "@codevista/util/effect/app-node-platform"
+import { httpFetch } from "@codevista/util/effect/app-node-platform"
 import { ClientTls } from "#client-tls"
+import { EgressGuard } from "./egress-guard.js"
 import { WebSocketConstructor } from "./websocket-constructor.js"
+
+// Enforces CodeVista's local-only / allowlisted egress policy (including redirect hops) on outbound FetchHttpClient traffic.
+const withEgressGuard = Layer.effect(
+  HttpClient.HttpClient,
+  Effect.gen(function* () {
+    const fetch = yield* FetchHttpClient.Fetch
+    const client = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer))
+    return HttpClient.transformResponse(
+      client,
+      Effect.provideService(
+        FetchHttpClient.Fetch,
+        EgressGuard.createGuardedFetch(fetch) as typeof globalThis.fetch,
+      ),
+    )
+  }),
+)
 
 // Bun's fetch ends a request after five quiet minutes, before provider routes' own header and chunk timeouts.
 const withoutBunTimeout = Layer.effect(
@@ -41,7 +58,10 @@ const withClientCertificate = Layer.effect(
         const init: RequestInit = Option.getOrElse(yield* Effect.serviceOption(FetchHttpClient.RequestInit), () => ({}))
         return yield* HttpClient.execute(request).pipe(
           Effect.provide(FetchHttpClient.layer),
-          Effect.provideService(FetchHttpClient.Fetch, sender.fetch),
+          Effect.provideService(
+            FetchHttpClient.Fetch,
+            EgressGuard.createGuardedFetch(sender.fetch) as typeof globalThis.fetch,
+          ),
           Effect.provideService(FetchHttpClient.RequestInit, {
             ...init,
             ...sender.init,
@@ -57,15 +77,22 @@ const withClientCertificate = Layer.effect(
 
 export const requestExecutor = makeGlobalNode({
   service: RequestExecutor.Service,
-  layer: RequestExecutor.layer.pipe(Layer.provide(withoutBunTimeout), Layer.provide(withClientCertificate)),
-  deps: [httpClient],
+  layer: RequestExecutor.layer.pipe(
+    Layer.provide(withoutBunTimeout),
+    Layer.provide(withClientCertificate),
+    Layer.provide(withEgressGuard),
+  ),
+  deps: [httpFetch],
 })
 
 export const aiClient = makeGlobalNode({ service: AI.Service, layer: AI.layer, deps: [requestExecutor] })
 
 export const webSocketConstructor = makeGlobalNode({
   service: Socket.WebSocketConstructor,
-  layer: WebSocketConstructor.layer,
+  layer: Layer.effect(
+    Socket.WebSocketConstructor,
+    Effect.map(Socket.WebSocketConstructor, EgressGuard.createGuardedWebSocketConstructor),
+  ).pipe(Layer.provide(WebSocketConstructor.layer)),
   deps: [],
 })
 
