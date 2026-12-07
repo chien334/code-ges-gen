@@ -1,18 +1,59 @@
-import type { Endpoint, EndpointAddr, EndpointId } from "@number0/iroh"
-import { createRequire } from "node:module"
+// Peer-to-peer Iroh networking is disabled in CodeVista local-only mode.
+// Structural types are preserved so callers and tests continue to typecheck without native bindings.
 
-// The Iroh binding, an optional dependency with no build for some platforms (Intel Macs). The CLI build replaces this
-// module per target with a `require` of that target's native package, or with `undefined` where there is none
-// (`irohBindingPlugin` in packages/cli/script/build.ts). Elsewhere it is a `require` of a name held in a variable, as
-// the file watcher's binding is, so other bundlers, such as the SDK's workerd build, leave the native module out.
-
-export interface Binding {
-  readonly Endpoint: typeof Endpoint
-  readonly EndpointAddr: typeof EndpointAddr
-  readonly EndpointId: typeof EndpointId
+export interface RecvStream {
+  read(maxLength: number): Promise<number[]>
 }
 
-const name = "@number0/iroh"
+export interface SendStream {
+  writeAll(bytes: number[]): Promise<void>
+  finish(): Promise<void>
+  stopped(): Promise<void>
+}
 
-// Lazy: on workerd import.meta.url is undefined, so createRequire must not run at module scope.
-export default async (): Promise<Binding | undefined> => createRequire(import.meta.url)(name)
+export interface BiStream {
+  readonly recv: RecvStream
+  readonly send: SendStream
+}
+
+export interface Connection {
+  close(code: bigint, reason: number[]): void
+  openBi(): Promise<BiStream>
+  acceptBi(): Promise<BiStream>
+  closed(): Promise<unknown>
+}
+
+export interface Endpoint {
+  close(): Promise<void>
+  boundSockets(): string[]
+  connect(addr: EndpointAddr, alpn: number[]): Promise<Connection>
+}
+
+export interface EndpointBuilder {
+  applyMinimal(): EndpointBuilder
+  applyN0(): EndpointBuilder
+  bindAddr(addr: string): EndpointBuilder
+  secretKey(key: number[]): EndpointBuilder
+  alpns(alpns: number[][]): EndpointBuilder
+  bind(): Promise<Endpoint>
+}
+
+export interface EndpointId {
+  toString(): string
+}
+
+export interface EndpointAddr {
+  readonly id: EndpointId
+}
+
+export interface Binding {
+  readonly Endpoint: {
+    builder(): EndpointBuilder
+  }
+  readonly EndpointAddr: new (id: EndpointId, relayUrl: string | null, directAddrs: string[]) => EndpointAddr
+  readonly EndpointId: {
+    fromBytes(bytes: number[]): EndpointId
+  }
+}
+
+export default async (): Promise<Binding | undefined> => undefined
