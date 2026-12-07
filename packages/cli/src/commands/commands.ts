@@ -362,6 +362,63 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
       description: t("cli.cmd.models.description"),
       globalFlags: ServerFlags,
     }),
+    Spec.make("skills", {
+      description: t("cli.cmd.skills.description"),
+      commands: [
+        Spec.make("list", {
+          description: t("cli.cmd.skills.list.description"),
+          params: {
+            profile: Flag.Literals("profile", ["full", "compact", "off"]).pipe(
+              Flag.withDescription(t("cli.flag.skills.profile.description")),
+              Flag.withDefault("full"),
+            ),
+            json: Flag.Boolean("json").pipe(
+              Flag.withDescription(t("cli.flag.json.description")),
+              Flag.withDefault(false),
+            ),
+          },
+        }),
+      ],
+    }),
+    Spec.make("gate", {
+      description: t("cli.cmd.gate.description"),
+      params: {
+        secrets: Flag.Boolean("secrets").pipe(
+          Flag.withDescription(t("cli.flag.gate.secrets.description")),
+          Flag.withDefault(false),
+        ),
+        semgrep: Flag.String("semgrep").pipe(
+          Flag.withDescription(t("cli.flag.gate.semgrep.description")),
+          Flag.optional,
+        ),
+        axe: Flag.String("axe").pipe(
+          Flag.withDescription(t("cli.flag.gate.axe.description")),
+          Flag.optional,
+        ),
+        dir: Flag.String("dir").pipe(
+          Flag.withDescription(t("cli.flag.gate.dir.description")),
+          Flag.optional,
+        ),
+        json: Flag.Boolean("json").pipe(
+          Flag.withDescription(t("cli.flag.json.description")),
+          Flag.withDefault(false),
+        ),
+      },
+    }),
+    Spec.make("workflow", {
+      description: t("cli.cmd.workflow.description"),
+      commands: [
+        Spec.make("presets", {
+          description: t("cli.cmd.workflow.presets.description"),
+          params: {
+            json: Flag.Boolean("json").pipe(
+              Flag.withDescription(t("cli.flag.json.description")),
+              Flag.withDefault(false),
+            ),
+          },
+        }),
+      ],
+    }),
     Spec.make("stats", {
       description: t("cli.cmd.stats.description"),
       globalFlags: ServerFlags,

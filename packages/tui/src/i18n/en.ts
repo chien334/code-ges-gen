@@ -112,4 +112,15 @@ export const TUI_EN = {
   "tui.error.banner.serverUnavailable": "CodeVista server is unavailable. Retrying...",
   "tui.error.banner.egressBlocked": "Outbound request to {{host}} was blocked by local-only policy.",
   "tui.error.banner.details": "Error: {{message}}",
+
+  // Workflow & bundled skills
+  "tui.workflow.skills.title": "Bundled skills",
+  "tui.workflow.skills.profile": "Profile: {{profile}}",
+  "tui.workflow.skills.mode.auto": "Auto-routed",
+  "tui.workflow.skills.mode.manual": "Manual only",
+  "tui.workflow.skills.mode.off": "Disabled",
+  "tui.workflow.gate.pass": "Gate passed",
+  "tui.workflow.gate.fail": "Gate blocked",
+  "tui.workflow.gate.invalid": "Gate report invalid",
+  "tui.workflow.status.label": "Workflow: {{profile}} ({{mode}})",
 } as const

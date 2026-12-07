@@ -114,4 +114,15 @@ export const TUI_VI: Record<TuiMessageKey, string> = {
   "tui.error.banner.serverUnavailable": "Máy chủ CodeVista không khả dụng. Đang thử lại...",
   "tui.error.banner.egressBlocked": "Yêu cầu ra ngoài tới {{host}} đã bị chặn bởi chính sách chỉ cục bộ.",
   "tui.error.banner.details": "Lỗi: {{message}}",
+
+  // Workflow & bundled skills
+  "tui.workflow.skills.title": "Kỹ năng tích hợp",
+  "tui.workflow.skills.profile": "Hồ sơ: {{profile}}",
+  "tui.workflow.skills.mode.auto": "Tự động kích hoạt",
+  "tui.workflow.skills.mode.manual": "Chỉ gọi thủ công",
+  "tui.workflow.skills.mode.off": "Đã tắt",
+  "tui.workflow.gate.pass": "Đạt cổng kiểm tra",
+  "tui.workflow.gate.fail": "Bị chặn bởi cổng kiểm tra",
+  "tui.workflow.gate.invalid": "Báo cáo cổng kiểm tra không hợp lệ",
+  "tui.workflow.status.label": "Quy trình: {{profile}} ({{mode}})",
 }
