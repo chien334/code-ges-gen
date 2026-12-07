@@ -8,7 +8,7 @@
 
 - **Kiến trúc provider nội bộ tinh gọn:** Loại bỏ hoàn toàn ~35 provider đám mây/OpenLLM từ upstream và danh mục `models.dev` (9,8 MB). Hỗ trợ kết nối máy chủ suy luận cục bộ hoặc trong mạng LAN qua chuẩn OpenAI-compatible, OpenAI Responses API, Anthropic-compatible, cùng các adapter opt-in `ollama` / `vllm` / `lmstudio`.
 - **Không tự dò cổng & chặn lưu lượng ra ngoài (Egress Guard):** Không quét cổng localhost khi khởi động. Mặc định chỉ cho phép kết nối loopback; hỗ trợ danh sách CIDR/hostname nội bộ (`network.allowedHosts` / `CODEVISTA_ALLOWED_HOSTS`) và chứng chỉ mTLS cho gateway nội bộ.
-- **Sẵn sàng cho môi trường offline:** Bộ cài đặt offline cho `linux-x64`, `linux-arm64` và `win32-x64`, tắt vĩnh viễn tự động cập nhật.
+- **Sẵn sàng cho môi trường offline:** Bộ cài đặt offline cho `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64` và `win32-x64`, tắt vĩnh viễn tự động cập nhật.
 - **Hỗ trợ song ngữ Anh / Việt (EN / VI):** Giao diện tiếng Anh (`en`) và tiếng Việt (`vi`) đầy đủ trên CLI/TUI, Desktop App, Web UI và tiện ích VS Code.
 
 ## Tài liệu hướng dẫn

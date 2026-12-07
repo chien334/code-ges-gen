@@ -6,15 +6,18 @@ Release Version: `________` | Date: `____-__-__` | QA Owner: `________________`
 
 ## 1. CLI / TUI
 
-- [ ] `SHA256SUMS.txt` verification passes for all target binaries (`linux-x64`, `linux-arm64`, `win32-x64`).
+- [ ] `SHA256SUMS.txt` verification passes for all target binaries (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`).
+- [ ] `darwin-arm64` / `darwin-x64`: `codevista-cli-2.4.5-darwin-*.tar.gz` extracts `bin/codevista`, clears quarantine if needed, and runs cleanly (with embedded `codevista-pty` on CI builds or optional `CODEVISTA_PTY_BIN`).
 - [ ] `codevista --version` and `codevista --help` execute cleanly with zero network access.
 - [ ] Interactive TUI launches, creates a session, and persists state to `~/.local/share/codevista/codevista.db`.
 - [ ] Project config (`codevista.json` / `codevista.jsonc`), `.codevista/`, `.agents/`, and `AGENTS.md` are loaded properly.
 - [ ] `.claude/` and `CLAUDE.md` are ignored (confirmed disabled).
 - [ ] End-to-end prompt + tool call succeeds against a configured local provider (`ollama`, `vllm`, `lmstudio`, or generic `openai-compatible`).
 
-## 2. Electron Desktop App (`linux-x64`, `linux-arm64`, `win32-x64`)
+## 2. Electron Desktop App (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`)
 
+- [ ] `darwin-arm64` / `darwin-x64`: `.dmg` and `.zip` (`ditto -xk`) install `CodeVista.app` to `/Applications`.
+- [ ] macOS ad-hoc signature (`codesign --verify --deep --strict /Applications/CodeVista.app`), bundle ID `ai.codevista.desktop` (`CFBundleIdentifier`), and Gatekeeper offline launch (after `xattr -cr /Applications/CodeVista.app` when unsigned/ad-hoc) succeed.
 - [ ] `linux-x64`: `.deb`, `.rpm`, and `.AppImage` install and launch offline.
 - [ ] `linux-arm64`: `.deb`, `.rpm`, and `.AppImage` install and launch offline.
 - [ ] `win32-x64`: NSIS `.exe` installer installs and launches offline.

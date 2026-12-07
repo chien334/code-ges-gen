@@ -8,7 +8,7 @@
 
 - **Clean-slate local-only providers:** All ~35 upstream cloud/OpenLLM providers and the 9.8 MB `models.dev` catalog are removed. Connect to local or internal-LAN inference servers via OpenAI-compatible, OpenAI Responses API, Anthropic-compatible, or opt-in `ollama` / `vllm` / `lmstudio` adapters.
 - **Zero idle probing & strict egress guard:** No background localhost scanning on startup. Outbound traffic is restricted to loopback by default, with explicit CIDR/hostname allowlisting (`network.allowedHosts` / `CODEVISTA_ALLOWED_HOSTS`) and mTLS support for internal gateways.
-- **Air-gapped ready:** Offline installers for `linux-x64`, `linux-arm64`, and `win32-x64`, with auto-update permanently disabled.
+- **Air-gapped ready:** Offline installers for `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, and `win32-x64`, with auto-update permanently disabled.
 - **Bilingual UI (EN / VI):** Full English (`en`) and Vietnamese (`vi`) localization across CLI/TUI, Desktop App, Web UI, and VS Code Extension.
 
 ## Documentation

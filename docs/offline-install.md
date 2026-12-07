@@ -10,9 +10,11 @@
 
 CodeVista offline release bundles are built for:
 
-- `linux-x64` (x86_64 Linux — CLI binary, `.deb`, `.rpm`, `.AppImage`)
-- `linux-arm64` (ARM64/aarch64 Linux — CLI binary, `.deb`, `.rpm`, `.AppImage`)
-- `win32-x64` (64-bit Windows — `codevista.exe`, NSIS `.exe` installer)
+- `darwin-arm64` (Apple Silicon macOS — CLI `codevista-cli-2.4.5-darwin-arm64.tar.gz`, `.dmg`, `.zip`)
+- `darwin-x64` (Intel macOS — CLI `codevista-cli-2.4.5-darwin-x64.tar.gz`, `.dmg`, `.zip`)
+- `linux-x64` (x86_64 Linux — CLI `codevista-cli-2.4.5-linux-x64.tar.gz`, `.deb`, `.rpm`, `.AppImage`)
+- `linux-arm64` (ARM64/aarch64 Linux — CLI `codevista-cli-2.4.5-linux-arm64.tar.gz`, `.deb`, `.rpm`, `.AppImage`)
+- `win32-x64` (64-bit Windows — `codevista-cli-2.4.5-win32-x64.zip` / `codevista.exe`, NSIS `.exe` installer)
 - Cross-platform VS Code Extension (`codevista-2.4.5.vsix`)
 
 ---
@@ -20,6 +22,15 @@ CodeVista offline release bundles are built for:
 ### 1. Verify Bundle Integrity (`SHA256SUMS.txt`)
 
 Before installing any artifact in an air-gapped environment, verify its SHA-256 checksum against `SHA256SUMS.txt` from the release media.
+
+**macOS (`darwin-arm64` / `darwin-x64`):**
+
+```bash
+# Verify a specific archive (compatible with stock macOS shasum)
+grep "codevista-cli-2.4.5-darwin-arm64.tar.gz" SHA256SUMS.txt | shasum -a 256 -c -
+# Or verify all present artifacts if your shasum supports --ignore-missing
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+```
 
 **Linux (`linux-x64` / `linux-arm64`):**
 
@@ -39,12 +50,15 @@ Get-Content .\SHA256SUMS.txt | Select-String "codevista-win32-x64.exe"
 
 ### 2. Standalone CLI Binary (`codevista` / `codevista.exe`)
 
-#### Linux (`linux-x64` / `linux-arm64`)
+#### macOS (`darwin-arm64` / `darwin-x64`)
 
 ```bash
-# Example for linux-x64 (substitute linux-arm64 on ARM64 hosts)
-tar -xzf codevista-linux-x64.tar.gz
-sudo install -m 0755 codevista /usr/local/bin/codevista
+# Example for darwin-arm64 (substitute darwin-x64 on Intel Macs)
+tar -xzf codevista-cli-2.4.5-darwin-arm64.tar.gz
+sudo install -m 0755 bin/codevista /usr/local/bin/codevista
+
+# Clear macOS quarantine flag if transferred via AirDrop or browser
+xattr -d com.apple.quarantine /usr/local/bin/codevista 2>/dev/null || true
 codevista --version
 ```
 
@@ -52,7 +66,27 @@ If you prefer a user-local install without `sudo`:
 
 ```bash
 mkdir -p "$HOME/.local/bin"
-install -m 0755 codevista "$HOME/.local/bin/codevista"
+install -m 0755 bin/codevista "$HOME/.local/bin/codevista"
+xattr -d com.apple.quarantine "$HOME/.local/bin/codevista" 2>/dev/null || true
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+> **Note (`codevista-pty`):** Official CI builds (`macos-14` / `macos-15-intel`) embed the native `codevista-pty` daemon. Local ad-hoc builds compiled without Rust/Zig still run gracefully and can point to an external binary via `CODEVISTA_PTY_BIN` if needed.
+
+#### Linux (`linux-x64` / `linux-arm64`)
+
+```bash
+# Example for linux-x64 (substitute linux-arm64 on ARM64 hosts)
+tar -xzf codevista-cli-2.4.5-linux-x64.tar.gz
+sudo install -m 0755 bin/codevista /usr/local/bin/codevista
+codevista --version
+```
+
+If you prefer a user-local install without `sudo`:
+
+```bash
+mkdir -p "$HOME/.local/bin"
+install -m 0755 bin/codevista "$HOME/.local/bin/codevista"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -73,13 +107,14 @@ codevista.exe --version
 
 #### XDG Data & Configuration Paths
 
-CodeVista follows XDG Base Directory conventions on Linux (and corresponding `%APPDATA%` / `%LOCALAPPDATA%` directories on Windows):
+CodeVista follows XDG Base Directory conventions on both Linux and macOS for the CLI (plus macOS Application Support for Electron Desktop state, and `%APPDATA%` / `%LOCALAPPDATA%` on Windows):
 
-| Purpose | Linux Path |
+| Purpose | Linux / macOS Path |
 | --- | --- |
 | Global configuration | `~/.config/codevista/codevista.json` (or `codevista.jsonc`) |
 | SQLite session database | `~/.local/share/codevista/codevista.db` |
 | PTY / runtime state | `~/.local/state/codevista/pty` |
+| Electron Desktop state (macOS) | `~/Library/Application Support/CodeVista` |
 
 **Project-level files recognized by CodeVista:**
 
@@ -96,6 +131,18 @@ CodeVista follows XDG Base Directory conventions on Linux (and corresponding `%A
 
 - **AppID:** `ai.codevista.desktop`
 - **Auto-update:** Permanently **disabled** (zero background update checks or external network calls).
+
+#### macOS (`darwin-arm64` / `darwin-x64`)
+
+- **Disk Image (`.dmg`):** Open `codevista-desktop-mac-arm64.dmg` (or `codevista-desktop-mac-x64.dmg` on Intel Macs) and drag `CodeVista.app` into `/Applications`.
+- **ZIP Archive (`.zip`):** Extract directly into `/Applications` while preserving resource forks and permissions:
+  ```bash
+  ditto -xk codevista-desktop-mac-arm64.zip /Applications   # or mac-x64.zip
+  ```
+- **Gatekeeper (unsigned / ad-hoc offline builds):** Strip the quarantine attribute before first launch:
+  ```bash
+  xattr -cr /Applications/CodeVista.app
+  ```
 
 #### Linux (`linux-x64` / `linux-arm64`)
 
@@ -175,9 +222,11 @@ CodeVista ships with full English (`en`) and Vietnamese (`vi`) localization. Lan
 
 Gói phát hành offline của CodeVista hỗ trợ các nền tảng sau:
 
-- `linux-x64` (Linux x86_64 — nhị phân CLI, `.deb`, `.rpm`, `.AppImage`)
-- `linux-arm64` (Linux ARM64/aarch64 — nhị phân CLI, `.deb`, `.rpm`, `.AppImage`)
-- `win32-x64` (Windows 64-bit — `codevista.exe`, bộ cài NSIS `.exe`)
+- `darwin-arm64` (macOS Apple Silicon — CLI `codevista-cli-2.4.5-darwin-arm64.tar.gz`, `.dmg`, `.zip`)
+- `darwin-x64` (macOS Intel — CLI `codevista-cli-2.4.5-darwin-x64.tar.gz`, `.dmg`, `.zip`)
+- `linux-x64` (Linux x86_64 — CLI `codevista-cli-2.4.5-linux-x64.tar.gz`, `.deb`, `.rpm`, `.AppImage`)
+- `linux-arm64` (Linux ARM64/aarch64 — CLI `codevista-cli-2.4.5-linux-arm64.tar.gz`, `.deb`, `.rpm`, `.AppImage`)
+- `win32-x64` (Windows 64-bit — `codevista-cli-2.4.5-win32-x64.zip` / `codevista.exe`, bộ cài NSIS `.exe`)
 - Tiện ích mở rộng VS Code đa nền tảng (`codevista-2.4.5.vsix`)
 
 ---
@@ -185,6 +234,15 @@ Gói phát hành offline của CodeVista hỗ trợ các nền tảng sau:
 ### 1. Kiểm tra toàn vẹn gói cài đặt (`SHA256SUMS.txt`)
 
 Trước khi cài đặt trong môi trường cách ly mạng, hãy đối chiếu mã băm SHA-256 với tệp `SHA256SUMS.txt`:
+
+**macOS (`darwin-arm64` / `darwin-x64`):**
+
+```bash
+# Kiểm tra một tệp cụ thể (tương thích với shasum mặc định của macOS)
+grep "codevista-cli-2.4.5-darwin-arm64.tar.gz" SHA256SUMS.txt | shasum -a 256 -c -
+# Hoặc kiểm tra toàn bộ tệp hiện có nếu shasum hỗ trợ --ignore-missing
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+```
 
 **Linux (`linux-x64` / `linux-arm64`):**
 
@@ -203,11 +261,15 @@ Get-Content .\SHA256SUMS.txt | Select-String "codevista-win32-x64.exe"
 
 ### 2. Cài đặt CLI độc lập (`codevista` / `codevista.exe`)
 
-#### Linux (`linux-x64` / `linux-arm64`)
+#### macOS (`darwin-arm64` / `darwin-x64`)
 
 ```bash
-tar -xzf codevista-linux-x64.tar.gz
-sudo install -m 0755 codevista /usr/local/bin/codevista
+# Ví dụ cho darwin-arm64 (thay bằng darwin-x64 trên máy Mac Intel)
+tar -xzf codevista-cli-2.4.5-darwin-arm64.tar.gz
+sudo install -m 0755 bin/codevista /usr/local/bin/codevista
+
+# Xóa cờ quarantine của macOS nếu tệp được chép qua AirDrop hoặc trình duyệt
+xattr -d com.apple.quarantine /usr/local/bin/codevista 2>/dev/null || true
 codevista --version
 ```
 
@@ -215,7 +277,26 @@ Cài đặt không cần `sudo` vào thư mục người dùng:
 
 ```bash
 mkdir -p "$HOME/.local/bin"
-install -m 0755 codevista "$HOME/.local/bin/codevista"
+install -m 0755 bin/codevista "$HOME/.local/bin/codevista"
+xattr -d com.apple.quarantine "$HOME/.local/bin/codevista" 2>/dev/null || true
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+> **Lưu ý (`codevista-pty`):** Các bản build CI chính thức (`macos-14` / `macos-15-intel`) tích hợp sẵn daemon `codevista-pty`. Các bản build ad-hoc cục bộ khi không có Rust/Zig vẫn chạy bình thường và có thể trỏ tới tệp nhị phân ngoài qua biến `CODEVISTA_PTY_BIN` nếu cần.
+
+#### Linux (`linux-x64` / `linux-arm64`)
+
+```bash
+tar -xzf codevista-cli-2.4.5-linux-x64.tar.gz
+sudo install -m 0755 bin/codevista /usr/local/bin/codevista
+codevista --version
+```
+
+Cài đặt không cần `sudo` vào thư mục người dùng:
+
+```bash
+mkdir -p "$HOME/.local/bin"
+install -m 0755 bin/codevista "$HOME/.local/bin/codevista"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -235,11 +316,12 @@ codevista.exe --version
 
 #### Đường dẫn XDG & tệp cấu hình
 
-| Mục đích | Đường dẫn trên Linux |
+| Mục đích | Đường dẫn trên Linux / macOS |
 | --- | --- |
 | Cấu hình toàn cục | `~/.config/codevista/codevista.json` (hoặc `codevista.jsonc`) |
 | Cơ sở dữ liệu phiên SQLite | `~/.local/share/codevista/codevista.db` |
 | Trạng thái PTY / runtime | `~/.local/state/codevista/pty` |
+| Dữ liệu Electron Desktop (macOS) | `~/Library/Application Support/CodeVista` |
 
 **Các tệp cấu hình cấp dự án được CodeVista nhận diện:**
 
@@ -256,6 +338,18 @@ codevista.exe --version
 
 - **AppID:** `ai.codevista.desktop`
 - **Tự động cập nhật (Auto-update):** Đã **tắt hoàn toàn** (không kiểm tra bản cập nhật qua Internet).
+
+#### macOS (`darwin-arm64` / `darwin-x64`)
+
+- **Tệp đĩa ảnh (`.dmg`):** Mở `codevista-desktop-mac-arm64.dmg` (hoặc `codevista-desktop-mac-x64.dmg` trên máy Mac Intel) và kéo `CodeVista.app` vào `/Applications`.
+- **Tệp nén (`.zip`):** Giải nén trực tiếp vào `/Applications` bằng `ditto` để giữ nguyên quyền thực thi:
+  ```bash
+  ditto -xk codevista-desktop-mac-arm64.zip /Applications   # hoặc mac-x64.zip
+  ```
+- **Gatekeeper (bản build offline chưa ký / ký ad-hoc):** Gỡ thuộc tính quarantine trước khi mở lần đầu:
+  ```bash
+  xattr -cr /Applications/CodeVista.app
+  ```
 
 #### Linux (`linux-x64` / `linux-arm64`)
 

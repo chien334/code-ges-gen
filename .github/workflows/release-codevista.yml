@@ -58,6 +58,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: darwin-arm64
+            os: macos-14
+            bin: codevista-pty
+          - target: darwin-x64
+            os: macos-15-intel
+            bin: codevista-pty
           - target: linux-x64
             os: ubuntu-24.04
             bin: codevista-pty
@@ -123,13 +129,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: darwin-arm64
+            arch: arm64
+            os: macos-14
+            pty_bin: codevista-pty
+          - target: darwin-x64
+            arch: x64
+            os: macos-15-intel
+            pty_bin: codevista-pty
           - target: linux-x64
+            arch: x64
             os: ubuntu-24.04
             pty_bin: codevista-pty
           - target: linux-arm64
+            arch: arm64
             os: ubuntu-24.04-arm
             pty_bin: codevista-pty
           - target: win32-x64
+            arch: x64
             os: windows-2022
             pty_bin: codevista-pty.exe
     runs-on: ${{ matrix.os }}
@@ -170,23 +187,42 @@ jobs:
 
       - name: Build Electron Desktop app
         working-directory: packages/desktop
+        env:
+          CODEVISTA_CHANNEL: ${{ inputs.channel || 'prod' }}
+          CODEVISTA_VERSION: ${{ inputs.version || '' }}
         run: bun run build
+
+      - name: Package Electron Desktop offline installers (macOS)
+        if: runner.os == 'macOS'
+        working-directory: packages/desktop
+        env:
+          CODEVISTA_CHANNEL: ${{ inputs.channel || 'prod' }}
+          CODEVISTA_VERSION: ${{ inputs.version || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: bun x electron-builder --mac dmg zip --${{ matrix.arch }} --publish never --config electron-builder.config.ts -c.mac.identity=null
 
       - name: Package Electron Desktop offline installers (Linux)
         if: runner.os == 'Linux'
         working-directory: packages/desktop
-        run: bun x electron-builder --linux deb rpm AppImage --publish never
+        env:
+          CODEVISTA_CHANNEL: ${{ inputs.channel || 'prod' }}
+          CODEVISTA_VERSION: ${{ inputs.version || '' }}
+        run: bun x electron-builder --linux deb rpm AppImage --${{ matrix.arch }} --publish never --config electron-builder.config.ts
 
       - name: Package Electron Desktop offline installers (Windows)
         if: runner.os == 'Windows'
         working-directory: packages/desktop
-        run: bun x electron-builder --win nsis --publish never
+        env:
+          CODEVISTA_CHANNEL: ${{ inputs.channel || 'prod' }}
+          CODEVISTA_VERSION: ${{ inputs.version || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: bun x electron-builder --win nsis --${{ matrix.arch }} --publish never --config electron-builder.config.ts
 
       - name: Stage Desktop installers
         shell: bash
         run: |
           mkdir -p dist/release
-          find packages/desktop/dist packages/desktop/release -maxdepth 3 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) -exec cp {} dist/release/ \; 2>/dev/null || true
+          find packages/desktop/dist packages/desktop/release -maxdepth 1 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \) -exec cp {} dist/release/ \; 2>/dev/null || true
           rm -f dist/release/SHA256SUMS.txt
 
       - name: Upload CLI and Desktop artifacts

@@ -2,10 +2,11 @@
 
 import { $ } from "bun"
 import { createHash } from "node:crypto"
-import { copyFile, mkdir, readdir, stat } from "node:fs/promises"
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import path from "node:path"
 
-const DEFAULT_TARGETS = ["linux-x64", "linux-arm64", "win32-x64"] as const
+const DEFAULT_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win32-x64"] as const
 const DEFAULT_OUTDIR = "dist/release"
 const CHECKSUM_FILENAME = "SHA256SUMS.txt"
 
@@ -18,6 +19,7 @@ type ReleaseOptions = {
   desktop: boolean
   skipWebUi: boolean
   skipRipgrep: boolean
+  installNative: boolean
   outdir: string
   checksumsOnly: boolean
   help: boolean
@@ -29,19 +31,21 @@ Usage:
   bun script/release-codevista.ts [options]
 
 Options:
-  --targets=<list>   Comma-separated targets (default: linux-x64,linux-arm64,win32-x64)
+  --targets=<list>   Comma-separated targets (default: darwin-arm64,darwin-x64,linux-x64,linux-arm64,win32-x64)
   --cli              Build standalone codevista CLI binaries via packages/cli/script/build.ts
   --vsix             Package sdks/vscode offline .vsix extension
   --desktop          Build and pack packages/desktop offline installers for the current host OS
   --skip-web-ui      Pass --skip-web-ui through to the CLI build
   --skip-ripgrep     Pass --skip-ripgrep through to the CLI build
+  --install-native   Allow packages/cli/script/build.ts to install cross-platform native packages
   --outdir=<dir>     Output directory for staged release artifacts (default: dist/release)
   --checksums-only   Only regenerate SHA256SUMS.txt for files already in --outdir
   --help, -h         Show this help message
 
 Notes:
   - Strictly offline: no npm publish, vsce publish, or GitHub release upload is performed.
-  - SHA256SUMS.txt is written in standard "<sha256>  <filename>" format (sha256sum -c compatible).
+  - Passes --skip-install to packages/cli/script/build.ts by default so private @codevista/* packages are never fetched from npm.
+  - SHA256SUMS.txt is written in standard "<sha256>  <filename>" format (sha256sum -c / shasum -a 256 -c compatible).
 `
 
 function parseOptions(argv: string[]): ReleaseOptions {
@@ -62,10 +66,37 @@ function parseOptions(argv: string[]): ReleaseOptions {
     desktop: argv.includes("--desktop"),
     skipWebUi: argv.includes("--skip-web-ui"),
     skipRipgrep: argv.includes("--skip-ripgrep"),
+    installNative: argv.includes("--install-native"),
     outdir: outdirArg ? outdirArg.slice("--outdir=".length) : DEFAULT_OUTDIR,
     checksumsOnly: argv.includes("--checksums-only"),
     help: argv.includes("--help") || argv.includes("-h"),
   }
+}
+
+function toCliBuildTarget(target: string): string {
+  const normalized = target.replace(/^win32-/, "windows-")
+  if (normalized.endsWith("-x64") && !normalized.includes("musl")) return `${normalized}-baseline`
+  return normalized
+}
+
+async function resolveReleaseVersion(): Promise<string> {
+  const envVersion = process.env.CODEVISTA_VERSION?.trim()
+  if (envVersion) return envVersion
+  const pkg = (await Bun.file(path.join(rootDir, "packages/cli/package.json")).json()) as { version?: string }
+  return pkg.version ?? "0.0.0"
+}
+
+function resolveReleaseChannel(): string {
+  const raw = process.env.CODEVISTA_CHANNEL?.trim()
+  if (raw) return raw
+  return "prod"
+}
+
+function resolveDesktopMacArch(): "arm64" | "x64" {
+  const requested = process.env.CODEVISTA_TARGET?.trim()
+  if (requested === "darwin-x64" || requested === "darwin-x64-baseline") return "x64"
+  if (requested === "darwin-arm64") return "arm64"
+  return process.arch === "x64" ? "x64" : "arm64"
 }
 
 async function stageMatchingFiles(sourceDir: string, outdir: string, predicate: (name: string) => boolean) {
@@ -73,6 +104,9 @@ async function stageMatchingFiles(sourceDir: string, outdir: string, predicate: 
   for (const entry of entries) {
     const fullPath = path.join(sourceDir, entry.name)
     if (entry.isDirectory()) {
+      if (entry.name.endsWith(".app") || entry.name.endsWith("-unpacked") || entry.name === "mac" || entry.name === "mac-arm64") {
+        continue
+      }
       await stageMatchingFiles(fullPath, outdir, predicate)
       continue
     }
@@ -81,36 +115,90 @@ async function stageMatchingFiles(sourceDir: string, outdir: string, predicate: 
   }
 }
 
+async function archiveCliPackage(
+  pkgDir: string,
+  target: string,
+  version: string,
+  outdir: string,
+): Promise<string> {
+  const isWindows = target.startsWith("win32-") || target.startsWith("windows-")
+  const isDarwin = target.startsWith("darwin-")
+  const stageRoot = await mkdtemp(path.join(tmpdir(), "codevista-cli-stage-"))
+  const binDir = path.join(stageRoot, "bin")
+  await mkdir(binDir, { recursive: true })
+
+  try {
+    const binName = isWindows ? "codevista.exe" : "codevista"
+    const stagedBin = path.join(binDir, binName)
+    await copyFile(path.join(pkgDir, "bin", binName), stagedBin)
+    if (!isWindows) await chmod(stagedBin, 0o755)
+    if (isDarwin && process.platform === "darwin") {
+      await $`codesign --force --sign - ${stagedBin}`.quiet()
+    }
+
+    const archiveEntries = ["bin"]
+    for (const meta of ["package.json"]) {
+      const src = path.join(pkgDir, meta)
+      if (await Bun.file(src).exists()) {
+        await copyFile(src, path.join(stageRoot, meta))
+        archiveEntries.push(meta)
+      }
+    }
+    for (const doc of ["LICENSE", "NOTICE"]) {
+      const src = path.join(rootDir, doc)
+      if (await Bun.file(src).exists()) {
+        await copyFile(src, path.join(stageRoot, doc))
+        archiveEntries.push(doc)
+      }
+    }
+
+    if (isWindows) {
+      const archiveName = `codevista-cli-${version}-${target}.zip`
+      const archivePath = path.join(outdir, archiveName)
+      await rm(archivePath, { force: true })
+      if (process.platform === "win32") {
+        await $`powershell -NoProfile -Command Compress-Archive -Path ${path.join(stageRoot, "*")} -DestinationPath ${archivePath} -Force`
+        return archiveName
+      }
+      await $`zip -qr ${archivePath} ${archiveEntries}`.cwd(stageRoot)
+      return archiveName
+    }
+
+    const archiveName = `codevista-cli-${version}-${target}.tar.gz`
+    const archivePath = path.join(outdir, archiveName)
+    await rm(archivePath, { force: true })
+    await $`tar -czf ${archivePath} -C ${stageRoot} ${archiveEntries}`
+    return archiveName
+  } finally {
+    await rm(stageRoot, { recursive: true, force: true })
+  }
+}
+
 async function buildCliTargets(options: ReleaseOptions, outdir: string) {
   const cliDir = path.join(rootDir, "packages/cli")
+  const version = await resolveReleaseVersion()
+  const channel = resolveReleaseChannel()
   const extraFlags = [
+    ...(options.installNative ? [] : ["--skip-install"]),
     ...(options.skipWebUi ? ["--skip-web-ui"] : []),
     ...(options.skipRipgrep ? ["--skip-ripgrep"] : []),
   ]
 
   for (const target of options.targets) {
-    console.log(`[cli] Building target ${target}...`)
+    const cliTarget = toCliBuildTarget(target)
+    console.log(`[cli] Building target ${target} (CODEVISTA_TARGET=${cliTarget}, channel=${channel}, version=${version})...`)
     await $`bun run script/build.ts ${extraFlags}`
       .cwd(cliDir)
-      .env({ ...process.env, CODEVISTA_TARGET: target })
+      .env({
+        ...process.env,
+        CODEVISTA_TARGET: cliTarget,
+        CODEVISTA_CHANNEL: channel,
+        CODEVISTA_VERSION: version,
+      })
 
-    const cliDist = path.join(cliDir, "dist")
-    const entries = await readdir(cliDist, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries) {
-      if (entry.isFile() && /\.(tar\.gz|zip|exe)$/i.test(entry.name)) {
-        await copyFile(path.join(cliDist, entry.name), path.join(outdir, entry.name))
-        continue
-      }
-      if (!entry.isDirectory()) continue
-      const binDir = path.join(cliDist, entry.name, "bin")
-      const binEntries = await readdir(binDir, { withFileTypes: true }).catch(() => [])
-      for (const binEntry of binEntries) {
-        if (!binEntry.isFile()) continue
-        const ext = path.extname(binEntry.name)
-        const stagedName = `codevista-${target}${ext}`
-        await copyFile(path.join(binDir, binEntry.name), path.join(outdir, stagedName))
-      }
-    }
+    const pkgDir = path.join(cliDir, "dist", `cli-${cliTarget}`)
+    const archiveName = await archiveCliPackage(pkgDir, target, version, outdir)
+    console.log(`[cli] Staged ${archiveName}`)
   }
 }
 
@@ -120,7 +208,7 @@ async function buildVsix(outdir: string) {
   await $`bun run package`.cwd(vscodeDir)
 
   const pkg = (await Bun.file(path.join(vscodeDir, "package.json")).json()) as { version?: string }
-  const version = pkg.version ?? "0.0.0"
+  const version = process.env.CODEVISTA_VERSION?.trim() || pkg.version || "0.0.0"
   const vsixName = `codevista-${version}.vsix`
   const vsixPath = path.join(outdir, vsixName)
 
@@ -135,9 +223,34 @@ async function buildVsix(outdir: string) {
 
 async function buildDesktop(outdir: string) {
   const desktopDir = path.join(rootDir, "packages/desktop")
-  console.log(`[desktop] Building desktop app for ${process.platform}-${process.arch}...`)
-  await $`bun run build`.cwd(desktopDir)
-  await $`bun run pack`.cwd(desktopDir).env({ ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" })
+  const version = await resolveReleaseVersion()
+  const channel = resolveReleaseChannel()
+  const env = {
+    ...process.env,
+    CODEVISTA_CHANNEL: channel,
+    CODEVISTA_VERSION: version,
+    CSC_IDENTITY_AUTO_DISCOVERY: "false",
+  }
+
+  console.log(`[desktop] Building desktop app for ${process.platform}-${process.arch} (channel=${channel}, version=${version})...`)
+  await $`bun run build`.cwd(desktopDir).env(env)
+
+  if (process.platform === "darwin") {
+    const arch = resolveDesktopMacArch()
+    await rm(path.join(desktopDir, "dist"), { recursive: true, force: true })
+    await $`bun x electron-builder --mac dmg zip --${arch} --publish never --config electron-builder.config.ts -c.mac.identity=null`
+      .cwd(desktopDir)
+      .env(env)
+  }
+  if (process.platform === "win32") {
+    await rm(path.join(desktopDir, "dist"), { recursive: true, force: true })
+    await $`bun x electron-builder --win nsis --publish never --config electron-builder.config.ts`
+      .cwd(desktopDir)
+      .env(env)
+  }
+  if (process.platform === "linux") {
+    await $`bun run pack`.cwd(desktopDir).env(env)
+  }
 
   const installerPattern = /\.(deb|rpm|AppImage|exe|dmg|zip)$/i
   await stageMatchingFiles(path.join(desktopDir, "dist"), outdir, (name) => installerPattern.test(name))
@@ -155,7 +268,7 @@ async function writeChecksums(outdir: string) {
   const entries = await readdir(outdir)
   const files: string[] = []
   for (const name of entries) {
-    if (name === CHECKSUM_FILENAME) continue
+    if (/^SHA256SUMS.*\.txt$/i.test(name)) continue
     const info = await stat(path.join(outdir, name))
     if (!info.isFile()) continue
     files.push(name)
