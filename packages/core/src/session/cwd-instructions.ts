@@ -21,9 +21,9 @@ type Value = typeof Value.Type
 
 export interface Interface {
   /**
-   * Loads the working directory's own instruction file(s): AGENTS.md, or the CLAUDE.md that stands in
-   * for it. On non-local locations, walks ancestors up to `location.project.directory`. Skips when
-   * project discovery is off or when local InstructionDiscovery already covers the directory.
+   * Loads the working directory's own instruction file(s) (`AGENTS.md`). On non-local locations,
+   * walks ancestors up to `location.project.directory`. Skips when project discovery is off or when
+   * local InstructionDiscovery already covers the directory.
    */
   readonly load: (
     cwd: SessionCwd.Resolved | undefined,
@@ -88,7 +88,7 @@ const layer = Layer.effect(
           environment: cwd.environment,
           start: cwd.absolute,
           stop,
-          names: InstructionDiscovery.filenames(discovery),
+          names: InstructionDiscovery.filenames(),
           formatPath: (target) => SessionCwd.format(cwd, target, environment.id),
         })
         // On a transient error, preserve previously loaded instructions via `unavailable`; when nothing

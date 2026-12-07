@@ -57,7 +57,6 @@ const at = (environment: Environment.Interface, absolute: string): SessionCwd.Re
 })
 
 const layer = (options?: {
-  readonly claude?: boolean
   readonly project?: boolean
   readonly loc?: ReturnType<typeof location>
 }) =>
@@ -76,14 +75,12 @@ const layer = (options?: {
         Layer.mock(InstructionDiscovery.Service, {
           project: options?.project ?? true,
           global: true,
-          claude: options?.claude ?? true,
         }),
       ),
     ],
   )
 
 const it = testEffect(layer())
-const withoutClaude = testEffect(layer({ claude: false }))
 const withoutProject = testEffect(layer({ project: false }))
 const nestedLocation = testEffect(
   layer({
@@ -156,7 +153,7 @@ describe("SessionCwdInstructions", () => {
     }),
   )
 
-  it.effect("prefers AGENTS.md over CLAUDE.md and falls back to CLAUDE.md alone", () =>
+  it.effect("reads AGENTS.md and ignores CLAUDE.md", () =>
     Effect.gen(function* () {
       const gpu = machine("gpu")
       yield* gpu.files.mkdir("/work/app")
@@ -168,22 +165,11 @@ describe("SessionCwdInstructions", () => {
       expect(both.text).not.toContain("Claude rules")
 
       yield* gpu.files.remove("/work/app/AGENTS.md")
-      const claude = yield* readInitial(yield* load(at(gpu, "/work/app")))
-      expect(claude.text).toContain("Instructions from: gpu:/work/app/CLAUDE.md\nClaude rules")
+      const onlyClaude = yield* readInitial(yield* load(at(gpu, "/work/app")))
+      expect(onlyClaude.values["core/cwd-instructions"]).toBeUndefined()
+      expect(onlyClaude.text).not.toContain("Claude rules")
     }),
   )
-
-  withoutClaude.effect("reads only AGENTS.md when CLAUDE.md is not configured", () => {
-    const gpu = machine("gpu")
-    return Effect.gen(function* () {
-      yield* gpu.files.mkdir("/work/app")
-      yield* gpu.files.write("/work/app/CLAUDE.md", bytes("Claude rules"))
-
-      const loaded = yield* readInitial(yield* load(at(gpu, "/work/app")))
-      expect(loaded.values["core/cwd-instructions"]).toBeUndefined()
-      expect(loaded.text).not.toContain("Claude rules")
-    })
-  })
 
   it.effect("reports a local cwd that is a different directory than the Location's", () =>
     Effect.gen(function* () {
@@ -324,7 +310,7 @@ describe("SessionCwdInstructions", () => {
           Layer.mock(Environments.Service, { availability: () => Effect.succeed({ _tag: "Ready" }) }),
         ),
         InstructionDiscovery.node.replace(
-          Layer.mock(InstructionDiscovery.Service, { project: true, global: true, claude: true }),
+          Layer.mock(InstructionDiscovery.Service, { project: true, global: true }),
         ),
       ],
     )
@@ -370,7 +356,7 @@ describe("SessionCwdInstructions", () => {
           ),
           Global.node.replace(Global.layerWith({ config: temporary, tmp: temporary })),
           InstructionDiscovery.node.replace(
-            Layer.mock(InstructionDiscovery.Service, { project: true, global: true, claude: true }),
+            Layer.mock(InstructionDiscovery.Service, { project: true, global: true }),
           ),
           WorkspaceConnector.node.replace(Workspace.connectorNode),
           WorkspaceDriver.node.replace(WorkspaceDriver.registryNode({ fake: fakeDriver })),
@@ -434,7 +420,7 @@ describe("SessionCwdInstructions", () => {
             Layer.mock(Environments.Service, { availability: () => Effect.succeed({ _tag: "Ready" }) }),
           ),
           InstructionDiscovery.node.replace(
-            Layer.mock(InstructionDiscovery.Service, { project: true, global: true, claude: true }),
+            Layer.mock(InstructionDiscovery.Service, { project: true, global: true }),
           ),
         ],
       )
@@ -517,7 +503,7 @@ describe("SessionCwdInstructions", () => {
             Layer.mock(Environments.Service, { availability: () => Effect.succeed({ _tag: "Ready" }) }),
           ),
           InstructionDiscovery.node.replace(
-            Layer.mock(InstructionDiscovery.Service, { project: true, global: true, claude: true }),
+            Layer.mock(InstructionDiscovery.Service, { project: true, global: true }),
           ),
         ],
       )

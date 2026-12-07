@@ -20,7 +20,7 @@ type Source = Skill.DirectorySource | Skill.UrlSource
 
 /**
  * Watches skill sources and coalesces bursts of file events into one serialized rescan.
- * The skill plugin and the `.claude`/`.agents` compatibility plugin each own one pipeline.
+ * The skill plugin and the `.agents` compatibility plugin each own one pipeline.
  */
 const sourceWatches = Effect.fnUntraced(function* () {
   const watcher = yield* Watcher.Service
@@ -229,7 +229,7 @@ export const Plugin = define({
   }),
 })
 
-/** Loads `.claude` and `.agents` skills through the same pipeline, filtered to the compatibility roots. */
+/** Loads `.agents` skills through the same pipeline, filtered to the compatibility roots. */
 export const CompatibilityPlugin = define({
   id: "opencode.config.compatibility",
   effect: Effect.fn(function* (ctx) {
@@ -237,14 +237,13 @@ export const CompatibilityPlugin = define({
     const fs = yield* FSUtil.Service
     const sources = yield* sourceWatches()
     const skills: Skill.Info[] = []
-    const compatibility = () =>
-      config.compatibility ? config.compatibility() : Effect.succeed({ claude: [], agents: [] })
+    const compatibility = () => (config.compatibility ? config.compatibility() : Effect.succeed({ agents: [] }))
 
     const refresh = Effect.fn("ConfigCompatibilityPlugin.refresh")(
       function* () {
         yield* sources.clear
         const roots = yield* compatibility()
-        const directories = [...roots.claude, ...roots.agents].map((root) => path.join(root, "skills"))
+        const directories = roots.agents.map((root) => path.join(root, "skills"))
         const loaded = new Map<Skill.ID, Skill.Info>()
         for (const directory of directories) {
           const resolved = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => undefined))
@@ -277,14 +276,11 @@ export const CompatibilityPlugin = define({
   }),
 })
 
-const sourceDirectories = [".claude", ".agents"] as const
+const sourceDirectories = [".agents"] as const
 
-function isCompatibilitySource(
-  roots: { readonly claude: readonly string[]; readonly agents: readonly string[] },
-  file: string,
-) {
+function isCompatibilitySource(roots: { readonly agents: readonly string[] }, file: string) {
   return (
     sourceDirectories.some((name) => path.basename(file) === name) ||
-    [...roots.claude, ...roots.agents].some((root) => FSUtil.contains(root, file))
+    roots.agents.some((root) => FSUtil.contains(root, file))
   )
 }

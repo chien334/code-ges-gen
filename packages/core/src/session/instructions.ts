@@ -165,7 +165,7 @@ const layer = Layer.effect(
         current = parent
       }
       // If the read file itself is the top-priority instruction in its directory, skip that directory so we
-      // neither re-inject it nor fall back to CLAUDE.md in the same directory.
+      // do not re-inject it.
       const dirs = walked
         .filter(
           (dir) =>
@@ -187,7 +187,7 @@ const layer = Layer.effect(
       yield* Effect.gen(function* () {
         const alreadyInjected = yield* previouslyInjected(database.db, input.sessionID)
         // Skip already-injected files and lower-priority fallbacks before hitting the wire, while still
-        // probing higher-priority names (e.g. a newly created AGENTS.md above a previously injected CLAUDE.md).
+        // probing higher-priority names.
         const pending = claimed
           .map((entry) => {
             const injected = input.names.findIndex((name) =>

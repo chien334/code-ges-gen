@@ -38,7 +38,6 @@ const instructionLayer = (input: {
   http?: HttpClient.HttpClient
   project?: boolean
   global?: boolean
-  claude?: boolean
 }) => {
   const watcher = Watcher.testLayer
   const config = Config.testLayer(input.instructions ? [configured(input.instructions)] : [])
@@ -60,7 +59,6 @@ const instructionLayer = (input: {
           InstructionDiscovery.configured({
             project: input.project,
             global: input.global,
-            claude: input.claude,
           }),
         ),
         Global.node.replace(
@@ -238,17 +236,11 @@ describe("ConfigInstructionPlugin.Plugin", () => {
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual([
             { path: globalFile, type: "file" },
-            { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
             { path: packageFile, type: "file" },
-            { path: path.join(directory, "CLAUDE.md"), type: "file" },
             { path: path.join(project, "packages", "AGENTS.md"), type: "file" },
-            { path: path.join(project, "packages", "CLAUDE.md"), type: "file" },
             { path: projectFile, type: "file" },
-            { path: path.join(project, "CLAUDE.md"), type: "file" },
             { path: sharedFile, type: "file" },
-            { path: path.join(shared, "CLAUDE.md"), type: "file" },
             { path: path.join(home, "AGENTS.md"), type: "file" },
-            { path: path.join(home, "CLAUDE.md"), type: "file" },
           ])
           expect(yield* watcher.subscriptions()).not.toContainEqual({
             path: path.join(tmp.path, "AGENTS.md"),
@@ -436,7 +428,7 @@ describe("ConfigInstructionPlugin.Plugin", () => {
     ),
   )
 
-  it.live("falls back to CLAUDE.md where no AGENTS.md exists", () =>
+  it.live("ignores CLAUDE.md and only loads AGENTS.md", () =>
     tmpdirScoped().pipe(
       Effect.flatMap((tmp) => {
         const global = path.join(tmp.path, "global")
@@ -446,16 +438,15 @@ describe("ConfigInstructionPlugin.Plugin", () => {
         const claudeGlobal = path.join(home, ".claude", "CLAUDE.md")
         const projectAgents = path.join(project, "AGENTS.md")
         const packageClaude = path.join(directory, "CLAUDE.md")
-        const load = (claude?: boolean) =>
+        const load = () =>
           Effect.gen(function* () {
             const discovery = yield* start()
             return (yield* readInitial(yield* discovery.load())).text
-          }).pipe(Effect.provide(layer(claude)), Effect.scoped)
-        const layer = (claude?: boolean) =>
+          }).pipe(Effect.provide(layer()), Effect.scoped)
+        const layer = () =>
           instructionLayer({
             config: global,
             home,
-            claude,
             locationServiceLayer: Layer.succeed(
               Location.Service,
               Location.Service.of(
@@ -473,25 +464,9 @@ describe("ConfigInstructionPlugin.Plugin", () => {
             await fs.writeFile(packageClaude, "package claude")
           })
 
-          expect(yield* load()).toBe(
-            [
-              `Instructions from: ${claudeGlobal}\nclaude global`,
-              `Instructions from: ${packageClaude}\npackage claude`,
-              `Instructions from: ${projectAgents}\nproject agents`,
-            ].join("\n\n"),
-          )
-
-          yield* Effect.promise(async () => {
-            await fs.mkdir(global, { recursive: true })
-            await fs.writeFile(path.join(global, "AGENTS.md"), "global agents")
-          })
-          const preferred = yield* load()
-          expect(preferred).toContain(`Instructions from: ${path.join(global, "AGENTS.md")}\nglobal agents`)
-          expect(preferred).not.toContain("claude global")
-
-          const disabled = yield* load(false)
-          expect(disabled).not.toContain("CLAUDE.md")
-          expect(disabled).toContain(`Instructions from: ${projectAgents}\nproject agents`)
+          const loaded = yield* load()
+          expect(loaded).toBe(`Instructions from: ${projectAgents}\nproject agents`)
+          expect(loaded).not.toContain("CLAUDE.md")
         })
       }),
     ),
@@ -577,13 +552,9 @@ describe("ConfigInstructionPlugin.Plugin", () => {
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual([
             { path: path.join(global, "AGENTS.md"), type: "file" },
-            { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
             { path: path.join(directory, "AGENTS.md"), type: "file" },
-            { path: path.join(directory, "CLAUDE.md"), type: "file" },
             { path: path.join(project, "packages", "AGENTS.md"), type: "file" },
-            { path: path.join(project, "packages", "CLAUDE.md"), type: "file" },
             { path: path.join(project, "AGENTS.md"), type: "file" },
-            { path: path.join(project, "CLAUDE.md"), type: "file" },
           ])
         }).pipe(
           Effect.provide(
@@ -624,9 +595,7 @@ describe("ConfigInstructionPlugin.Plugin", () => {
             const watcher = yield* Watcher.Test
             expect(yield* watcher.subscriptions()).toEqual([
               { path: path.join(global, "AGENTS.md"), type: "file" },
-              { path: path.join(home, ".claude", "CLAUDE.md"), type: "file" },
               { path: path.join(directory, "AGENTS.md"), type: "file" },
-              { path: path.join(directory, "CLAUDE.md"), type: "file" },
             ])
             expect((yield* readInitial(yield* discovery.load())).text).toBe(
               `Instructions from: ${path.join(directory, "AGENTS.md")}\nproject`,
@@ -767,7 +736,7 @@ describe("ConfigInstructionPlugin.Plugin", () => {
       )
 
       const repo = path.resolve("/repo")
-      expect(observed).toEqual([path.join(repo, "AGENTS.md"), path.join(repo, "CLAUDE.md")])
+      expect(observed).toEqual([path.join(repo, "AGENTS.md")])
     }),
   )
 

@@ -97,7 +97,7 @@ const provider = {
 }
 
 describe("Config", () => {
-  it.live("excludes home-level claude and agents directories when global is disabled", () =>
+  it.live("excludes home-level agents directories when global is disabled", () =>
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) => {
         const global = path.join(tmp.path, "global")
@@ -106,7 +106,6 @@ describe("Config", () => {
         return Effect.promise(() =>
           Promise.all([
             fs.mkdir(project, { recursive: true }),
-            fs.mkdir(path.join(home, ".claude"), { recursive: true }),
             fs.mkdir(path.join(home, ".agents"), { recursive: true }),
             fs.mkdir(path.join(tmp.path, ".agents"), { recursive: true }),
           ]),
@@ -116,9 +115,7 @@ describe("Config", () => {
               // Discovery also sees ancestors above the fixture, which may have host config.
               const config = yield* Config.Service
               const compatibility = yield* config.compatibility!()
-              expect(
-                [...compatibility.claude, ...compatibility.agents].filter((directory) => inFixture(home, directory)),
-              ).toHaveLength(2)
+              expect(compatibility.agents.filter((directory) => inFixture(home, directory))).toHaveLength(1)
               expect(compatibility.agents).toContain(AbsolutePath.make(path.join(tmp.path, ".agents")))
             }).pipe(Effect.provide(testLayer(project, global))),
           ),
@@ -129,9 +126,7 @@ describe("Config", () => {
             Effect.gen(function* () {
               const config = yield* Config.Service
               const compatibility = yield* config.compatibility!()
-              expect(
-                [...compatibility.claude, ...compatibility.agents].filter((directory) => inFixture(home, directory)),
-              ).toEqual([])
+              expect(compatibility.agents.filter((directory) => inFixture(home, directory))).toEqual([])
               expect(compatibility.agents).toContain(AbsolutePath.make(path.join(tmp.path, ".agents")))
               const watcher = yield* Watcher.Test
               expect(
@@ -140,51 +135,6 @@ describe("Config", () => {
             }).pipe(
               Effect.provide(
                 testLayer(project, global, project, undefined, undefined, undefined, undefined, { global: false }),
-              ),
-            ),
-          ),
-        )
-      }),
-    ),
-  )
-
-  it.live("excludes claude directories when claude is disabled", () =>
-    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
-      Effect.flatMap((tmp) => {
-        const global = path.join(tmp.path, "global")
-        const home = path.join(global, "home")
-        const project = path.join(tmp.path, "project")
-        return Effect.promise(() =>
-          Promise.all([
-            fs.mkdir(path.join(home, ".claude"), { recursive: true }),
-            fs.mkdir(path.join(home, ".agents"), { recursive: true }),
-            fs.mkdir(path.join(project, ".claude"), { recursive: true }),
-            fs.mkdir(path.join(project, ".agents"), { recursive: true }),
-          ]),
-        ).pipe(
-          Effect.andThen(
-            // Fixture control: both global and project claude dirs are found by default.
-            Effect.gen(function* () {
-              const config = yield* Config.Service
-              const compatibility = yield* config.compatibility!()
-              expect(compatibility.claude.filter((item) => inFixture(tmp.path, item))).toEqual([
-                AbsolutePath.make(path.join(home, ".claude")),
-                AbsolutePath.make(path.join(project, ".claude")),
-              ])
-            }).pipe(Effect.provide(testLayer(project, global))),
-          ),
-          Effect.andThen(
-            Effect.gen(function* () {
-              const config = yield* Config.Service
-              const compatibility = yield* config.compatibility!()
-              expect(compatibility.claude).toEqual([])
-              expect(compatibility.agents.filter((item) => inFixture(tmp.path, item))).toEqual([
-                AbsolutePath.make(path.join(home, ".agents")),
-                AbsolutePath.make(path.join(project, ".agents")),
-              ])
-            }).pipe(
-              Effect.provide(
-                testLayer(project, global, project, undefined, undefined, undefined, undefined, { claude: false }),
               ),
             ),
           ),
@@ -202,7 +152,7 @@ describe("Config", () => {
         const project = path.join(global, "plugins", "demo")
         return Effect.promise(async () => {
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global-sentinel" }))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global-sentinel" }))
         }).pipe(
           Effect.andThen(
             // Fixture control: with global enabled the file loads.
@@ -238,9 +188,9 @@ describe("Config", () => {
         return Effect.promise(async () => {
           await fs.mkdir(path.join(locked, "agents"), { recursive: true })
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell: "project" }))
+          await fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell: "project" }))
           await fs.symlink(path.join(locked, "agents"), path.join(home, ".agents"))
-          await fs.symlink(path.join(locked, "agents"), path.join(project, ".opencode"))
+          await fs.symlink(path.join(locked, "agents"), path.join(project, ".codevista"))
           await fs.chmod(locked, 0o000)
         }).pipe(
           Effect.andThen(Effect.addFinalizer(() => Effect.promise(() => fs.chmod(locked, 0o755)))),
@@ -263,15 +213,15 @@ describe("Config", () => {
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) => {
         const global = AbsolutePath.make(path.join(tmp.path, "global"))
-        const project = AbsolutePath.make(path.join(global, ".opencode"))
+        const project = AbsolutePath.make(path.join(global, ".codevista"))
         return Effect.promise(async () => {
           await fs.mkdir(project, { recursive: true })
-          await fs.mkdir(path.join(tmp.path, ".opencode"), { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
-          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell: "project" }))
+          await fs.mkdir(path.join(tmp.path, ".codevista"), { recursive: true })
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global" }))
+          await fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell: "project" }))
           // The global dir is also the server's base configuration, so its ancestors stay out.
-          await fs.writeFile(path.join(tmp.path, "opencode.json"), JSON.stringify({ shell: "ancestor" }))
-          await fs.writeFile(path.join(tmp.path, ".opencode", "opencode.json"), JSON.stringify({ shell: "ancestor" }))
+          await fs.writeFile(path.join(tmp.path, "codevista.json"), JSON.stringify({ shell: "ancestor" }))
+          await fs.writeFile(path.join(tmp.path, ".codevista", "codevista.json"), JSON.stringify({ shell: "ancestor" }))
         }).pipe(
           Effect.andThen(
             Effect.gen(function* () {
@@ -301,7 +251,7 @@ describe("Config", () => {
         // different string than the global root.
         const real = path.join(tmp.path, "real")
         const link = path.join(tmp.path, "link")
-        const global = AbsolutePath.make(path.join(real, ".opencode"))
+        const global = AbsolutePath.make(path.join(real, ".codevista"))
         const once = Effect.gen(function* () {
           const config = yield* Config.Service
           const watcher = yield* Watcher.Test
@@ -315,13 +265,13 @@ describe("Config", () => {
           ).toEqual([global])
           expect(
             (yield* watcher.subscriptions()).filter((subscription) =>
-              subscription.path.includes(`${path.sep}.opencode${path.sep}`),
+              subscription.path.includes(`${path.sep}.codevista${path.sep}`),
             ),
           ).toEqual([])
         })
         return Effect.promise(async () => {
           await fs.mkdir(global, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global" }))
           await fs.symlink(real, link, process.platform === "win32" ? "junction" : undefined)
         }).pipe(
           Effect.andThen(once.pipe(Effect.provide(testLayer(link, global, real)))),
@@ -343,12 +293,12 @@ describe("Config", () => {
           await fs.mkdir(global, { recursive: true })
           await fs.mkdir(project, { recursive: true })
           await fs.writeFile(
-            path.join(system, "opencode.json"),
+            path.join(system, "codevista.json"),
             JSON.stringify({ shell: "system", username: "system-user", experimental: { policies: [tool("deny")] } }),
           )
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global" }))
           await fs.writeFile(
-            path.join(project, "opencode.json"),
+            path.join(project, "codevista.json"),
             JSON.stringify({ shell: "project", experimental: { policies: [tool("allow")] } }),
           )
         }).pipe(
@@ -396,14 +346,14 @@ describe("Config", () => {
 
   test("resolves the system configuration directory per platform", () => {
     expect(ConfigDiscovery.systemDirectory("darwin", {})).toBe(
-      AbsolutePath.make("/Library/Application Support/opencode"),
+      AbsolutePath.make("/Library/Application Support/codevista"),
     )
-    expect(ConfigDiscovery.systemDirectory("linux", {})).toBe(AbsolutePath.make("/etc/opencode"))
+    expect(ConfigDiscovery.systemDirectory("linux", {})).toBe(AbsolutePath.make("/etc/codevista"))
     expect(ConfigDiscovery.systemDirectory("win32", { ProgramData: "D:\\ProgramData" })).toBe(
-      AbsolutePath.make(path.join("D:\\ProgramData", "opencode")),
+      AbsolutePath.make(path.join("D:\\ProgramData", "codevista")),
     )
     expect(ConfigDiscovery.systemDirectory("win32", {})).toBe(
-      AbsolutePath.make(path.join("C:\\ProgramData", "opencode")),
+      AbsolutePath.make(path.join("C:\\ProgramData", "codevista")),
     )
   })
 
@@ -412,9 +362,9 @@ describe("Config", () => {
       JSON.parse(
         ConfigDiscovery.stripPreferenceMetadata(
           JSON.stringify({
-            PayloadDisplayName: "OpenCode",
-            PayloadIdentifier: "ai.opencode.managed",
-            PayloadType: "ai.opencode.managed",
+            PayloadDisplayName: "CodeVista",
+            PayloadIdentifier: "ai.codevista.managed",
+            PayloadType: "ai.codevista.managed",
             PayloadUUID: "00000000-0000-0000-0000-000000000000",
             PayloadVersion: 1,
             _manualProfile: true,
@@ -434,9 +384,9 @@ describe("Config", () => {
         return Effect.promise(async () => {
           await fs.mkdir(global, { recursive: true })
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global" }))
           await fs.writeFile(explicit, JSON.stringify({ shell: "explicit" }))
-          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell: "project" }))
+          await fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell: "project" }))
         }).pipe(
           Effect.andThen(
             Effect.gen(function* () {
@@ -469,8 +419,8 @@ describe("Config", () => {
         yield* Effect.promise(async () => {
           await fs.mkdir(global, { recursive: true })
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify(named("global")))
-          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify(named("project")))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify(named("global")))
+          await fs.writeFile(path.join(project, "codevista.json"), JSON.stringify(named("project")))
         })
         const integrationID = Integration.ID.make("https://example.com")
         const credentialNode = makeGlobalNode({
@@ -552,7 +502,7 @@ describe("Config", () => {
         const write = (directory: string, policies: unknown[]) =>
           fs
             .mkdir(directory, { recursive: true })
-            .then(() => fs.writeFile(path.join(directory, "opencode.json"), JSON.stringify({ policies })))
+            .then(() => fs.writeFile(path.join(directory, "codevista.json"), JSON.stringify({ policies })))
         return Effect.promise(() =>
           Promise.all([
             write(system, [shell("shell:rm*", "deny")]),
@@ -660,7 +610,7 @@ describe("Config", () => {
         return Effect.promise(() =>
           fs.mkdir(system, { recursive: true }).then(() =>
             fs.writeFile(
-              path.join(system, "opencode.json"),
+              path.join(system, "codevista.json"),
               JSON.stringify({
                 policies: [
                   { action: "integration.use", resource: "*", effect: "deny" },
@@ -725,8 +675,8 @@ describe("Config", () => {
         return Effect.promise(async () => {
           await fs.mkdir(global, { recursive: true })
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
-          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell: "project" }))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global" }))
+          await fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell: "project" }))
         }).pipe(
           Effect.andThen(
             Effect.gen(function* () {
@@ -753,7 +703,7 @@ describe("Config", () => {
         Effect.gen(function* () {
           const global = path.join(tmp.path, "global")
           const project = path.join(tmp.path, "project")
-          const file = path.join(global, "opencode.json")
+          const file = path.join(global, "codevista.json")
           const source = path.join(global, "shell.txt")
           yield* Effect.promise(async () => {
             await fs.mkdir(global, { recursive: true })
@@ -867,7 +817,7 @@ describe("Config", () => {
         Effect.gen(function* () {
           const global = path.join(tmp.path, "global")
           const project = path.join(tmp.path, "project")
-          const file = path.join(global, "opencode.json")
+          const file = path.join(global, "codevista.json")
           yield* Effect.promise(async () => {
             await fs.mkdir(path.join(global, "skills", "demo"), { recursive: true })
             await fs.mkdir(project, { recursive: true })
@@ -886,10 +836,10 @@ describe("Config", () => {
             // The config file changed on disk, but only unrelated paths report updates.
             yield* Effect.promise(() => fs.writeFile(file, JSON.stringify({ shell: "two" })))
             yield* watcher.emit({ type: "update", path: path.join(global, "skills", "demo", "SKILL.md") })
-            yield* watcher.emit({ type: "update", path: path.join(global, "opencode.json.bak") })
+            yield* watcher.emit({ type: "update", path: path.join(global, "codevista.json.bak") })
             expect(Array.from(yield* Fiber.join(changes)).map((update) => update.path)).toEqual([
               path.join(global, "skills", "demo", "SKILL.md"),
-              path.join(global, "opencode.json.bak"),
+              path.join(global, "codevista.json.bak"),
             ])
             // Outlasts the 100 ms reload debounce; proving no reload needs a wait.
             yield* Effect.sleep("250 millis")
@@ -913,7 +863,7 @@ describe("Config", () => {
       Effect.gen(function* () {
         const real = path.join(tmp.path, "real")
         const link = path.join(tmp.path, "link")
-        const file = path.join(real, process.platform === "linux" ? "opencode.json" : "OpenCode.JSON")
+        const file = path.join(real, process.platform === "linux" ? "codevista.json" : "CodeVista.JSON")
         yield* Effect.promise(async () => {
           await fs.mkdir(real)
           await fs.symlink(real, link, "junction")
@@ -999,7 +949,7 @@ describe("Config", () => {
         Effect.gen(function* () {
           const global = path.join(tmp.path, "global")
           const project = path.join(tmp.path, "project")
-          const file = path.join(project, "opencode.json")
+          const file = path.join(project, "codevista.json")
           yield* Effect.promise(async () => {
             await fs.mkdir(global, { recursive: true })
             await fs.mkdir(project, { recursive: true })
@@ -1071,8 +1021,8 @@ describe("Config", () => {
         yield* Effect.promise(async () => {
           await fs.mkdir(global, { recursive: true })
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
-          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell: "project" }))
+          await fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ shell: "global" }))
+          await fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell: "project" }))
         })
 
         const integrationID = Integration.ID.make("https://example.com")
@@ -1242,7 +1192,7 @@ describe("Config", () => {
             const updated = yield* bus
               .subscribe(Event.Updated)
               .pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped({ startImmediately: true }))
-            yield* Effect.promise(() => fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell })))
+            yield* Effect.promise(() => fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell })))
             yield* trigger
             yield* Fiber.join(updated)
             return remote(yield* config.entries())
@@ -1311,8 +1261,8 @@ describe("Config", () => {
         yield* Effect.promise(async () => {
           await fs.mkdir(global, { recursive: true })
           await fs.mkdir(project, { recursive: true })
-          await fs.writeFile(path.join(global, "opencode.json"), "null")
-          await fs.writeFile(path.join(project, "opencode.json"), "")
+          await fs.writeFile(path.join(global, "codevista.json"), "null")
+          await fs.writeFile(path.join(project, "codevista.json"), "")
           await fs.writeFile(malformed, '{ "credential": "file-secret"')
         })
         const integrationID = Integration.ID.make("https://invalid.example.com")
@@ -1376,8 +1326,8 @@ describe("Config", () => {
 
         expect(output.map((item) => `${item.source}:${item.path}:${item.kind}`).toSorted()).toEqual(
           [
-            `${path.join(global, "opencode.json")}:$:invalid`,
-            `${path.join(project, "opencode.json")}:$:invalid`,
+            `${path.join(global, "codevista.json")}:$:invalid`,
+            `${path.join(project, "codevista.json")}:$:invalid`,
             `${malformed}:$:invalid`,
             "https://invalid.example.com:$:invalid",
             "OPENCODE_CONFIG_CONTENT:$:invalid",
@@ -1670,12 +1620,7 @@ describe("Config", () => {
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>
         Effect.gen(function* () {
-          yield* Effect.promise(() =>
-            Promise.all([
-              fs.mkdir(path.join(tmp.path, ".claude", "skills"), { recursive: true }),
-              fs.mkdir(path.join(tmp.path, ".agents"), { recursive: true }),
-            ]),
-          )
+          yield* Effect.promise(() => fs.mkdir(path.join(tmp.path, ".agents", "skills"), { recursive: true }))
           return yield* Effect.gen(function* () {
             const config = yield* Config.Service
             const watcher = yield* Watcher.Test
@@ -1690,7 +1635,7 @@ describe("Config", () => {
               {
                 type: "entries",
                 path: tmp.path,
-                names: [".agents", ".claude", ".opencode", "opencode.json", "opencode.jsonc"],
+                names: [".agents", ".codevista", "codevista.json", "codevista.jsonc"],
               },
             ])
           }).pipe(Effect.provide(testLayer(tmp.path, undefined, undefined, undefined, Watcher.testLayer)))
@@ -1706,11 +1651,11 @@ describe("Config", () => {
           yield* Effect.promise(() =>
             Promise.all([
               fs.writeFile(
-                path.join(tmp.path, "opencode.json"),
+                path.join(tmp.path, "codevista.json"),
                 JSON.stringify({ $schema: "base", providers: { base: provider } }),
               ),
               fs.writeFile(
-                path.join(tmp.path, "opencode.jsonc"),
+                path.join(tmp.path, "codevista.jsonc"),
                 `{
                   // Later global files override scalar fields while retaining providers.
                   "$schema": "last",
@@ -1727,11 +1672,11 @@ describe("Config", () => {
             expect(documents.map((document) => document.type)).toEqual(["document", "document"])
             expect(documents.map((document) => document.info.$schema)).toEqual(["base", "last"])
             expect(documents[0]).toBeInstanceOf(Document)
-            expect(documents[0]?.path).toBe(AbsolutePath.make(path.join(tmp.path, "opencode.json")))
+            expect(documents[0]?.path).toBe(AbsolutePath.make(path.join(tmp.path, "codevista.json")))
             expect(documents[1]?.info.providers?.last).toBeInstanceOf(ConfigProvider.Info)
 
             yield* Effect.promise(() =>
-              fs.writeFile(path.join(tmp.path, "opencode.jsonc"), JSON.stringify({ $schema: "changed" })),
+              fs.writeFile(path.join(tmp.path, "codevista.jsonc"), JSON.stringify({ $schema: "changed" })),
             )
             expect(
               (yield* config.entries())
@@ -1758,7 +1703,7 @@ describe("Config", () => {
               Promise.all([
                 fs.writeFile(path.join(tmp.path, "token.txt"), 'file\n"token"\n'),
                 fs.writeFile(
-                  path.join(tmp.path, "opencode.jsonc"),
+                  path.join(tmp.path, "codevista.jsonc"),
                   `{
                       // Ignored reference: {file:.}
                       "username": "user-{env:OPENCODE_TEST_MISSING}",
@@ -1838,7 +1783,7 @@ describe("Config", () => {
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>
         Effect.gen(function* () {
-          const file = path.join(tmp.path, "opencode.json")
+          const file = path.join(tmp.path, "codevista.json")
           const contents = JSON.stringify({
             shell: "/bin/zsh",
             providers: { local: provider },
@@ -1864,7 +1809,7 @@ describe("Config", () => {
         Effect.gen(function* () {
           yield* Effect.promise(() =>
             fs.writeFile(
-              path.join(tmp.path, "opencode.json"),
+              path.join(tmp.path, "codevista.json"),
               JSON.stringify({
                 shell: "/bin/zsh",
                 default_agent: "reviewer",
@@ -2048,8 +1993,8 @@ describe("Config", () => {
         Effect.gen(function* () {
           yield* Effect.promise(() =>
             Promise.all([
-              fs.writeFile(path.join(tmp.path, "opencode.json"), JSON.stringify({ $schema: "base" })),
-              fs.writeFile(path.join(tmp.path, "opencode.jsonc"), "{ invalid"),
+              fs.writeFile(path.join(tmp.path, "codevista.json"), JSON.stringify({ $schema: "base" })),
+              fs.writeFile(path.join(tmp.path, "codevista.jsonc"), "{ invalid"),
             ]),
           )
           return yield* Effect.gen(function* () {
@@ -2061,7 +2006,7 @@ describe("Config", () => {
             expect(yield* watcher.subscriptions()).toContainEqual({
               path: tmp.path,
               type: "entries",
-              names: [".agents", ".claude", ".opencode", "opencode.json", "opencode.jsonc"],
+              names: [".agents", ".codevista", "codevista.json", "codevista.jsonc"],
             })
           }).pipe(Effect.provide(testLayer(tmp.path)))
         }),
@@ -2077,28 +2022,24 @@ describe("Config", () => {
         const parent = path.join(root, "packages")
         const directory = path.join(parent, "app")
         const globalAgents = path.join(global, "home", ".agents")
-        const globalClaude = path.join(global, "home", ".claude")
         return Effect.gen(function* () {
           yield* Effect.promise(async () => {
             await fs.mkdir(global, { recursive: true })
             await fs.mkdir(globalAgents, { recursive: true })
-            await fs.mkdir(globalClaude, { recursive: true })
             await fs.mkdir(directory, { recursive: true })
             await fs.mkdir(path.join(root, ".agents"), { recursive: true })
-            await fs.mkdir(path.join(root, ".claude"), { recursive: true })
-            await fs.mkdir(path.join(root, ".opencode"), { recursive: true })
+            await fs.mkdir(path.join(root, ".codevista"), { recursive: true })
             await fs.mkdir(path.join(directory, ".agents"), { recursive: true })
-            await fs.mkdir(path.join(directory, ".claude"), { recursive: true })
-            await fs.mkdir(path.join(directory, ".opencode"), { recursive: true })
+            await fs.mkdir(path.join(directory, ".codevista"), { recursive: true })
             await Promise.all([
-              fs.writeFile(path.join(tmp.path, "opencode.json"), JSON.stringify({ $schema: "outside" })),
-              fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ $schema: "global" })),
-              fs.writeFile(path.join(root, "opencode.json"), JSON.stringify({ $schema: "root" })),
-              fs.writeFile(path.join(parent, "opencode.jsonc"), JSON.stringify({ $schema: "parent" })),
-              fs.writeFile(path.join(directory, "opencode.json"), JSON.stringify({ $schema: "directory" })),
-              fs.writeFile(path.join(root, ".opencode", "opencode.json"), JSON.stringify({ $schema: "root-dot" })),
+              fs.writeFile(path.join(tmp.path, "codevista.json"), JSON.stringify({ $schema: "outside" })),
+              fs.writeFile(path.join(global, "codevista.json"), JSON.stringify({ $schema: "global" })),
+              fs.writeFile(path.join(root, "codevista.json"), JSON.stringify({ $schema: "root" })),
+              fs.writeFile(path.join(parent, "codevista.jsonc"), JSON.stringify({ $schema: "parent" })),
+              fs.writeFile(path.join(directory, "codevista.json"), JSON.stringify({ $schema: "directory" })),
+              fs.writeFile(path.join(root, ".codevista", "codevista.json"), JSON.stringify({ $schema: "root-dot" })),
               fs.writeFile(
-                path.join(directory, ".opencode", "opencode.jsonc"),
+                path.join(directory, ".codevista", "codevista.jsonc"),
                 JSON.stringify({ $schema: "directory-dot" }),
               ),
             ])
@@ -2112,18 +2053,13 @@ describe("Config", () => {
 
             expect(entries.filter((entry) => entry.type === "directory").map((entry) => entry.path)).toEqual([
               AbsolutePath.make(global),
-              AbsolutePath.make(path.join(root, ".opencode")),
-              AbsolutePath.make(path.join(directory, ".opencode")),
+              AbsolutePath.make(path.join(root, ".codevista")),
+              AbsolutePath.make(path.join(directory, ".codevista")),
             ])
             expect(compatibility.agents.filter((path) => inFixture(tmp.path, path))).toEqual([
               AbsolutePath.make(globalAgents),
               AbsolutePath.make(path.join(root, ".agents")),
               AbsolutePath.make(path.join(directory, ".agents")),
-            ])
-            expect(compatibility.claude.filter((path) => inFixture(tmp.path, path))).toEqual([
-              AbsolutePath.make(globalClaude),
-              AbsolutePath.make(path.join(root, ".claude")),
-              AbsolutePath.make(path.join(directory, ".claude")),
             ])
             expect(documents.map((document) => document.info.$schema)).toEqual([
               "global",
@@ -2142,9 +2078,9 @@ describe("Config", () => {
               "parent",
               "directory",
               "root-dot",
-              AbsolutePath.make(path.join(root, ".opencode")),
+              AbsolutePath.make(path.join(root, ".codevista")),
               "directory-dot",
-              AbsolutePath.make(path.join(directory, ".opencode")),
+              AbsolutePath.make(path.join(directory, ".codevista")),
             ])
           }).pipe(
             Effect.provide(
@@ -2199,7 +2135,7 @@ describe("Config", () => {
           Watcher.testLayer,
           emptyCredentialNode,
           wellknownNode,
-          { project: false, global: false, claude: false },
+          { project: false, global: false },
         )
 
         yield* Effect.gen(function* () {

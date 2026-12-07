@@ -49,8 +49,7 @@ const startEntries = Effect.fnUntraced(function* (
   directory: string,
   home = directory,
   discovery = emptyDiscovery,
-  compatibility: { readonly claude: readonly AbsolutePath[]; readonly agents: readonly AbsolutePath[] } = {
-    claude: [],
+  compatibility: { readonly agents: readonly AbsolutePath[] } = {
     agents: [],
   },
 ) {
@@ -180,13 +179,11 @@ describe("ConfigSkillPlugin.Plugin", () => {
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>
         Effect.gen(function* () {
-          const claude = path.join(tmp.path, "claude")
           const agents = path.join(tmp.path, "agents")
           const opencode = path.join(tmp.path, "opencode")
           const home = path.join(tmp.path, "home")
           const directory = path.join(tmp.path, "project")
           const expected = [
-            path.join(claude, "skills"),
             path.join(agents, "skills"),
             path.join(opencode, "skill"),
             path.join(opencode, "skills"),
@@ -203,7 +200,7 @@ describe("ConfigSkillPlugin.Plugin", () => {
             directory,
             home,
             emptyDiscovery,
-            { claude: [AbsolutePath.make(claude)], agents: [AbsolutePath.make(agents)] },
+            { agents: [AbsolutePath.make(agents)] },
           )
           const watcher = yield* Watcher.Test
           expect(yield* watcher.subscriptions()).toEqual(expected.map((item) => ({ path: item, type: "directory", ignore: SkillScan.ignore.toSorted() })))
@@ -554,8 +551,8 @@ describe("ConfigSkillPlugin.Plugin", () => {
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>
         Effect.gen(function* () {
-          const claude = path.join(tmp.path, ".claude")
-          const skills = path.join(claude, "skills")
+          const agents = path.join(tmp.path, ".agents")
+          const skills = path.join(agents, "skills")
           const service = yield* Skill.Service
           const configTest = yield* Config.Test
           let reloads = 0
@@ -570,7 +567,7 @@ describe("ConfigSkillPlugin.Plugin", () => {
           )
           yield* Effect.yieldNow
 
-          yield* configTest.emitChange({ type: "update", path: path.join(tmp.path, "opencode.json") })
+          yield* configTest.emitChange({ type: "update", path: path.join(tmp.path, "codevista.json") })
           yield* configTest.emitChange({ type: "create", path: path.join(tmp.path, "commands", "review.md") })
           yield* configTest.emitChange({ type: "create", path: path.join(tmp.path, "agents", "reviewer.md") })
           yield* drain
@@ -580,7 +577,7 @@ describe("ConfigSkillPlugin.Plugin", () => {
             await fs.mkdir(path.join(skills, "review"), { recursive: true })
             await write(skills, "review", "Review once")
           })
-          yield* configTest.emitChange({ type: "create", path: claude })
+          yield* configTest.emitChange({ type: "create", path: agents })
           yield* configTest.emitChange({ type: "create", path: path.join(skills, "review", "SKILL.md") })
           yield* configTest.emitChange({ type: "update", path: path.join(skills, "review", "SKILL.md") })
           yield* advance(() => reloads >= 1)
@@ -591,7 +588,7 @@ describe("ConfigSkillPlugin.Plugin", () => {
           Effect.provide(
             Config.testLayer(
               [new Directory({ type: "directory", path: AbsolutePath.make(tmp.path) })],
-              { claude: [AbsolutePath.make(path.join(tmp.path, ".claude"))], agents: [] },
+              { agents: [AbsolutePath.make(path.join(tmp.path, ".agents"))] },
             ),
           ),
         ),

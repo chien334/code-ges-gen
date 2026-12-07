@@ -120,7 +120,6 @@ const makeContextLayer = (overrides: string | undefined) =>
         Layer.mock(InstructionDiscovery.Service, {
           project: true,
           global: true,
-          claude: true,
           load: emptyInstructions,
         }),
       ),

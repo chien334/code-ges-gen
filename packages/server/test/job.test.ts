@@ -39,7 +39,7 @@ it.live("lists background jobs by session, kind, and descendants until completio
       {
         app: { version: "test" },
         database: { path: path.join(dir, "opencode.db") },
-        config: { directory: global, project: false, claude: false },
+        config: { directory: global, project: false },
         models: { fetch: false },
         fs: { filewatcher: false },
       },

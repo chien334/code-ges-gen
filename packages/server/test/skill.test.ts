@@ -17,7 +17,7 @@ it.live("lists configured skills and reads their files", () =>
       ),
     )
     yield* Effect.promise(() =>
-      fs.writeFile(path.join(tmp.path, "opencode.json"), JSON.stringify({ skills: [path.join(tmp.path, "skills")] })),
+      fs.writeFile(path.join(tmp.path, "codevista.json"), JSON.stringify({ skills: [path.join(tmp.path, "skills")] })),
     )
     const server = yield* serveRoutes({
       database: { path: ":memory:" },

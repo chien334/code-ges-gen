@@ -204,7 +204,7 @@ describe("SessionInstructions", () => {
     }),
   )
 
-  it.live("falls back to CLAUDE.md above a read where a directory has no AGENTS.md", () =>
+  it.live("ignores CLAUDE.md and only loads AGENTS.md above a read", () =>
     Effect.gen(function* () {
       const location = yield* Location.Service
       const dir = location.directory
@@ -223,43 +223,7 @@ describe("SessionInstructions", () => {
 
       const injected = yield* synthetics(sessionID)
       expect(injected).toHaveLength(1)
-      expect(injected[0]!.text).toBe(
-        `Instructions from: ${deepClaude}\ndeep-claude\n\nInstructions from: ${subAgents}\nsub-agents`,
-      )
-    }),
-  )
-
-  it.live("injects a newly created AGENTS.md in a directory where CLAUDE.md was previously injected", () =>
-    Effect.gen(function* () {
-      const location = yield* Location.Service
-      const dir = location.directory
-      const subClaude = path.resolve(dir, "sub", "CLAUDE.md")
-      const subAgents = path.resolve(dir, "sub", "AGENTS.md")
-      yield* mkdir(path.resolve(dir, "sub"))
-      yield* writeAgents(subClaude, "sub-claude")
-      yield* Effect.promise(() => fs.writeFile(path.resolve(dir, "sub", "a.txt"), "a"))
-      yield* Effect.promise(() => fs.writeFile(path.resolve(dir, "sub", "b.txt"), "b"))
-      yield* Effect.promise(() => fs.writeFile(path.resolve(dir, "sub", "c.txt"), "c"))
-
-      const session = yield* Session.Service
-      const registry = yield* Tool.Service
-      const sessionID = (yield* session.create({ location: Location.Ref.make({ directory: dir }) })).id
-
-      yield* executeTool(registry, readCall(sessionID, "call-claude", "sub/a.txt"))
-      const first = yield* synthetics(sessionID)
-      expect(first).toHaveLength(1)
-      expect(first[0]!.text).toBe(`Instructions from: ${subClaude}\nsub-claude`)
-
-      yield* writeAgents(subAgents, "sub-agents")
-      yield* executeTool(registry, readCall(sessionID, "call-agents", "sub/b.txt"))
-      const second = yield* synthetics(sessionID)
-      expect(second).toHaveLength(2)
-      expect(second[1]!.text).toBe(`Instructions from: ${subAgents}\nsub-agents`)
-      expect(second[1]!.metadata).toEqual({ instruction: { paths: [subAgents] } })
-
-      // Once AGENTS.md (index 0) is injected, later reads in sub/ skip probing cleanly.
-      yield* executeTool(registry, readCall(sessionID, "call-again", "sub/c.txt"))
-      expect(yield* synthetics(sessionID)).toHaveLength(2)
+      expect(injected[0]!.text).toBe(`Instructions from: ${subAgents}\nsub-agents`)
     }),
   )
 
@@ -563,20 +527,20 @@ describe("SessionInstructions", () => {
       yield* worker.restore
       const machine = yield* machines.get(id)
       yield* machine.files.write("/home/worker/code/opencode/AGENTS.md", bytes("opencode-root"))
-      yield* machine.files.write("/home/worker/code/opencode/packages/app/CLAUDE.md", bytes("app-claude"))
+      yield* machine.files.write("/home/worker/code/opencode/packages/app/AGENTS.md", bytes("app-agents"))
       yield* machine.files.write("/home/worker/code/opencode/packages/app/src/foo.tsx", bytes("export const x = 1\n"))
 
       const session = yield* Session.Service
       const registry = yield* Tool.Service
 
-      // Without a cwd on pro, walks all ancestors on pro and injects both app/CLAUDE.md and opencode/AGENTS.md.
+      // Without a cwd on pro, walks all ancestors on pro and injects both app/AGENTS.md and opencode/AGENTS.md.
       const s1 = (yield* session.create({ location: Location.Ref.make({ directory: locationService.directory }) })).id
       yield* executeTool(registry, readCall(s1, "call-pro", "pro:~/code/opencode/packages/app/src/foo.tsx"))
       const injected1 = yield* synthetics(s1)
       expect(injected1).toHaveLength(1)
       expect(injected1[0]!.text).toBe(
         [
-          "Instructions from: pro:/home/worker/code/opencode/packages/app/CLAUDE.md\napp-claude",
+          "Instructions from: pro:/home/worker/code/opencode/packages/app/AGENTS.md\napp-agents",
           "Instructions from: pro:/home/worker/code/opencode/AGENTS.md\nopencode-root",
         ].join("\n\n"),
       )
@@ -592,7 +556,7 @@ describe("SessionInstructions", () => {
       const injected2 = yield* synthetics(s2)
       expect(injected2).toHaveLength(1)
       expect(injected2[0]!.text).toBe(
-        "Instructions from: pro:/home/worker/code/opencode/packages/app/CLAUDE.md\napp-claude",
+        "Instructions from: pro:/home/worker/code/opencode/packages/app/AGENTS.md\napp-agents",
       )
     }),
   )

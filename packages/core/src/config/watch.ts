@@ -27,7 +27,6 @@ export const inputs = Effect.fnUntraced(function* (sources: ConfigDiscovery.Sour
       ...roots,
       ...roots.flatMap((root) => ConfigDiscovery.names.map((name) => path.join(root, name))),
       ...sources.direct,
-      ...sources.claude,
       ...sources.agents,
       ...(sources.explicit ? [sources.explicit] : []),
       ...references,
@@ -47,7 +46,6 @@ export function plan(sources: ConfigDiscovery.Sources) {
     ...(sources.system ? [sources.system.path] : []),
     ...sources.direct,
     ...sources.project.map((root) => root.path),
-    ...sources.claude,
     ...sources.agents,
     ...(sources.explicit ? [sources.explicit] : []),
   ]

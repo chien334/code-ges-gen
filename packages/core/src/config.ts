@@ -52,7 +52,6 @@ export interface Interface {
   readonly entries: () => Effect.Effect<Entry[]>
   /** Compatibility roots consumed by internal compatibility plugins. */
   readonly compatibility?: () => Effect.Effect<{
-    readonly claude: readonly AbsolutePath[]
     readonly agents: readonly AbsolutePath[]
   }>
   /**
@@ -76,12 +75,10 @@ export interface Interface {
 
 export const Options = Schema.Struct({
   project: Schema.optional(Schema.Boolean),
-  // false skips the system and global config dirs, ~/.claude, and ~/.agents;
+  // false skips the system and global config dirs and ~/.agents;
   // wellknown, file, and content entries still load.
   global: Schema.optional(Schema.Boolean),
   system: Schema.optional(Schema.Union([Schema.Boolean, Schema.String])),
-  // false skips ~/.claude and project .claude dirs.
-  claude: Schema.optional(Schema.Boolean),
   file: Schema.optional(Schema.String),
   content: Schema.optional(Schema.String),
 })
@@ -101,8 +98,7 @@ export class Test extends Context.Service<Test, TestInterface>()("@opencode/Conf
 /** In-memory config for tests: static entries with replaceable state and a test-driven change feed. */
 export const testLayer = (
   initial: Entry[] = [],
-  compatibility: { readonly claude: readonly AbsolutePath[]; readonly agents: readonly AbsolutePath[] } = {
-    claude: [],
+  compatibility: { readonly agents: readonly AbsolutePath[] } = {
     agents: [],
   },
 ) =>
@@ -465,9 +461,7 @@ export const layer = (options?: Options) =>
         isInput = next.isInput
         integrationResults = next.integrationResults
         yield* reconcile(next.sources)
-        const compatibilityChanged =
-          !isDeepStrictEqual(sources.claude, next.sources.claude) ||
-          !isDeepStrictEqual(sources.agents, next.sources.agents)
+        const compatibilityChanged = !isDeepStrictEqual(sources.agents, next.sources.agents)
         if (isDeepStrictEqual(configs, next.configs) && !compatibilityChanged) return
         sources = next.sources
         configs = next.configs
@@ -536,7 +530,7 @@ export const layer = (options?: Options) =>
           const directory = initial.global ?? AbsolutePath.make(globalService.config)
           const candidates = ConfigDiscovery.names.map((name) => path.join(directory, name))
           const filepath =
-            (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
+            (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "codevista.jsonc")
           const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
           const updated = yield* Effect.try({
             try: () => applyPatch(text, patch),
@@ -557,7 +551,6 @@ export const layer = (options?: Options) =>
         }),
         compatibility: () =>
           Effect.all({
-            claude: Effect.filter(sources.claude, fs.isDir),
             agents: Effect.filter(sources.agents, fs.isDir),
           }),
         changes: () => Stream.fromPubSub(updates),

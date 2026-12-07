@@ -46,15 +46,9 @@ export const Plugin = define({
       // watchers here; SessionCwdInstructions loads remote workspace instructions lazily per step.
       const project = environment.local && discovery.project && containsDirectory(root, start)
       const stop = home !== undefined && containsDirectory(home, start) ? home : root
-      const names = InstructionDiscovery.filenames(discovery)
-      // ~/.claude/CLAUDE.md stands in for the global AGENTS.md when it is missing.
+      const names = InstructionDiscovery.filenames()
       const globalFiles =
-        home !== undefined
-          ? [
-              yield* fs.resolve(path.join(global.config, "AGENTS.md")),
-              ...(discovery.claude ? [yield* fs.resolve(path.join(home, ".claude", "CLAUDE.md"))] : []),
-            ]
-          : []
+        home !== undefined ? [yield* fs.resolve(path.join(global.config, "AGENTS.md"))] : []
       const loaded: { current: Loaded } = { current: { type: "available", files: [] } }
       const configured: { sources: string[]; remote: Map<string, InstructionDiscovery.File> } = {
         sources: [],

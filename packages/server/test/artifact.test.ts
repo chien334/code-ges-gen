@@ -67,14 +67,14 @@ export default {
 `,
       )
       await fs.writeFile(
-        path.join(enabled, "opencode.json"),
+        path.join(enabled, "codevista.json"),
         JSON.stringify({
           plugins: [{ package: pluginDir }],
           experimental: { artifacts: true },
         }),
       )
       await fs.writeFile(
-        path.join(enabledOther, "opencode.json"),
+        path.join(enabledOther, "codevista.json"),
         JSON.stringify({
           experimental: { artifacts: true },
         }),
@@ -84,7 +84,7 @@ export default {
     const server = yield* serveRoutes({
       app: { version: "test" },
       database: { path: path.join(dir, "opencode.db") },
-      config: { directory: global, project: true, claude: false },
+      config: { directory: global, project: true },
       models: { fetch: false },
       fs: { filewatcher: false },
     })

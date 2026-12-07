@@ -16,11 +16,11 @@ const request = (input: { channel: "dev" | "latest"; overrides?: string; project
     yield* Effect.promise(() => fs.mkdir(global))
     yield* Effect.promise(() => fs.mkdir(project))
     if (input.project)
-      yield* Effect.promise(() => Bun.write(path.join(project, "opencode.json"), JSON.stringify(input.project)))
+      yield* Effect.promise(() => Bun.write(path.join(project, "codevista.json"), JSON.stringify(input.project)))
     const handler = yield* ServerFetch.make({
       app: { channel: input.channel, version: "test" },
       database: { path: ":memory:" },
-      config: { directory: global, claude: false },
+      config: { directory: global },
       fs: { filewatcher: false },
       models: { fetch: false },
     }).pipe(Effect.provideService(Flag.Overrides, input.overrides))
@@ -48,7 +48,7 @@ it.live("reports full_codemode off by default in releases", () =>
   }),
 )
 
-it.live("follows the project's opencode.json", () =>
+it.live("follows the project's codevista.json", () =>
   Effect.gen(function* () {
     const on = yield* request({ channel: "latest", project: { experimental: { full_codemode: true } } })
     const off = yield* request({ channel: "dev", project: { experimental: { full_codemode: false } } })

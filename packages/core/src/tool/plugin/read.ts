@@ -52,7 +52,6 @@ export const Plugin = {
     const environment = yield* Environment.Service
     const currentWorkingDirectory = yield* Environment.workingDirectoryResolver
     const flags = yield* Flag.Service
-    const discovery = yield* InstructionDiscovery.Service
 
     yield* ctx.tool
       .transform((editor) =>
@@ -156,7 +155,7 @@ export const Plugin = {
                     }),
                 ),
               )
-              // After a successful read, discover nearby AGENTS.md (or CLAUDE.md) walking up the
+              // After a successful read, discover nearby AGENTS.md walking up the
               // target environment's ancestors and inject them as durable synthetic instructions.
               // Discovery failures never fail the read.
               yield* sessionInstructions
@@ -165,7 +164,7 @@ export const Plugin = {
                   target: result.target,
                   workingDirectory,
                   isDirectory: result.content.type === "directory",
-                  names: InstructionDiscovery.filenames(discovery),
+                  names: InstructionDiscovery.filenames(),
                 })
                 .pipe(
                   Effect.catch(() => Effect.void),

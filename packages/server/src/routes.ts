@@ -201,7 +201,6 @@ function makeRoutes(
     Config.node.replace(
       Config.configured({
         project: options.config?.project,
-        claude: options.config?.claude,
         file: options.config?.file,
         content: options.config?.content,
       }),
@@ -209,7 +208,6 @@ function makeRoutes(
     InstructionDiscovery.node.replace(
       InstructionDiscovery.configured({
         project: options.config?.project,
-        claude: options.instructions?.claude,
       }),
     ),
     ShellSelect.node.replace(ShellSelect.configured({ gitbash: options.windows?.gitbash })),

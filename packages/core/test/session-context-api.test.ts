@@ -67,7 +67,6 @@ const makeLayer = (sandbox: boolean) =>
         Layer.mock(InstructionDiscovery.Service, {
           project: true,
           global: true,
-          claude: true,
           load: emptyInstructions,
         }),
       ),

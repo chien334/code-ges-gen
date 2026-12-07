@@ -69,15 +69,23 @@ process.exit(report.diagnostics.length > 0 ? 1 : 0)
 
 async function resolveBase(explicit: string | undefined) {
   if (explicit) return (await $`git rev-parse ${explicit}`.text()).trim()
-  const refs = ["upstream/dev", "origin/dev", "dev"]
+  const refs = ["origin/codevista-main", "upstream-v2.4.5", "upstream/dev", "origin/dev", "dev"]
   const found = await Promise.all(
     refs.map(async (ref) => (await $`git rev-parse --verify --quiet ${ref}`.nothrow().quiet()).exitCode === 0),
   )
   const ref = refs.find((_, index) => found[index])
   if (!ref && committed) {
-    console.warn("lint:changed: no upstream/dev, origin/dev or dev ref found; skipping")
+    console.warn("lint:changed: no base ref found; skipping")
     process.exit(0)
   }
-  if (!ref) throw new Error("lint:changed: no v2 ref found; pass a base ref")
-  return (await $`git merge-base HEAD ${ref}`.text()).trim()
+  if (!ref) throw new Error("lint:changed: no base ref found; pass a base ref")
+  const mergeBase = await $`git merge-base HEAD ${ref}`.nothrow().quiet()
+  if (mergeBase.exitCode !== 0) {
+    if (committed) {
+      console.warn(`lint:changed: no common ancestor with ${ref}; skipping`)
+      process.exit(0)
+    }
+    throw new Error(`lint:changed: no common ancestor with ${ref}; pass a base ref`)
+  }
+  return mergeBase.text().trim()
 }
