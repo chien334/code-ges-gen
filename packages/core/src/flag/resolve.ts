@@ -1,8 +1,8 @@
 export * as FlagResolve from "./resolve.js"
 
 import { Context, Record } from "effect"
-import { ConfigFlag } from "@opencode/schema/config/flag"
-import type { Document, Entry } from "@opencode/schema/config"
+import { ConfigFlag } from "@codevista/schema/config/flag"
+import type { Document, Entry } from "@codevista/schema/config"
 
 export interface State {
   readonly enabled: boolean
@@ -14,7 +14,7 @@ export interface State {
  * `CODEVISTA_FLAGS`, a comma-separated list such as `artifacts,-media_blob`; a leading `-` turns a flag off, and
  * `all` enables all flags except opt-in-only flags and any disabled in the same list, as in `all,-media_blob`.
  */
-export const Overrides = Context.Reference<string | undefined>("@opencode/Flag/Overrides", {
+export const Overrides = Context.Reference<string | undefined>("@codevista/Flag/Overrides", {
   defaultValue: () => process.env.CODEVISTA_FLAGS,
 })
 

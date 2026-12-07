@@ -1,27 +1,27 @@
-import { Money } from "@opencode/schema/money"
-import { Agent } from "@opencode/schema/agent"
-import { Session } from "@opencode/core/session"
-import { LanguageModel } from "@opencode/ai/effect"
-import { OpenAIResponses } from "@opencode/ai/internal/protocols"
+import { Money } from "@codevista/schema/money"
+import { Agent } from "@codevista/schema/agent"
+import { Session } from "@codevista/core/session"
+import { LanguageModel } from "@codevista/ai/effect"
+import { OpenAIResponses } from "@codevista/ai/internal/protocols"
 import { describe, expect } from "bun:test"
 import { DateTime, Effect } from "effect"
-import { Credential } from "@opencode/core/credential"
-import { Integration } from "@opencode/core/integration"
-import { Location } from "@opencode/core/location"
-import { Model } from "@opencode/core/model"
-import { ModelsDev } from "@opencode/core/models-dev"
-import { Bus } from "@opencode/core/bus"
-import { Plugin } from "@opencode/core/plugin"
-import { PluginHost } from "@opencode/core/plugin/host"
-import { PluginHooks } from "@opencode/core/plugin/hooks"
-import { GithubCopilotPlugin } from "@opencode/core/plugin/provider/github-copilot"
-import { OpenAIPlugin } from "@opencode/core/plugin/provider/openai"
-import { Project } from "@opencode/core/project"
-import { Provider } from "@opencode/core/provider"
-import { AbsolutePath } from "@opencode/core/schema"
-import { SessionModelRequest } from "@opencode/core/session/model-request"
-import { SessionModelTransport } from "@opencode/core/session/model-transport"
-import { SessionRunnerModel } from "@opencode/core/session/runner/model"
+import { Credential } from "@codevista/core/credential"
+import { Integration } from "@codevista/core/integration"
+import { Location } from "@codevista/core/location"
+import { Model } from "@codevista/core/model"
+import { ModelsDev } from "@codevista/core/models-dev"
+import { Bus } from "@codevista/core/bus"
+import { Plugin } from "@codevista/core/plugin"
+import { PluginHost } from "@codevista/core/plugin/host"
+import { PluginHooks } from "@codevista/core/plugin/hooks"
+import { GithubCopilotPlugin } from "@codevista/core/plugin/provider/github-copilot"
+import { OpenAIPlugin } from "@codevista/core/plugin/provider/openai"
+import { Project } from "@codevista/core/project"
+import { Provider } from "@codevista/core/provider"
+import { AbsolutePath } from "@codevista/core/schema"
+import { SessionModelRequest } from "@codevista/core/session/model-request"
+import { SessionModelTransport } from "@codevista/core/session/model-transport"
+import { SessionRunnerModel } from "@codevista/core/session/runner/model"
 import { drain } from "../lib/clock"
 import { testEffect } from "../lib/effect"
 import { PluginTestLayer } from "./fixture"
@@ -44,7 +44,7 @@ const subscriptionCatalog = (lists: { current: Record<string, readonly string[]>
             id: Provider.ID.openai,
             name: "OpenAI",
             activation: "auto",
-            package: "@opencode/ai/providers/openai",
+            package: "@codevista/ai/providers/openai",
           },
           models: [],
           environment: [],
@@ -117,7 +117,7 @@ describe("OpenAIPlugin", () => {
         const credentials = yield* Credential.Service
         yield* catalog.transform((catalog) => {
           catalog.update(Provider.ID.openai, (draft) => {
-            draft.package = "@opencode/ai/providers/openai"
+            draft.package = "@codevista/ai/providers/openai"
           })
           catalog.models.update(Provider.ID.openai, Model.ID.make("gpt-5.5"), () => {})
           catalog.models.update(Provider.ID.openai, Model.ID.make("gpt-5.3-codex-spark"), () => {})
@@ -187,7 +187,7 @@ describe("OpenAIPlugin", () => {
         const proxy = yield* request(Provider.ID.openai, "https://proxy.example/v1?region=us")
 
         const provider = required(yield* catalog.get(Provider.ID.openai))
-        expect(provider.package).toBe("@opencode/ai/providers/openai")
+        expect(provider.package).toBe("@codevista/ai/providers/openai")
         expect(provider.settings).toMatchObject({ baseURL: "https://chatgpt.com/backend-api/codex" })
         expect(provider.settings?.encoding).toBe("zstd")
         expect(provider.headers).toMatchObject({
@@ -208,7 +208,7 @@ describe("OpenAIPlugin", () => {
         const childRequest = yield* request(Provider.ID.openai, "https://api.openai.com/v1", child.id)
         expect(childRequest.headers).toMatchObject({ "session-id": parent.id })
         const eligible = required(yield* models.get(Provider.ID.openai, Model.ID.make("gpt-5.6-sol")))
-        expect(eligible.package).toBe("@opencode/ai/providers/openai")
+        expect(eligible.package).toBe("@codevista/ai/providers/openai")
         expect(eligible.headers).toMatchObject({ originator: "opencode", "chatgpt-account-id": "acct_123" })
         expect(eligible.cost).toEqual([])
         expect(eligible.limit).toEqual({ context: 1_050_000, input: 922_000, output: 128_000 })
@@ -242,7 +242,7 @@ describe("OpenAIPlugin", () => {
       const bus = yield* Bus.Service
       yield* catalog.transform((catalog) => {
         catalog.update(Provider.ID.openai, (draft) => {
-          draft.package = "@opencode/ai/providers/openai"
+          draft.package = "@codevista/ai/providers/openai"
         })
         for (const id of ["gpt-5.5", "gpt-6-sol", "gpt-6-sol-fast", "gpt-6-sol-pro", "gpt-7"])
           catalog.models.update(Provider.ID.openai, Model.ID.make(id), () => {})
@@ -292,7 +292,7 @@ describe("OpenAIPlugin", () => {
       const credentials = yield* Credential.Service
       yield* catalog.transform((catalog) => {
         catalog.update(Provider.ID.openai, (draft) => {
-          draft.package = "@opencode/ai/providers/openai"
+          draft.package = "@codevista/ai/providers/openai"
         })
         catalog.models.update(Provider.ID.openai, Model.ID.make("gpt-5.5"), (model) => {
           model.limit = { context: 1_050_000, input: 922_000, output: 128_000 }
@@ -309,7 +309,7 @@ describe("OpenAIPlugin", () => {
 
       const provider = required(yield* catalog.get(Provider.ID.openai))
       const model = required(yield* models.get(Provider.ID.openai, Model.ID.make("gpt-5.5")))
-      expect(model.package).toBe("@opencode/ai/providers/openai")
+      expect(model.package).toBe("@codevista/ai/providers/openai")
       expect(model.enabled).toBe(true)
       expect(model.limit).toEqual({ context: 1_050_000, input: 922_000, output: 128_000 })
       expect(provider.settings?.transport).toBe("websocket")

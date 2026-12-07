@@ -3,9 +3,9 @@ import type {
   SessionMessageInfo,
   SessionMessageUser,
   SessionStatus,
-} from "@opencode/client/promise"
-import { useI18n } from "@opencode/ui/context/i18n"
-import { SessionTurn } from "@opencode/util/session-turn"
+} from "@codevista/client/promise"
+import { useI18n } from "@codevista/ui/context/i18n"
+import { SessionTurn } from "@codevista/util/session-turn"
 import { Option, Predicate, Schema } from "effect"
 import {
   For,
@@ -21,10 +21,10 @@ import {
   type Accessor,
   type JSX,
 } from "solid-js"
-import { DiffChanges } from "@opencode/ui/diff-changes"
-import { Icon } from "@opencode/ui/icon"
-import { Spring, frameLoop, prefersReducedMotion } from "@opencode/ui/motion"
-import { springStyle } from "@opencode/ui/motion/solid"
+import { DiffChanges } from "@codevista/ui/diff-changes"
+import { Icon } from "@codevista/ui/icon"
+import { Spring, frameLoop, prefersReducedMotion } from "@codevista/ui/motion"
+import { springStyle } from "@codevista/ui/motion/solid"
 import { Dynamic } from "solid-js/web"
 import type { SessionUserActions, SessionUserAttachmentReference, SessionUserComment } from "../actions"
 import { useData } from "../context"

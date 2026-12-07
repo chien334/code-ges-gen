@@ -1,8 +1,8 @@
-import { Database } from "@opencode/core/database/database"
-import { ModelsDev } from "@opencode/core/models-dev"
-import { PersistentPty } from "@opencode/core/persistent-pty"
+import { Database } from "@codevista/core/database/database"
+import { ModelsDev } from "@codevista/core/models-dev"
+import { PersistentPty } from "@codevista/core/persistent-pty"
 import { Schema } from "effect"
-import type { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
+import type { LayerNodePlatform } from "@codevista/util/effect/app-node-platform"
 
 /** The application runtime: everything the service graph reads, with or without an HTTP listener in front. */
 export const AppOptions = Schema.Struct({

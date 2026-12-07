@@ -1,5 +1,5 @@
-import { getDirectory, getFilename, isMachinePath } from "@opencode/util/path"
-import type { OpenCodeClient } from "@opencode/client/promise"
+import { getDirectory, getFilename, isMachinePath } from "@codevista/util/path"
+import type { OpenCodeClient } from "@codevista/client/promise"
 
 const types = new Map([
   ["png", "image/png"],

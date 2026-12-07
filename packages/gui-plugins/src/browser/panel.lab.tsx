@@ -1,6 +1,6 @@
-import { Button } from "@opencode/ui/button"
+import { Button } from "@codevista/ui/button"
 import { createSignal, For, Show } from "solid-js"
-import { usePlugin } from "@opencode/plugin/gui"
+import { usePlugin } from "@codevista/plugin/gui"
 import { browserPaneFixture, type BrowserScenario } from "./panel.fixture"
 import barStyles from "./bar.css?inline"
 import commentStyles from "./comment.css?inline"

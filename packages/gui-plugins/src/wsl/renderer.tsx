@@ -1,7 +1,7 @@
-import { showToast } from "@opencode/ui/toast"
+import { showToast } from "@codevista/ui/toast"
 import { createSignal, lazy, onCleanup, Suspense, untrack } from "solid-js"
-import { MenuItem, Server, Style, type ServerEntry, type ServerState, type Plugin } from "@opencode/plugin/gui"
-import { onIdle } from "@opencode/plugin/gui/builtin"
+import { MenuItem, Server, Style, type ServerEntry, type ServerState, type Plugin } from "@codevista/plugin/gui"
+import { onIdle } from "@codevista/plugin/gui/builtin"
 import {
   initialWslAdd,
   transitionWslAdd,

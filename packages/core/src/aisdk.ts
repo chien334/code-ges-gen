@@ -1,7 +1,7 @@
 export * as AISDK from "./aisdk.js"
 
-import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { httpFetch } from "@opencode/util/effect/app-node-platform"
+import { makeLocationNode } from "@codevista/util/effect/app-node"
+import { httpFetch } from "@codevista/util/effect/app-node-platform"
 import { APICallError } from "@ai-sdk/provider"
 import { ClientTls } from "#client-tls"
 import type {
@@ -31,9 +31,9 @@ import {
   type ToolDefinition,
   type ToolMessage,
   type UsageInput,
-} from "@opencode/ai/effect"
-import { Api, ProviderShared, RequestExecutor, type HttpMiddleware } from "@opencode/ai/internal"
-import { isRecord } from "@opencode/util/record"
+} from "@codevista/ai/effect"
+import { Api, ProviderShared, RequestExecutor, type HttpMiddleware } from "@codevista/ai/internal"
+import { isRecord } from "@codevista/util/record"
 import { Cause, Context, Effect, Layer, Option, Schema, Scope, Stream, Struct } from "effect"
 import { makeParser } from "effect/encoding/Sse"
 import { FetchHttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -259,7 +259,7 @@ export interface Interface {
   readonly model: (model: RuntimeInfo) => Effect.Effect<LanguageModel, InitError>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@opencode/AISDK") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/AISDK") {}
 
 export const locationLayer = Layer.effect(
   Service,

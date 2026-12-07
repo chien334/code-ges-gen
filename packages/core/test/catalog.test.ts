@@ -1,23 +1,23 @@
 import { describe, expect } from "bun:test"
-import { LanguageModel } from "@opencode/ai/effect"
-import { OpenAIChat } from "@opencode/ai/internal/protocols"
+import { LanguageModel } from "@codevista/ai/effect"
+import { OpenAIChat } from "@codevista/ai/internal/protocols"
 import { Effect, Fiber, Layer, Ref, Stream } from "effect"
-import { Integration } from "@opencode/core/integration"
-import { Credential } from "@opencode/core/credential"
-import { Database } from "@opencode/core/database/database"
-import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
-import { LayerNode } from "@opencode/util/effect/layer-node"
-import { Bus } from "@opencode/core/bus"
-import { Location } from "@opencode/core/location"
-import { Model } from "@opencode/core/model"
-import { ModelResolver } from "@opencode/core/model-resolver"
-import { Provider } from "@opencode/core/provider"
-import { ProjectTable } from "@opencode/core/project/sql"
-import { AbsolutePath } from "@opencode/core/schema"
-import { SessionTable } from "@opencode/core/session/sql"
-import { Project } from "@opencode/schema/project"
-import { Session } from "@opencode/schema/session"
-import { Money } from "@opencode/schema/money"
+import { Integration } from "@codevista/core/integration"
+import { Credential } from "@codevista/core/credential"
+import { Database } from "@codevista/core/database/database"
+import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
+import { LayerNode } from "@codevista/util/effect/layer-node"
+import { Bus } from "@codevista/core/bus"
+import { Location } from "@codevista/core/location"
+import { Model } from "@codevista/core/model"
+import { ModelResolver } from "@codevista/core/model-resolver"
+import { Provider } from "@codevista/core/provider"
+import { ProjectTable } from "@codevista/core/project/sql"
+import { AbsolutePath } from "@codevista/core/schema"
+import { SessionTable } from "@codevista/core/session/sql"
+import { Project } from "@codevista/schema/project"
+import { Session } from "@codevista/schema/session"
+import { Money } from "@codevista/schema/money"
 import { withEnv } from "./fixture/env"
 import { location } from "./fixture/location"
 import { testEffect } from "./lib/effect"
@@ -48,7 +48,7 @@ describe("Provider and Model", () => {
         yield* providers.transform((editor) => editor.update(providerID, () => {}))
         yield* models.transform((editor) =>
           editor.update(providerID, modelID, (model) => {
-            model.package = path === "aisdk" ? Provider.aisdk("@ai-sdk/fixture") : "@opencode/ai/providers/openai"
+            model.package = path === "aisdk" ? Provider.aisdk("@ai-sdk/fixture") : "@codevista/ai/providers/openai"
             model.settings = {
               apiKey: path === "empty-key" ? "" : "fixture-key",
               baseURL: "https://fixture.example/v1",
@@ -470,12 +470,12 @@ describe("Provider and Model", () => {
       })
 
       expect(required(yield* providers.get(providerID))).toMatchObject({
-        package: "@opencode/ai/providers/amazon-bedrock",
+        package: "@codevista/ai/providers/amazon-bedrock",
         settings: { region: "us-east-1" },
         body: { tag: "provider" },
       })
       const model = required(yield* models.get(providerID, modelID))
-      expect(model.package).toBe("@opencode/ai/providers/amazon-bedrock")
+      expect(model.package).toBe("@codevista/ai/providers/amazon-bedrock")
       expect(model.settings).not.toHaveProperty("reasoningConfig")
       expect(model.body).toMatchObject({
         additionalModelRequestFields: { thinking: { type: "adaptive" }, output_config: { effort: "high" } },

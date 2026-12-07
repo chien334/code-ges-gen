@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Predicate } from "effect"
-import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client/promise"
+import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo } from "@codevista/client/promise"
 import { commentaryRuns } from "../lab/current-session-fixtures"
 import { labDocument, labTool } from "../lab/current-session-scenarios"
 import { timelinePresets } from "./detail"

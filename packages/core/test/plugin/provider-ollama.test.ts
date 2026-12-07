@@ -1,13 +1,13 @@
-import { Bus } from "@opencode/core/bus"
-import { Config } from "@opencode/core/config"
-import { Environment } from "@opencode/core/environment/index"
-import { Model } from "@opencode/core/model"
-import { Plugin } from "@opencode/core/plugin"
-import { PluginHost } from "@opencode/core/plugin/host"
-import { OllamaPlugin, make } from "@opencode/core/plugin/provider/ollama"
-import { ProviderPlugins } from "@opencode/core/plugin/provider"
-import { Provider } from "@opencode/core/provider"
-import { Document, Event, Info } from "@opencode/schema/config"
+import { Bus } from "@codevista/core/bus"
+import { Config } from "@codevista/core/config"
+import { Environment } from "@codevista/core/environment/index"
+import { Model } from "@codevista/core/model"
+import { Plugin } from "@codevista/core/plugin"
+import { PluginHost } from "@codevista/core/plugin/host"
+import { OllamaPlugin, make } from "@codevista/core/plugin/provider/ollama"
+import { ProviderPlugins } from "@codevista/core/plugin/provider"
+import { Provider } from "@codevista/core/provider"
+import { Document, Event, Info } from "@codevista/schema/config"
 import { describe, expect } from "bun:test"
 import { Duration, Effect, Layer, Schema } from "effect"
 import { eventually } from "../lib/eventually"
@@ -91,7 +91,7 @@ describe("OllamaPlugin", () => {
             id: providerID,
             name: "Ollama",
             activation: "enabled",
-            package: "@opencode/ai/providers/openai-compatible",
+            package: "@codevista/ai/providers/openai-compatible",
             settings: { baseURL: `${server.url.origin}/v1`, provider: "ollama", apiKey: "" },
           })
           expect(model).toMatchObject({

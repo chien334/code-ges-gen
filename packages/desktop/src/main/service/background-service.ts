@@ -1,5 +1,5 @@
 import { app } from "electron"
-import type { Endpoint } from "@opencode/client/service"
+import type { Endpoint } from "@codevista/client/service"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { SidecarChanged } from "../../shared/ipc-rpc/events"
 import { CHANNEL } from "../constants"
@@ -25,7 +25,7 @@ export interface Interface {
   readonly reconnect: Effect.Effect<SidecarCredentials.Data>
 }
 
-export class Service extends Context.Service<Service, Interface>()("opencode/desktop/BackgroundService") {}
+export class Service extends Context.Service<Service, Interface>()("codevista/desktop/BackgroundService") {}
 
 export const layer = Layer.effect(
   Service,
@@ -122,7 +122,7 @@ const stop = Effect.fn("BackgroundService.stop")(function* () {
 
   // A reused development server belongs to whoever started it.
   if (reuse) return
-  const client = yield* Effect.promise(() => import("@opencode/client/service"))
+  const client = yield* Effect.promise(() => import("@codevista/client/service"))
   yield* Effect.logInfo("stopping v2 background service on quit")
   yield* Effect.tryPromise(() => client.Service.stop({ file: serviceFile(path, false), pty: "clear" })).pipe(
     Effect.catch((error) => Effect.logError("failed to stop v2 background service on quit", { error })),
@@ -139,7 +139,7 @@ const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: Backgrou
   const version = reuse ? undefined : serviceVersion({ channel: CHANNEL, isolated, mode, version: cli.version })
 
   if (isolated) process.env.XDG_STATE_HOME = app.getPath("userData")
-  const client = yield* Effect.promise(() => import("@opencode/client/service"))
+  const client = yield* Effect.promise(() => import("@codevista/client/service"))
 
   const file = serviceFile(path, reuse)
 

@@ -1,7 +1,7 @@
 import { Duration, Effect, Layer, LayerMap, Option, RcMap } from "effect"
-import { LocationServiceMap } from "@opencode/core/location-service-map"
-import type { Instance } from "@opencode/core/instance"
-import type { Location } from "@opencode/core/location"
+import { LocationServiceMap } from "@codevista/core/location-service-map"
+import type { Instance } from "@codevista/core/instance"
+import type { Location } from "@codevista/core/location"
 
 /** A map that builds every Location with `lookup`, without host globals or private instances. */
 export const makeLocationServiceMap = <R>(

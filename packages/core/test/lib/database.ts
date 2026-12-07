@@ -1,8 +1,8 @@
 export * as TestDatabase from "./database"
 
 import Sqlite, { type SQLQueryBindings } from "bun:sqlite"
-import { Database } from "@opencode/core/database/database"
-import { Global } from "@opencode/util/global"
+import { Database } from "@codevista/core/database/database"
+import { Global } from "@codevista/util/global"
 import { Context, Effect, Layer, Semaphore, Stream } from "effect"
 import { Reactivity } from "effect/reactivity"
 import { SqlClient, Statement } from "effect/sql"

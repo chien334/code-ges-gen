@@ -1,16 +1,16 @@
 export * as EmbeddedHost from "./host"
 
-import { Automation } from "@opencode/core/automation"
-import { Instance } from "@opencode/core/instance/service"
-import { SdkPlugins } from "@opencode/core/plugin/sdk"
-import type { Plugin } from "@opencode/plugin/effect/plugin"
-import { Session } from "@opencode/core/session"
-import { Workspace } from "@opencode/core/workspace"
-import { WorkspaceDriver } from "@opencode/core/workspace/driver"
-import { ServerFetch } from "@opencode/server/fetch"
-import { createEmbeddedRoutes } from "@opencode/server/routes"
-import type { AppOptions, ServerOptions } from "@opencode/server/options"
-import type { LayerNode } from "@opencode/util/effect/layer-node"
+import { Automation } from "@codevista/core/automation"
+import { Instance } from "@codevista/core/instance/service"
+import { SdkPlugins } from "@codevista/core/plugin/sdk"
+import type { Plugin } from "@codevista/plugin/effect/plugin"
+import { Session } from "@codevista/core/session"
+import { Workspace } from "@codevista/core/workspace"
+import { WorkspaceDriver } from "@codevista/core/workspace/driver"
+import { ServerFetch } from "@codevista/server/fetch"
+import { createEmbeddedRoutes } from "@codevista/server/routes"
+import type { AppOptions, ServerOptions } from "@codevista/server/options"
+import type { LayerNode } from "@codevista/util/effect/layer-node"
 import { Context, Effect, Layer, ManagedRuntime, Scope } from "effect"
 import { Base64 } from "effect/encoding"
 import { layer, type LogOptions } from "../logging"
@@ -22,7 +22,7 @@ export interface CreateOptions<R = never> extends AppOptions {
   readonly plugins?: ReadonlyArray<Plugin>
   /**
    * Drivers for remote workspaces, by the provider name `workspace.create` and `workspace.attach` take. Build each with
-   * `WorkspaceDriver.make` from `@opencode/sdk/effect`.
+   * `WorkspaceDriver.make` from `@codevista/sdk/effect`.
    */
   readonly workspaceProviders?: Readonly<Record<string, WorkspaceDriver.Interface>>
   readonly instances?: SdkInstances.Options<R>

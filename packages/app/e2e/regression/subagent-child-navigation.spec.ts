@@ -1,5 +1,5 @@
-import type { OpenCodeEvent, SessionMessageInfo } from "@opencode/client/promise"
-import { timelinePresets } from "@opencode/session-ui/timeline/detail"
+import type { OpenCodeEvent, SessionMessageInfo } from "@codevista/client/promise"
+import { timelinePresets } from "@codevista/session-ui/timeline/detail"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { expectPath, SERVER, sessionHref } from "../utils/app"
 import { currentSession } from "../utils/mock-server"
@@ -7,7 +7,7 @@ import { assistantMessage, session, sessionID, setupTimeline, textPart, userMess
 import { storedStrips } from "../utils/side-panel"
 import { expectSessionTitle } from "../utils/waits"
 import { mockWorkspace, type WorkspaceInput } from "../utils/workspace"
-import { base64Encode } from "@opencode/util/encode"
+import { base64Encode } from "@codevista/util/encode"
 
 const directory = "C:/OpenCode/SubagentNavigation"
 

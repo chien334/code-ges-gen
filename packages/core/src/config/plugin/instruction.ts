@@ -1,9 +1,9 @@
 export * as ConfigInstructionPlugin from "./instruction.js"
 
-import { define } from "@opencode/plugin/effect/plugin"
-import { FSUtil } from "@opencode/util/fs-util"
-import { Global } from "@opencode/util/global"
-import { containsDirectory } from "@opencode/util/path"
+import { define } from "@codevista/plugin/effect/plugin"
+import { FSUtil } from "@codevista/util/fs-util"
+import { Global } from "@codevista/util/global"
+import { containsDirectory } from "@codevista/util/path"
 import path from "path"
 import { Effect, FiberMap, PlatformError, PubSub, Result, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"

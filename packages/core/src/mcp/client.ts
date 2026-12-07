@@ -46,9 +46,9 @@ import {
   Semaphore,
   Stream,
 } from "effect"
-import { ConfigMCP } from "@opencode/schema/config/mcp"
-import type { Session } from "@opencode/schema/session"
-import { isRecord } from "@opencode/util/record"
+import { ConfigMCP } from "@codevista/schema/config/mcp"
+import type { Session } from "@codevista/schema/session"
+import { isRecord } from "@codevista/util/record"
 import { codecFor } from "../tool/runtime.js"
 import { McpStdio } from "./stdio.js"
 import { McpTarget } from "./target.js"

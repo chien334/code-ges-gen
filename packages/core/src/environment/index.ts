@@ -1,9 +1,9 @@
 export * as Environment from "./index.js"
 
-import type { Workspace } from "@opencode/schema/workspace"
-import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
-import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { Global } from "@opencode/util/global"
+import type { Workspace } from "@codevista/schema/workspace"
+import { CrossSpawnSpawner } from "@codevista/util/cross-spawn-spawner"
+import { makeLocationNode } from "@codevista/util/effect/app-node"
+import { Global } from "@codevista/util/global"
 import { Context, Effect, Layer, Schema } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import path from "node:path"
@@ -110,7 +110,7 @@ export interface Interface extends Options {
   readonly spawnToFile: NonNullable<Driver["spawnToFile"]>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@opencode/Environment") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/Environment") {}
 
 export const make = (id: ID, driver: Driver, options?: Options): Interface => ({
   ...driver.options,
@@ -169,7 +169,7 @@ export const unavailable = (id: ID, cause: Error): Interface =>
  */
 export const CurrentWorkingDirectory = Context.Reference<
   { readonly absolute: AbsolutePath; readonly environment: Interface } | undefined
->("@opencode/Environment/CurrentWorkingDirectory", { defaultValue: () => undefined })
+>("@codevista/Environment/CurrentWorkingDirectory", { defaultValue: () => undefined })
 
 /** Build once inside a Location layer; resolves CurrentWorkingDirectory per call, falling back to the Location's default. */
 export const workingDirectoryResolver = Effect.gen(function* () {

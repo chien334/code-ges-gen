@@ -1,11 +1,11 @@
 export * as SdkInstances from "./instances"
 
-import { Instance } from "@opencode/core/instance"
-import { LocationServiceMap } from "@opencode/core/location-service-map"
-import { Plugin } from "@opencode/core/plugin"
-import type { InstancePlugins } from "@opencode/core/plugin/instance"
-import type { Session } from "@opencode/schema/session"
-import { makeGlobalNode } from "@opencode/util/effect/app-node"
+import { Instance } from "@codevista/core/instance"
+import { LocationServiceMap } from "@codevista/core/location-service-map"
+import { Plugin } from "@codevista/core/plugin"
+import type { InstancePlugins } from "@codevista/core/plugin/instance"
+import type { Session } from "@codevista/schema/session"
+import { makeGlobalNode } from "@codevista/util/effect/app-node"
 import { Context, Effect, Layer, Scope } from "effect"
 
 export interface Configuration {

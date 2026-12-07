@@ -1,5 +1,5 @@
-import type { UsageLimitsGo } from "@opencode/client/promise"
-import { Menu } from "@opencode/ui/menu"
+import type { UsageLimitsGo } from "@codevista/client/promise"
+import { Menu } from "@codevista/ui/menu"
 import { For } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { Track } from "./dialog"

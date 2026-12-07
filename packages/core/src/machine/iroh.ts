@@ -34,7 +34,7 @@ export const Testing = Context.Reference<{
   readonly offline: boolean
   readonly load: typeof loadBinding
   readonly watch: (endpoint: Endpoint) => void
-}>("@opencode/MachineIroh/Testing", { defaultValue: () => ({ offline: false, load: loadBinding, watch: () => {} }) })
+}>("@codevista/MachineIroh/Testing", { defaultValue: () => ({ offline: false, load: loadBinding, watch: () => {} }) })
 
 /**
  * Binds the home's endpoint with the home key and serves every link that arrives on it, each as the WebSocket route

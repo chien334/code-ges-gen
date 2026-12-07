@@ -1,9 +1,9 @@
 export * as ConfigObservers from "./observers.js"
 
-import { define } from "@opencode/plugin/effect/plugin"
-import type { Context, Plugin } from "@opencode/plugin/effect/plugin"
-import type { Entry } from "@opencode/schema/config"
-import { Global } from "@opencode/util/global"
+import { define } from "@codevista/plugin/effect/plugin"
+import type { Context, Plugin } from "@codevista/plugin/effect/plugin"
+import type { Entry } from "@codevista/schema/config"
+import { Global } from "@codevista/util/global"
 import { Effect, type Scope } from "effect"
 import path from "path"
 import { Config } from "../../config.js"

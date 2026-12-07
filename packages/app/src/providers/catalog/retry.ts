@@ -1,4 +1,4 @@
-import { ClientError, isLocationNotFoundError, isServiceUnavailableError } from "@opencode/client"
+import { ClientError, isLocationNotFoundError, isServiceUnavailableError } from "@codevista/client"
 
 const firstDelayMs = 500
 

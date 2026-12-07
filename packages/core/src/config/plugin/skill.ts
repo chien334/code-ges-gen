@@ -1,9 +1,9 @@
 export * as ConfigSkillPlugin from "./skill.js"
 
-import { define } from "@opencode/plugin/effect/plugin"
-import type { Entry } from "@opencode/schema/config"
-import { FSUtil } from "@opencode/util/fs-util"
-import { Global } from "@opencode/util/global"
+import { define } from "@codevista/plugin/effect/plugin"
+import type { Entry } from "@codevista/schema/config"
+import { FSUtil } from "@codevista/util/fs-util"
+import { Global } from "@codevista/util/global"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
 import { Effect, FiberMap, PubSub, Semaphore, Stream } from "effect"

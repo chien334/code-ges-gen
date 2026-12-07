@@ -1,6 +1,6 @@
-import type { UsageLimitsInfo } from "@opencode/client/promise"
-import { Button } from "@opencode/ui/button"
-import { useDialog } from "@opencode/ui/context/dialog"
+import type { UsageLimitsInfo } from "@codevista/client/promise"
+import { Button } from "@codevista/ui/button"
+import { useDialog } from "@codevista/ui/context/dialog"
 import { onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { DialogLabRuntime } from "@/lab/dialog-runtime"
@@ -27,7 +27,7 @@ function makeModel(input: {
     api: {
       id: input.id,
       url: `https://api.${input.providerID}.example/v1`,
-      npm: `@opencode/ai/providers/${input.providerID}`,
+      npm: `@codevista/ai/providers/${input.providerID}`,
     },
     name: input.name,
     family: input.family,

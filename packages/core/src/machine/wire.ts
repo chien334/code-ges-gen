@@ -1,4 +1,4 @@
-import { UpdateMode, UpdateState, Version } from "@opencode/schema/machine"
+import { UpdateMode, UpdateState, Version } from "@codevista/schema/machine"
 import { Schema } from "effect"
 import { FileType } from "../environment/files.js"
 

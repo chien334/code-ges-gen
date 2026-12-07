@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@opencode/plugin-browser",
+  "name": "@codevista/plugin-browser",
   "version": "2.4.5",
   "description": "OpenCode's desktop browser plugin",
   "type": "module",
@@ -33,9 +33,9 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@opencode/plugin": "workspace:*",
-    "@opencode/schema": "workspace:*",
-    "@opencode/util": "workspace:*",
+    "@codevista/plugin": "workspace:*",
+    "@codevista/schema": "workspace:*",
+    "@codevista/util": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

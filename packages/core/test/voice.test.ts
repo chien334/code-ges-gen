@@ -1,12 +1,12 @@
 import { expect } from "bun:test"
-import { RequestExecutor } from "@opencode/ai/internal"
-import { Credential } from "@opencode/core/credential"
-import { Flag } from "@opencode/core/flag"
-import { Integration } from "@opencode/core/integration"
-import { Model } from "@opencode/core/model"
-import { ModelsDev } from "@opencode/core/models-dev"
-import { Provider } from "@opencode/core/provider"
-import { Voice } from "@opencode/core/voice"
+import { RequestExecutor } from "@codevista/ai/internal"
+import { Credential } from "@codevista/core/credential"
+import { Flag } from "@codevista/core/flag"
+import { Integration } from "@codevista/core/integration"
+import { Model } from "@codevista/core/model"
+import { ModelsDev } from "@codevista/core/models-dev"
+import { Provider } from "@codevista/core/provider"
+import { Voice } from "@codevista/core/voice"
 import { Effect, Layer } from "effect"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -68,7 +68,7 @@ const modelsDev = Layer.mock(ModelsDev.Service, {
           id: Provider.ID.make(id),
           name: id,
           activation: "auto" as const,
-          package: "@opencode/ai/providers/openai",
+          package: "@codevista/ai/providers/openai",
         },
         models: [],
         voices,

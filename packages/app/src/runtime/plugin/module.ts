@@ -4,22 +4,22 @@ import {
   mainOnlyModule,
   type PluginModule,
   type Entry,
-} from "@opencode/plugin/gui/host"
+} from "@codevista/plugin/gui/host"
 
 // Plugin bundles share the host's module instances, so tokens, contexts and schemas they import are the same objects
 // the host checks against. In a window, the main SDK's name resolves to the window SDK.
 const modules = {
   effect: () => import("effect"),
-  "@opencode/plugin/gui": () => import("@opencode/plugin/gui"),
-  "@opencode/plugin/gui/main": () => import("@opencode/plugin/gui"),
-  "@opencode/plugin/gui/file": () => import("@opencode/plugin/gui/file"),
-  "@opencode/plugin/gui/review": () => import("@opencode/plugin/gui/review"),
-  "@opencode/plugin/gui/browser": () => import("@opencode/plugin/gui/browser"),
-  "@opencode/plugin/rpc": () => import("@opencode/plugin/rpc"),
-  "@opencode/schema/rpc": () => import("@opencode/schema/rpc"),
-  "@opencode/client": () => import("@opencode/client"),
-  "@opencode/client/effect": () => import("@opencode/client/effect"),
-  "@opencode/client/solid": () => import("@opencode/client/solid"),
+  "@codevista/plugin/gui": () => import("@codevista/plugin/gui"),
+  "@codevista/plugin/gui/main": () => import("@codevista/plugin/gui"),
+  "@codevista/plugin/gui/file": () => import("@codevista/plugin/gui/file"),
+  "@codevista/plugin/gui/review": () => import("@codevista/plugin/gui/review"),
+  "@codevista/plugin/gui/browser": () => import("@codevista/plugin/gui/browser"),
+  "@codevista/plugin/rpc": () => import("@codevista/plugin/rpc"),
+  "@codevista/schema/rpc": () => import("@codevista/schema/rpc"),
+  "@codevista/client": () => import("@codevista/client"),
+  "@codevista/client/effect": () => import("@codevista/client/effect"),
+  "@codevista/client/solid": () => import("@codevista/client/solid"),
   "solid-js": () => import("solid-js"),
   "solid-js/web": () => import("solid-js/web"),
   "solid-js/store": () => import("solid-js/store"),

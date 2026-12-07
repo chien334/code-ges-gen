@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test"
-import type { OpenCodeEvent, AutomationInfo, SessionMessageInfo } from "@opencode/client/promise"
-import { Permission } from "@opencode/schema/permission"
-import { artifactKind, artifactMime } from "@opencode/util/artifact"
-import { Model } from "@opencode/schema/model"
-import { Worktree } from "@opencode/schema/worktree"
+import type { OpenCodeEvent, AutomationInfo, SessionMessageInfo } from "@codevista/client/promise"
+import { Permission } from "@codevista/schema/permission"
+import { artifactKind, artifactMime } from "@codevista/util/artifact"
+import { Model } from "@codevista/schema/model"
+import { Worktree } from "@codevista/schema/worktree"
 import { Effect, Layer, Option, Predicate, Schema } from "effect"
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -632,7 +632,7 @@ function mockHandlers(
   const persistentPtyEnabled = Effect.suspend(() =>
     state.persistentPty.capability !== false
       ? Effect.void
-      : Effect.fail(new MockServiceUnavailable({ message: "opencode-pty is not available", service: "opencode-pty" })),
+      : Effect.fail(new MockServiceUnavailable({ message: "codevista-pty is not available", service: "codevista-pty" })),
   )
 
   const findPersistentPty = (id: string) =>

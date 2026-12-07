@@ -7,8 +7,8 @@ import {
   BROWSER_TUNNEL_PROTOCOL_HEADER,
   BROWSER_TUNNEL_SESSION_HEADER,
   BROWSER_TUNNEL_TICKET_HEADER,
-} from "@opencode/protocol/groups/experimental/browser-tunnel"
-import { AbsolutePath } from "@opencode/schema/schema"
+} from "@codevista/protocol/groups/experimental/browser-tunnel"
+import { AbsolutePath } from "@codevista/schema/schema"
 import { Deferred, Effect, Fiber, Schedule, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpServer } from "effect/http"
 import { once } from "node:events"

@@ -1,8 +1,8 @@
 export * as AutomationTools from "./automation.js"
 
-import { ToolFailure } from "@opencode/ai/effect"
-import type { Context } from "@opencode/plugin/effect/plugin"
-import { optional } from "@opencode/schema/schema"
+import { ToolFailure } from "@codevista/ai/effect"
+import type { Context } from "@codevista/plugin/effect/plugin"
+import { optional } from "@codevista/schema/schema"
 import { absurd, DateTime, Effect, Option, Schema } from "effect"
 import { Automation } from "../../automation.js"
 import { Config } from "../../config.js"

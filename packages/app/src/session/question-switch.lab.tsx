@@ -1,5 +1,5 @@
-import { activeQuestionRequest, questionPendingDocument } from "@opencode/session-ui/lab"
-import type { FormInfo } from "@opencode/client/promise"
+import { activeQuestionRequest, questionPendingDocument } from "@codevista/session-ui/lab"
+import type { FormInfo } from "@codevista/client/promise"
 import { SessionPreview } from "./lab-model"
 import { SessionQuestionDockClassic } from "./requests/session-question-dock-classic"
 

@@ -9,7 +9,7 @@ export {
   idempotent,
   isIdempotent,
   TextContent,
-} from "@opencode/schema/tool"
+} from "@codevista/schema/tool"
 export type {
   Calls,
   Context,
@@ -22,15 +22,15 @@ export type {
   Namespace,
   Options,
   Result,
-} from "@opencode/schema/tool"
+} from "@codevista/schema/tool"
 
-import { ToolDefinition, type ToolCall } from "@opencode/ai/effect"
-import { CodeMode } from "@opencode/codemode"
-import { Tool } from "@opencode/schema/tool"
-import { Identifier } from "@opencode/schema/identifier"
-import { isRecord } from "@opencode/util/record"
+import { ToolDefinition, type ToolCall } from "@codevista/ai/effect"
+import { CodeMode } from "@codevista/codemode"
+import { Tool } from "@codevista/schema/tool"
+import { Identifier } from "@codevista/schema/identifier"
+import { isRecord } from "@codevista/util/record"
 import { Cause, Context, Effect, Exit, Layer, Option, Ref, Result, Schema, SchemaIssue, Stream, Types } from "effect"
-import { makeLocationNode } from "@opencode/util/effect/app-node"
+import { makeLocationNode } from "@codevista/util/effect/app-node"
 import type { Agent } from "./agent.js"
 import { App } from "./app.js"
 import { Bus } from "./bus.js"
@@ -194,7 +194,7 @@ export interface Snapshot {
   }) => Effect.Effect<Option.Option<Effect.Effect<NormalizedResult, Tool.Error>>>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@opencode/Tool") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/Tool") {}
 
 const layer = Layer.effect(
   Service,

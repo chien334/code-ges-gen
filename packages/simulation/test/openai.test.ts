@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { OpenAIChat } from "@opencode/ai/internal/protocols"
+import { OpenAIChat } from "@codevista/ai/internal/protocols"
 import { Effect, Stream } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { HttpClientError } from "effect/http/HttpClientError"

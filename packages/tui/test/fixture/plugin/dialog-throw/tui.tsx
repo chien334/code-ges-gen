@@ -1,4 +1,4 @@
-import { Plugin } from "@opencode/plugin/tui"
+import { Plugin } from "@codevista/plugin/tui"
 
 // A dialog that throws while rendering (anomalyco/opencode#61101).
 export default Plugin.define({

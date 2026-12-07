@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Client } from "@modelcontextprotocol/client"
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server"
-import { McpSocketClient } from "@opencode/core/mcp/socket-client"
+import { McpSocketClient } from "@codevista/core/mcp/socket-client"
 import { absurd } from "effect"
 import FastCheck from "fast-check"
 

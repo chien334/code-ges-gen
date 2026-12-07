@@ -4,15 +4,15 @@ import { $ } from "bun"
 import { createHash } from "node:crypto"
 import { mkdir, rm } from "fs/promises"
 import path from "path"
-import { Script } from "@opencode/script"
-import { embed } from "@opencode/script/highlights"
+import { Script } from "@codevista/script"
+import { embed } from "@codevista/script/highlights"
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
 import type { BunPlugin } from "bun"
 import pkg from "../package.json"
-import { discoverPluginRuntimeSpecifiers, pluginRuntimeLoaderCode } from "@opencode/plugin/runtime-modules"
+import { discoverPluginRuntimeSpecifiers, pluginRuntimeLoaderCode } from "@codevista/plugin/runtime-modules"
 import { buildAppArchive } from "./app-assets"
 import { verifyArtifact, verifySimulationGraph } from "./verify-artifact"
-import { resolveOpencodePty } from "./opencode-pty"
+import { resolveCodevistaPty } from "./codevista-pty"
 import { resolveRipgrep } from "./ripgrep"
 import { NativeArch } from "../../../script/native-arch"
 import { bundledModelsSnapshot, modelsSnapshotPlugin } from "../../core/script/models-snapshot"
@@ -74,7 +74,7 @@ if (!targets.length) throw new Error(`Unknown build target: ${requestedTarget}`)
 
 // Bun 1.4.4 skips native packages for the other libc by default, but the musl targets need them.
 if (!skipInstall)
-  await $`bun install --os="*" --cpu="*" --libc="*" @opentui/core@${pkg.dependencies["@opentui/core"]} @opencode/pty@${pkg.dependencies["@opencode/pty"]}`
+  await $`bun install --os="*" --cpu="*" --libc="*" @opentui/core@${pkg.dependencies["@opentui/core"]} @codevista/pty@${pkg.dependencies["@codevista/pty"]}`
 const appArchive = path.join(dir, ".cache", "bun-app-archive.bin")
 await Bun.write(appArchive, await buildAppArchive(Script.channel, Script.version, { skipBuild: skipWebUi }))
 const appAssetsPlugin: BunPlugin = {
@@ -131,19 +131,19 @@ const wsReexportPlugin: BunPlugin = {
 }
 
 for (const item of targets) {
-  const opencodePty = await resolveOpencodePty({
+  const codevistaPty = await resolveCodevistaPty({
     platform: item.os,
     arch: item.arch,
     ...(item.os === "linux" ? { libc: item.abi ?? "glibc" } : {}),
   })
-  const opencodePtyPlugin: BunPlugin = {
-    name: "opencode-pty-binary",
+  const codevistaPtyPlugin: BunPlugin = {
+    name: "codevista-pty-binary",
     setup(build) {
       build.onLoad({ filter: /persistent-pty[/\\]pty-binding\.ts$/ }, () => ({
         loader: "js",
-        contents: opencodePty
-          ? `import file from ${JSON.stringify(opencodePty.source)} with { type: "file" }
-export default { path: file, version: ${JSON.stringify(opencodePty.version)}, sha256: ${JSON.stringify(opencodePty.sha256)} }`
+        contents: codevistaPty
+          ? `import file from ${JSON.stringify(codevistaPty.source)} with { type: "file" }
+export default { path: file, version: ${JSON.stringify(codevistaPty.version)}, sha256: ${JSON.stringify(codevistaPty.sha256)} }`
           : "export default undefined",
       }))
     },
@@ -208,7 +208,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
       solidPlugin,
       parcelWatcherPlugin,
       irohBindingPlugin,
-      opencodePtyPlugin,
+      codevistaPtyPlugin,
       ripgrepPlugin,
       pluginRuntimePlugin,
       wsReexportPlugin,
@@ -262,7 +262,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     path.join(outdir, name, "package.json"),
     JSON.stringify(
       {
-        name: `@opencode/${name}`,
+        name: `@codevista/${name}`,
         version: Script.version,
         license: "MIT",
         repository: { type: "git", url: "git+https://github.com/chien334/code-ges-gen.git" },

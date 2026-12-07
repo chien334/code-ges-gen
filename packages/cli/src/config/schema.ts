@@ -1,4 +1,4 @@
-import { Config } from "@opencode/tui/config"
+import { Config } from "@codevista/tui/config"
 import { Schema } from "effect"
 
 export const SchemaURL = "https://codevista.local/v2/cli.json"

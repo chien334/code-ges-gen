@@ -1,8 +1,8 @@
-import { Generate } from "@opencode/core/generate"
-import { VideoGeneration } from "@opencode/core/video-generation"
-import { Location } from "@opencode/core/location"
-import { LocationServiceMap } from "@opencode/core/location-services"
-import { AbsolutePath } from "@opencode/core/schema"
+import { Generate } from "@codevista/core/generate"
+import { VideoGeneration } from "@codevista/core/video-generation"
+import { Location } from "@codevista/core/location"
+import { LocationServiceMap } from "@codevista/core/location-services"
+import { AbsolutePath } from "@codevista/core/schema"
 import {
   VideoNotFoundError,
   InvalidRequestError,
@@ -10,10 +10,10 @@ import {
   ProviderRequestError,
   ServiceUnavailableError,
   UnsupportedModelError,
-} from "@opencode/protocol/errors"
-import type { DecisionRequest, VideoID, ImageRequest, VideoRequest } from "@opencode/schema/generate"
-import { Global } from "@opencode/util/global"
-import { Model } from "@opencode/schema/model"
+} from "@codevista/protocol/errors"
+import type { DecisionRequest, VideoID, ImageRequest, VideoRequest } from "@codevista/schema/generate"
+import { Global } from "@codevista/util/global"
+import { Model } from "@codevista/schema/model"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../api"

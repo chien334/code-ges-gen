@@ -3,9 +3,9 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { expect } from "bun:test"
-import { binaryPath } from "@opencode/pty"
-import { PersistentPty } from "@opencode/schema/persistent-pty"
-import { Session } from "@opencode/schema/session"
+import { binaryPath } from "@codevista/pty"
+import { PersistentPty } from "@codevista/schema/persistent-pty"
+import { Session } from "@codevista/schema/session"
 import { Effect, Exit, Schema, Scope } from "effect"
 import { HttpServer } from "effect/http"
 import { OpenCode } from "../../client/src/promise/index"
@@ -622,7 +622,7 @@ function testDirectory() {
   return Effect.acquireRelease(
     Effect.promise(async () => {
       const environment = { binary: process.env.CODEVISTA_PTY_BIN, shell: process.env.SHELL }
-      const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-pty-server-test-"))
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "codevista-pty-server-test-"))
       process.env.CODEVISTA_PTY_BIN = binary
       process.env.SHELL = "/bin/sh"
       return {
@@ -792,7 +792,7 @@ async function verifySharedControl(base: string, ptyID: string) {
     second.socket.send(inputFrame(70, 20, "from-second\n"))
     await waitForSocketOutput([first, second], "from-second")
 
-    // opencode-pty reads the foreground process from /proc on Linux and reports none elsewhere
+    // codevista-pty reads the foreground process from /proc on Linux and reports none elsewhere
     // (foreground_process in packages/process-daemon/src/service.rs).
     if (process.platform === "linux") await waitForForegroundProcess([first, second], "cat")
     if (process.platform !== "linux") {

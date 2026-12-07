@@ -1,4 +1,4 @@
-import type { IntegrationInfo, PluginInfo, UsageLimitsInfo } from "@opencode/client/promise"
+import type { IntegrationInfo, PluginInfo, UsageLimitsInfo } from "@codevista/client/promise"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { ParentProps } from "solid-js"
 import { LocalProvider } from "@/providers/models/selection"

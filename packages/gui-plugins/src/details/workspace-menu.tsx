@@ -1,11 +1,11 @@
-import { Button } from "@opencode/ui/button"
-import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
-import { ErrorDetails } from "@opencode/ui/error-details"
-import { Icon } from "@opencode/ui/icon"
-import { Loader } from "@opencode/ui/loader"
-import { Menu } from "@opencode/ui/menu"
-import { MenuScroll } from "@opencode/ui/menu-scroll"
-import { getFilename } from "@opencode/util/path"
+import { Button } from "@codevista/ui/button"
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@codevista/ui/dialog"
+import { ErrorDetails } from "@codevista/ui/error-details"
+import { Icon } from "@codevista/ui/icon"
+import { Loader } from "@codevista/ui/loader"
+import { Menu } from "@codevista/ui/menu"
+import { MenuScroll } from "@codevista/ui/menu-scroll"
+import { getFilename } from "@codevista/util/path"
 import {
   createMemo,
   createRoot,
@@ -24,7 +24,7 @@ import {
   type MountedSession,
   type Project,
   type ServerRef,
-} from "@opencode/plugin/gui"
+} from "@codevista/plugin/gui"
 import {
   createWorkspaceMoveState,
   transitionWorkspaceMove,

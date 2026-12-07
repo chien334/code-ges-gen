@@ -1,8 +1,8 @@
 export * as PermissionPolicy from "./policy.js"
 
-import { Machine } from "@opencode/schema/machine"
-import type { Permission } from "@opencode/schema/permission"
-import { Workspace } from "@opencode/schema/workspace"
+import { Machine } from "@codevista/schema/machine"
+import type { Permission } from "@codevista/schema/permission"
+import { Workspace } from "@codevista/schema/workspace"
 import { Schema } from "effect"
 import { Wildcard } from "../util/wildcard.js"
 

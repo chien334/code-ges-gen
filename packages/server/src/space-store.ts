@@ -1,11 +1,11 @@
 export * as SpaceStore from "./space-store"
 
-import { SpaceRows } from "@opencode/core/space"
-import { Database } from "@opencode/core/database/database"
-import { KeyedMutex } from "@opencode/core/effect/keyed-mutex"
-import { Space } from "@opencode/schema/space"
-import { Event } from "@opencode/schema/event"
-import { makeGlobalNode } from "@opencode/util/effect/app-node"
+import { SpaceRows } from "@codevista/core/space"
+import { Database } from "@codevista/core/database/database"
+import { KeyedMutex } from "@codevista/core/effect/keyed-mutex"
+import { Space } from "@codevista/schema/space"
+import { Event } from "@codevista/schema/event"
+import { makeGlobalNode } from "@codevista/util/effect/app-node"
 import { Clock, Context, Effect, Layer, Scope } from "effect"
 import { EventFeed } from "./event-feed"
 
@@ -63,7 +63,7 @@ export interface Interface {
   readonly listen: (listener: Listener) => Effect.Effect<Effect.Effect<void>>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@opencode/server/SpaceStore") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/server/SpaceStore") {}
 
 const layer = Layer.effect(
   Service,

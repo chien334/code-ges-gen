@@ -14,9 +14,9 @@ import {
   RcMap,
   Scope,
 } from "effect"
-import { Node } from "@opencode/util/effect/app-node"
-import { LayerNode } from "@opencode/util/effect/layer-node"
-import { withoutParentSpan } from "@opencode/util/observability/tracing"
+import { Node } from "@codevista/util/effect/app-node"
+import { LayerNode } from "@codevista/util/effect/layer-node"
+import { withoutParentSpan } from "@codevista/util/observability/tracing"
 import { Instance } from "./instance.js"
 import { Location } from "./location.js"
 import { LocationLifecycle } from "./location-lifecycle.js"

@@ -4,11 +4,11 @@ import { Context, Effect, Layer, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { ChildProcess } from "effect/process"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
-import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
-import { makeGlobalNode } from "@opencode/util/effect/app-node"
-import { httpClient } from "@opencode/util/effect/app-node-platform"
-import { FSUtil } from "@opencode/util/fs-util"
-import { Global } from "@opencode/util/global"
+import { CrossSpawnSpawner } from "@codevista/util/cross-spawn-spawner"
+import { makeGlobalNode } from "@codevista/util/effect/app-node"
+import { httpClient } from "@codevista/util/effect/app-node-platform"
+import { FSUtil } from "@codevista/util/fs-util"
+import { Global } from "@codevista/util/global"
 import { install, privateDirectory, sha256, write } from "../util/private-executable.js"
 import { which } from "../util/which.js"
 import bundled from "./bundled.js"
@@ -21,7 +21,7 @@ export namespace RipgrepBinary {
     readonly installed: Effect.Effect<string | undefined>
   }
 
-  export class Service extends Context.Service<Service, Interface>()("@opencode/RipgrepBinary") {}
+  export class Service extends Context.Service<Service, Interface>()("@codevista/RipgrepBinary") {}
 
   const toError = (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause)))
 

@@ -1,8 +1,8 @@
 export * as McpSkillPlugin from "./mcp-skill.js"
 
 import { isDeepStrictEqual } from "node:util"
-import { define } from "@opencode/plugin/effect/plugin"
-import { Hash } from "@opencode/util/hash"
+import { define } from "@codevista/plugin/effect/plugin"
+import { Hash } from "@codevista/util/hash"
 import { Effect, Stream } from "effect"
 import { Bus } from "../bus.js"
 import type { McpClient } from "../mcp/client.js"

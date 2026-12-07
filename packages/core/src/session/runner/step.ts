@@ -7,11 +7,11 @@ import {
   InvalidProviderOutputError,
   type LLMRequest,
   type ToolCall,
-} from "@opencode/ai/effect"
-import { Api } from "@opencode/ai/internal"
-import type { Agent } from "@opencode/schema/agent"
+} from "@codevista/ai/effect"
+import { Api } from "@codevista/ai/internal"
+import type { Agent } from "@codevista/schema/agent"
 import { Cause, Clock, Data, Deferred, Effect, Exit, Fiber, Option, Stream } from "effect"
-import { SessionError } from "@opencode/schema/session-error"
+import { SessionError } from "@codevista/schema/session-error"
 import { Bus } from "../../bus.js"
 import { Permission } from "../../permission.js"
 import { Snapshot } from "../../snapshot.js"

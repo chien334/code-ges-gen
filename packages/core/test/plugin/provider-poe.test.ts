@@ -1,14 +1,14 @@
-import { AI, ai } from "@opencode/ai/effect"
-import { RequestExecutor } from "@opencode/ai/internal"
-import { Credential } from "@opencode/core/credential"
-import { Integration } from "@opencode/core/integration"
-import { Model } from "@opencode/core/model"
-import { ModelResolver } from "@opencode/core/model-resolver"
-import { Plugin } from "@opencode/core/plugin"
-import { PluginHost } from "@opencode/core/plugin/host"
-import { ProviderPlugins } from "@opencode/core/plugin/provider"
-import { PoePlugin } from "@opencode/core/plugin/provider/poe"
-import { Provider } from "@opencode/core/provider"
+import { AI, ai } from "@codevista/ai/effect"
+import { RequestExecutor } from "@codevista/ai/internal"
+import { Credential } from "@codevista/core/credential"
+import { Integration } from "@codevista/core/integration"
+import { Model } from "@codevista/core/model"
+import { ModelResolver } from "@codevista/core/model-resolver"
+import { Plugin } from "@codevista/core/plugin"
+import { PluginHost } from "@codevista/core/plugin/host"
+import { ProviderPlugins } from "@codevista/core/plugin/provider"
+import { PoePlugin } from "@codevista/core/plugin/provider/poe"
+import { Provider } from "@codevista/core/provider"
 import { expect } from "bun:test"
 import { Clock, Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -42,7 +42,7 @@ const fixture = Effect.gen(function* () {
   })
   yield* providers.transform((editor) => {
     editor.update(providerID, (provider) => {
-      provider.package = "@opencode/ai/providers/openai-compatible"
+      provider.package = "@codevista/ai/providers/openai-compatible"
       provider.settings = { baseURL: "https://api.poe.com/v1" }
     })
     editor.models.update(providerID, modelID, () => {})

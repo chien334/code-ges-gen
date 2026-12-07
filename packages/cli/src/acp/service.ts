@@ -1,10 +1,10 @@
-import type { OpenCodeClient } from "@opencode/client/effect"
-import { Project } from "@opencode/schema/project"
-import { AbsolutePath } from "@opencode/schema/schema"
-import { Session } from "@opencode/schema/session"
-import { FSUtil } from "@opencode/util/fs-util"
+import type { OpenCodeClient } from "@codevista/client/effect"
+import { Project } from "@codevista/schema/project"
+import { AbsolutePath } from "@codevista/schema/schema"
+import { Session } from "@codevista/schema/session"
+import { FSUtil } from "@codevista/util/fs-util"
 import { DateTime, Effect, Ref, Schema } from "effect"
-import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
+import { withTimestampedFallback } from "@codevista/util/session-title-fallback"
 import type {
   AuthenticateRequest,
   AuthenticateResponse,

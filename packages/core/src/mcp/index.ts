@@ -1,9 +1,9 @@
 export * as Mcp from "./index.js"
 
-import { Mcp } from "@opencode/schema/mcp"
-import { McpEvent } from "@opencode/schema/mcp-event"
-import { ephemeral } from "@opencode/schema/event"
-import type { Session } from "@opencode/schema/session"
+import { Mcp } from "@codevista/schema/mcp"
+import { McpEvent } from "@codevista/schema/mcp-event"
+import { ephemeral } from "@codevista/schema/event"
+import type { Session } from "@codevista/schema/session"
 import type { Transport } from "@modelcontextprotocol/client"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
@@ -29,8 +29,8 @@ import {
   Types,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { httpFetch } from "@opencode/util/effect/app-node-platform"
+import { makeLocationNode } from "@codevista/util/effect/app-node"
+import { httpFetch } from "@codevista/util/effect/app-node-platform"
 import { Credential } from "../credential.js"
 import { Bus } from "../bus.js"
 import { Environment } from "../environment/index.js"
@@ -40,8 +40,8 @@ import { Integration } from "../integration.js"
 import { KV } from "../kv.js"
 import { KeyedMutex } from "../effect/keyed-mutex.js"
 import { Location } from "../location.js"
-import { Hash } from "@opencode/util/hash"
-import { waitForAbort } from "@opencode/util/process"
+import { Hash } from "@codevista/util/hash"
+import { waitForAbort } from "@codevista/util/process"
 import { State } from "../state.js"
 import type { McpClient } from "./client.js"
 import { EventStreamRejectedError, EventStreamTerminatedError, reopen } from "./event-stream.js"
@@ -283,7 +283,7 @@ export interface Interface extends State.Transformable<Editor> {
   readonly subscriptions: () => Effect.Effect<ReadonlyArray<Subscription>>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@opencode/MCP") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/MCP") {}
 
 /**
  * Why `subscribe` cannot follow a server's events.

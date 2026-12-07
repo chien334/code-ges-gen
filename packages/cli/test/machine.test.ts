@@ -5,7 +5,7 @@ import type {
   MachineInvite,
   MachineStatus,
   MachineUpdateResult,
-} from "@opencode/client/promise"
+} from "@codevista/client/promise"
 import { describe, expect, test } from "bun:test"
 import { Console, Duration, Effect, Option, Stdio } from "effect"
 import { EOL } from "node:os"

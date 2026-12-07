@@ -1,16 +1,16 @@
-import type { PluginInfo } from "@opencode/client"
-import { Button } from "@opencode/ui/button"
-import { Dialog, DialogBody, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
-import { ErrorDetails } from "@opencode/ui/error-details"
-import { Icon } from "@opencode/ui/icon"
-import { Loader } from "@opencode/ui/loader"
-import { createMcpSignIn, type McpSignInFailure } from "@opencode/ui/mcp-sign-in"
-import { MenuScroll } from "@opencode/ui/menu-scroll"
-import { RedirectPasteForm } from "@opencode/ui/redirect-paste"
-import { Switch } from "@opencode/ui/switch"
-import { showToast } from "@opencode/ui/toast"
-import { Tooltip } from "@opencode/ui/tooltip"
-import { TruncatedText } from "@opencode/ui/truncated-text"
+import type { PluginInfo } from "@codevista/client"
+import { Button } from "@codevista/ui/button"
+import { Dialog, DialogBody, DialogHeader, DialogTitleGroup } from "@codevista/ui/dialog"
+import { ErrorDetails } from "@codevista/ui/error-details"
+import { Icon } from "@codevista/ui/icon"
+import { Loader } from "@codevista/ui/loader"
+import { createMcpSignIn, type McpSignInFailure } from "@codevista/ui/mcp-sign-in"
+import { MenuScroll } from "@codevista/ui/menu-scroll"
+import { RedirectPasteForm } from "@codevista/ui/redirect-paste"
+import { Switch } from "@codevista/ui/switch"
+import { showToast } from "@codevista/ui/toast"
+import { Tooltip } from "@codevista/ui/tooltip"
+import { TruncatedText } from "@codevista/ui/truncated-text"
 import {
   children,
   createMemo,
@@ -26,9 +26,9 @@ import {
   type JSX,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import { createKeyed, useDrawer, usePlugin, type MountedSession, type ServerRef } from "@opencode/plugin/gui"
+import { createKeyed, useDrawer, usePlugin, type MountedSession, type ServerRef } from "@codevista/plugin/gui"
 import { globalConfigDirectory, serviceConfigFile } from "./config-file"
-import { builtinContext } from "@opencode/plugin/gui/builtin"
+import { builtinContext } from "@codevista/plugin/gui/builtin"
 import { createFlyoutMotion } from "./flyout-motion"
 import {
   configActionView,

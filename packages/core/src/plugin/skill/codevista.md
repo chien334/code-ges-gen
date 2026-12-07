@@ -126,9 +126,9 @@ an explicit server, reuse its configured server and auth context.
 
 ## [Client](https://opencode.ai/docs/build/client)
 
-`@opencode/client` is the generated TypeScript HTTP client. The default
+`@codevista/client` is the generated TypeScript HTTP client. The default
 entrypoint exposes Promise-based resource clients and async iterables for
-streams; `@opencode/client/effect` exposes typed Effects, Streams, decoded
+streams; `@codevista/client/effect` exposes typed Effects, Streams, decoded
 schemas, and a `Service` API for managing the local background service from
 Node.
 

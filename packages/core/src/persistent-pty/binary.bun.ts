@@ -6,12 +6,12 @@ export const available = true
 
 export async function resolveBinary(bin: string) {
   if (process.env.CODEVISTA_PTY_BIN) return process.env.CODEVISTA_PTY_BIN
-  if (!asset) return "opencode-pty"
+  if (!asset) return "codevista-pty"
   if (typeof asset === "string") return asset
   const embedded = asset
   return install({
-    root: path.join(bin, "opencode-pty"),
-    name: "opencode-pty",
+    root: path.join(bin, "codevista-pty"),
+    name: "codevista-pty",
     version: embedded.version,
     sha256: embedded.sha256,
     read: async () => new Uint8Array(await Bun.file(embedded.path).arrayBuffer()),

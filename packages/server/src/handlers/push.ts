@@ -1,9 +1,9 @@
 import { Effect, Option } from "effect"
 import { HttpApiSchema } from "effect/http-api"
-import { PushList } from "@opencode/core/push/list"
-import { InvalidRequestError, PushDeviceNotFoundError } from "@opencode/protocol/errors"
-import { Session } from "@opencode/core/session"
-import type { Push } from "@opencode/schema/push"
+import { PushList } from "@codevista/core/push/list"
+import { InvalidRequestError, PushDeviceNotFoundError } from "@codevista/protocol/errors"
+import { Session } from "@codevista/core/session"
+import type { Push } from "@codevista/schema/push"
 
 export const makePush = Effect.gen(function* () {
   const list = yield* PushList.Service

@@ -1,4 +1,4 @@
-import { usePlugin } from "@opencode/plugin/gui"
+import { usePlugin } from "@codevista/plugin/gui"
 import { For, onCleanup } from "solid-js"
 
 type Grip = "width" | "height" | "corner"

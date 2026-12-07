@@ -1,32 +1,32 @@
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
-import { Agent } from "@opencode/core/agent"
-import { Session } from "@opencode/core/session"
-import { SessionStore } from "@opencode/core/session/store"
-import { Location } from "@opencode/schema/location"
-import { Model } from "@opencode/schema/model"
-import { Provider } from "@opencode/schema/provider"
-import { Project } from "@opencode/schema/project"
-import { Worktree } from "@opencode/schema/worktree"
-import { Prompt } from "@opencode/schema/prompt"
-import { SessionInbox } from "@opencode/schema/session-inbox"
-import { SessionMessage } from "@opencode/schema/session-message"
-import { Workspace } from "@opencode/schema/workspace"
-import { Command } from "@opencode/schema/command"
-import { Connection } from "@opencode/schema/connection"
-import { Credential } from "@opencode/schema/credential"
-import { FileSystem } from "@opencode/schema/filesystem"
-import { Integration } from "@opencode/schema/integration"
-import { LLM } from "@opencode/schema/llm"
-import { Permission } from "@opencode/schema/permission"
-import { Pty } from "@opencode/schema/pty"
-import { Reference } from "@opencode/schema/reference"
-import { Skill } from "@opencode/schema/skill"
-import { AbsolutePath, optional, statics } from "@opencode/schema/schema"
+import { Agent } from "@codevista/core/agent"
+import { Session } from "@codevista/core/session"
+import { SessionStore } from "@codevista/core/session/store"
+import { Location } from "@codevista/schema/location"
+import { Model } from "@codevista/schema/model"
+import { Provider } from "@codevista/schema/provider"
+import { Project } from "@codevista/schema/project"
+import { Worktree } from "@codevista/schema/worktree"
+import { Prompt } from "@codevista/schema/prompt"
+import { SessionInbox } from "@codevista/schema/session-inbox"
+import { SessionMessage } from "@codevista/schema/session-message"
+import { Workspace } from "@codevista/schema/workspace"
+import { Command } from "@codevista/schema/command"
+import { Connection } from "@codevista/schema/connection"
+import { Credential } from "@codevista/schema/credential"
+import { FileSystem } from "@codevista/schema/filesystem"
+import { Integration } from "@codevista/schema/integration"
+import { LLM } from "@codevista/schema/llm"
+import { Permission } from "@codevista/schema/permission"
+import { Pty } from "@codevista/schema/pty"
+import { Reference } from "@codevista/schema/reference"
+import { Skill } from "@codevista/schema/skill"
+import { AbsolutePath, optional, statics } from "@codevista/schema/schema"
 
 test("Core reuses the canonical shared schemas", async () => {
-  const schemaAgent = await import("@opencode/schema/agent")
-  const schemaSession = await import("@opencode/schema/session")
+  const schemaAgent = await import("@codevista/schema/agent")
+  const schemaSession = await import("@codevista/schema/session")
   const [
     coreCommand,
     coreConnection,
@@ -48,25 +48,25 @@ test("Core reuses the canonical shared schemas", async () => {
     coreSchema,
     coreWorkspace,
   ] = await Promise.all([
-    import("@opencode/core/command"),
-    import("@opencode/core/integration/connection"),
-    import("@opencode/core/credential"),
-    import("@opencode/core/filesystem"),
-    import("@opencode/core/integration"),
-    import("@opencode/core/location"),
-    import("@opencode/ai/effect"),
-    import("@opencode/core/model"),
-    import("@opencode/core/permission"),
-    import("@opencode/core/worktree"),
-    import("@opencode/core/pty"),
-    import("@opencode/core/project/schema"),
-    import("@opencode/core/provider"),
-    import("@opencode/core/reference"),
-    import("@opencode/core/session/inbox"),
-    import("@opencode/core/session/message"),
-    import("@opencode/core/skill"),
-    import("@opencode/core/schema"),
-    import("@opencode/core/workspace"),
+    import("@codevista/core/command"),
+    import("@codevista/core/integration/connection"),
+    import("@codevista/core/credential"),
+    import("@codevista/core/filesystem"),
+    import("@codevista/core/integration"),
+    import("@codevista/core/location"),
+    import("@codevista/ai/effect"),
+    import("@codevista/core/model"),
+    import("@codevista/core/permission"),
+    import("@codevista/core/worktree"),
+    import("@codevista/core/pty"),
+    import("@codevista/core/project/schema"),
+    import("@codevista/core/provider"),
+    import("@codevista/core/reference"),
+    import("@codevista/core/session/inbox"),
+    import("@codevista/core/session/message"),
+    import("@codevista/core/skill"),
+    import("@codevista/core/schema"),
+    import("@codevista/core/workspace"),
   ])
 
   const schemas = [

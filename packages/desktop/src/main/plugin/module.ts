@@ -4,8 +4,8 @@ import {
   inertModule,
   pluginWindowModules,
   type pluginSharedModules,
-} from "@opencode/plugin/gui/host"
-import type { Plugin } from "@opencode/plugin/gui/main"
+} from "@codevista/plugin/gui/host"
+import type { Plugin } from "@codevista/plugin/gui/main"
 
 const native = createRequire(import.meta.url)
 
@@ -13,12 +13,12 @@ const native = createRequire(import.meta.url)
 // checks against. In main, the window SDK's name resolves to the main SDK.
 const shared = {
   effect: () => import("effect"),
-  "@opencode/plugin/gui": () => import("@opencode/plugin/gui/main"),
-  "@opencode/plugin/gui/main": () => import("@opencode/plugin/gui/main"),
-  "@opencode/plugin/rpc": () => import("@opencode/plugin/rpc"),
-  "@opencode/schema/rpc": () => import("@opencode/schema/rpc"),
-  "@opencode/client": () => import("@opencode/client"),
-  "@opencode/client/effect": () => import("@opencode/client/effect"),
+  "@codevista/plugin/gui": () => import("@codevista/plugin/gui/main"),
+  "@codevista/plugin/gui/main": () => import("@codevista/plugin/gui/main"),
+  "@codevista/plugin/rpc": () => import("@codevista/plugin/rpc"),
+  "@codevista/schema/rpc": () => import("@codevista/schema/rpc"),
+  "@codevista/client": () => import("@codevista/client"),
+  "@codevista/client/effect": () => import("@codevista/client/effect"),
 } satisfies Record<(typeof pluginSharedModules)[number], () => Promise<object>>
 
 const windowOnly = new Set<string>(pluginWindowModules)

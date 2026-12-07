@@ -1,4 +1,4 @@
-import type { SessionMessageInfo } from "@opencode/client/promise"
+import type { SessionMessageInfo } from "@codevista/client/promise"
 import type { SessionDocument } from "../../document"
 
 /**

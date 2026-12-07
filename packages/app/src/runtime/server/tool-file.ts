@@ -1,4 +1,4 @@
-import type { OpenCodeClient, SessionMessageInfo } from "@opencode/client/promise"
+import type { OpenCodeClient, SessionMessageInfo } from "@codevista/client/promise"
 import type { MediaCache } from "@/runtime/server/media"
 
 /** A file in a call's result, by the message it is in, the call's ID and its position in the call's content. */

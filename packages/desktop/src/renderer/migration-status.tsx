@@ -1,7 +1,7 @@
-import { OpenCode } from "@opencode/client/promise"
-import { useLanguage } from "@opencode/app/desktop"
-import { Loader } from "@opencode/ui/loader"
-import { showToast, toaster, Toast } from "@opencode/ui/toast"
+import { OpenCode } from "@codevista/client/promise"
+import { useLanguage } from "@codevista/app/desktop"
+import { Loader } from "@codevista/ui/loader"
+import { showToast, toaster, Toast } from "@codevista/ui/toast"
 import { createEffect, createRoot, createSignal, onCleanup, onMount } from "solid-js"
 import type { ServerReadyData } from "../shared/ipc-contract"
 import {

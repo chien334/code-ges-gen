@@ -1,8 +1,8 @@
 export * as PromiseSdk from "./promise"
 
-import { OpenCode } from "@opencode/client"
-import type { Plugin } from "@opencode/plugin"
-import { Session } from "@opencode/schema/session"
+import { OpenCode } from "@codevista/client"
+import type { Plugin } from "@codevista/plugin"
+import { Session } from "@codevista/schema/session"
 import { Effect, Schema } from "effect"
 import type { CreateOptions, Interface } from "../opencode"
 import { EmbeddedHost } from "./host"
@@ -23,7 +23,7 @@ export async function createWithHost<H extends EmbeddedHost.RequestHandler = Emb
               key: (session) => instances.key(Schema.encodeSync(Session.Info)(session)),
               configure: (key) =>
                 Effect.gen(function* () {
-                  const { PluginPromise } = yield* Effect.promise(() => import("@opencode/core/plugin/promise"))
+                  const { PluginPromise } = yield* Effect.promise(() => import("@codevista/core/plugin/promise"))
                   const configuration = yield* Effect.tryPromise(async () => instances.configure(key))
                   return { plugins: configuration.plugins.map(PluginPromise.fromPromise) }
                 }),
@@ -35,7 +35,7 @@ export async function createWithHost<H extends EmbeddedHost.RequestHandler = Emb
   )
   const client = OpenCode.make({ baseUrl: "http://opencode.local", fetch: host.fetch })
   const register = async (plugin: Plugin.Plugin) => {
-    const { PluginPromise } = await import("@opencode/core/plugin/promise")
+    const { PluginPromise } = await import("@codevista/core/plugin/promise")
     return host.runtime.runPromise(host.plugins.register(PluginPromise.fromPromise(plugin)))
   }
   return {
@@ -53,6 +53,6 @@ export async function createWithHost<H extends EmbeddedHost.RequestHandler = Emb
 
 async function adaptPlugins(plugins: ReadonlyArray<Plugin.Plugin> | undefined) {
   if (!plugins?.length) return undefined
-  const { PluginPromise } = await import("@opencode/core/plugin/promise")
+  const { PluginPromise } = await import("@codevista/core/plugin/promise")
   return plugins.map(PluginPromise.fromPromise)
 }

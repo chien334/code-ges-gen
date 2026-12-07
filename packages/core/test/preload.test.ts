@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import os from "os"
 import path from "path"
-import { Global } from "@opencode/util/global"
+import { Global } from "@codevista/util/global"
 
 describe("Core test environment", () => {
   test("disables public npm security audits", () => {
@@ -37,7 +37,7 @@ describe("Core test environment", () => {
         "--preload",
         "./test/preload.ts",
         "-e",
-        'import { Global } from "@opencode/util/global"; console.log(JSON.stringify({ home: Global.Path.home, config: Global.Path.config, data: Global.Path.data, envHome: process.env.CODEVISTA_TEST_HOME }))',
+        'import { Global } from "@codevista/util/global"; console.log(JSON.stringify({ home: Global.Path.home, config: Global.Path.config, data: Global.Path.data, envHome: process.env.CODEVISTA_TEST_HOME }))',
       ],
       cwd: path.resolve(import.meta.dir, ".."),
       env: {

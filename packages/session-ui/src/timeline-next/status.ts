@@ -1,4 +1,4 @@
-import type { SessionMessageAssistant, SessionMessageAssistantTool } from "@opencode/client/promise"
+import type { SessionMessageAssistant, SessionMessageAssistantTool } from "@codevista/client/promise"
 import type { TimelineDetail } from "../timeline/detail"
 import { collapseExecuteCalls } from "./codemode"
 import { liveThinkingShows, toolRule } from "./rules"

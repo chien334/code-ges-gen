@@ -1,8 +1,8 @@
-import type { ConnectionInfo } from "@opencode/client"
-import type { IntegrationApi } from "@opencode/client/promise/api"
-import { Connection } from "@opencode/schema/connection"
-import { Credential } from "@opencode/schema/credential"
-import { Form } from "@opencode/schema/form"
+import type { ConnectionInfo } from "@codevista/client"
+import type { IntegrationApi } from "@codevista/client/promise/api"
+import { Connection } from "@codevista/schema/connection"
+import { Credential } from "@codevista/schema/credential"
+import { Form } from "@codevista/schema/form"
 import type { Transform } from "./registration.js"
 
 type IntegrationRef = { id: string; name: string }

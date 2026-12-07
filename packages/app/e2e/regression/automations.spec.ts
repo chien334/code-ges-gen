@@ -1,4 +1,4 @@
-import type { AutomationInfo } from "@opencode/client/promise"
+import type { AutomationInfo } from "@codevista/client/promise"
 import { expect, test } from "@playwright/test"
 import { project, provider, REMOTE_SERVER, seed, SERVER, sessionHref } from "../utils/app"
 import { mockServers } from "../utils/mock-server"

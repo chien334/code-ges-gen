@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 import { $ } from "bun"
 import pkg from "../package.json"
-import { Script } from "@opencode/script"
-import { archiveDir, npmDir } from "@opencode/script/pack"
+import { Script } from "@codevista/script"
+import { archiveDir, npmDir } from "@codevista/script/pack"
 import { existsSync } from "fs"
 import { chmod, mkdir, rm, utimes } from "node:fs/promises"
 import path from "node:path"
@@ -20,16 +20,16 @@ await packDistribution({
   name: pkg.name,
   command: "codevista",
   binary: "codevista",
-  packagePrefix: "@opencode/cli-",
+  packagePrefix: "@codevista/cli-",
   archive: (target) => target.startsWith("linux-"),
 })
 if (existsSync(path.join(root, "node"))) {
   await packDistribution({
     root: path.join(root, "node"),
-    name: "@opencode/cli-node",
+    name: "@codevista/cli-node",
     command: "codevista-node",
     binary: "codevista-node",
-    packagePrefix: "@opencode/cli-node-",
+    packagePrefix: "@codevista/cli-node-",
     archive: () => true,
   })
 }
@@ -90,7 +90,7 @@ async function packDistribution(input: {
     ),
   )
 
-  await Promise.all(Object.keys(binaries).map((name) => pack(`${input.root}/${name.replace("@opencode/", "")}`)))
+  await Promise.all(Object.keys(binaries).map((name) => pack(`${input.root}/${name.replace("@codevista/", "")}`)))
   await pack(`${input.root}/${input.name}`)
   await Promise.all(
     Object.keys(binaries)
@@ -98,7 +98,7 @@ async function packDistribution(input: {
       .filter(input.archive)
       .map((target) =>
         archive(
-          path.join(input.root, `${input.packagePrefix.replace("@opencode/", "")}${target}`, "bin"),
+          path.join(input.root, `${input.packagePrefix.replace("@codevista/", "")}${target}`, "bin"),
           target,
           input.binary,
         ),

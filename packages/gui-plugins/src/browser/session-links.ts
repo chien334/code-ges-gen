@@ -1,5 +1,5 @@
-import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client/promise"
-import type { IconName } from "@opencode/plugin/gui"
+import type { SessionMessageAssistantTool, SessionMessageInfo } from "@codevista/client/promise"
+import type { IconName } from "@codevista/plugin/gui"
 import { Predicate, Schema } from "effect"
 import { artifactAddress, artifactLink } from "./artifact-link"
 import { bare, MAX_URL_LENGTH, pageKey } from "./history/page"

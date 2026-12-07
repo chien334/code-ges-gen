@@ -1,6 +1,6 @@
 export * as CodeModeApi from "./api.js"
 
-import { makeGlobalNode } from "@opencode/util/effect/app-node"
+import { makeGlobalNode } from "@codevista/util/effect/app-node"
 import { Context, Effect, Layer } from "effect"
 
 export interface Interface {
@@ -8,7 +8,7 @@ export interface Interface {
 }
 
 /** Sends a Code Mode `codevista://` request to this process's OpenCode API. The server provides the real one. */
-export class Service extends Context.Service<Service, Interface>()("@opencode/CodeModeApi") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/CodeModeApi") {}
 
 const failing = (message: string): Interface => ({ fetch: () => Effect.fail(new Error(message)) })
 

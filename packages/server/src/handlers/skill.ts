@@ -1,5 +1,5 @@
-import { Skill } from "@opencode/core/skill"
-import { FileNotFoundError, SkillLoadError, SkillNotFoundError } from "@opencode/protocol/errors"
+import { Skill } from "@codevista/core/skill"
+import { FileNotFoundError, SkillLoadError, SkillNotFoundError } from "@codevista/protocol/errors"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../api"

@@ -1,12 +1,12 @@
 export * as ConfigIntegration from "./integration.js"
 
 import { Option, Schema, SchemaGetter } from "effect"
-import { Config, type Entry } from "@opencode/schema/config"
-import { ConfigMCP } from "@opencode/schema/config/mcp"
-import { ConfigPolicy } from "@opencode/schema/config/policy"
-import { ConfigProvider } from "@opencode/schema/config/provider"
-import { Connection } from "@opencode/schema/connection"
-import { IntegrationID } from "@opencode/schema/integration-id"
+import { Config, type Entry } from "@codevista/schema/config"
+import { ConfigMCP } from "@codevista/schema/config/mcp"
+import { ConfigPolicy } from "@codevista/schema/config/policy"
+import { ConfigProvider } from "@codevista/schema/config/provider"
+import { Connection } from "@codevista/schema/connection"
+import { IntegrationID } from "@codevista/schema/integration-id"
 
 // Drop statements whose action or effect is a value this version does not know, so a newer remote source can
 // extend either enum. Malformed statements still fail validation.

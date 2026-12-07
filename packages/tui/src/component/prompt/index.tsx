@@ -39,7 +39,7 @@ import {
   takeDraft,
 } from "./draft-stash"
 import { usePromptRestore } from "../../prompt/restore"
-import { Skill } from "@opencode/schema/skill"
+import { Skill } from "@codevista/schema/skill"
 import { computePromptTraits } from "../../prompt/traits"
 import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
 import { usePromptStash } from "../../prompt/stash"
@@ -65,7 +65,7 @@ import { Keymap, type KeymapCommand } from "../../context/keymap"
 import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
 import { Slot } from "../../plugin/render"
-import type { SessionInbox } from "@opencode/schema/session-inbox"
+import type { SessionInbox } from "@codevista/schema/session-inbox"
 import {
   deduplicatePromptImages,
   preserveMentionlessPromptAttachments,

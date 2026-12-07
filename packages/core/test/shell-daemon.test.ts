@@ -4,25 +4,25 @@ import { appendFile, mkdir, rm, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Context, Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
-import { PersistentPty } from "@opencode/core/persistent-pty"
-import { Config } from "@opencode/core/config"
-import { Environment } from "@opencode/core/environment/index"
-import { Location } from "@opencode/core/location"
-import { AbsolutePath } from "@opencode/core/schema"
-import { Shell } from "@opencode/core/shell"
-import { Bus } from "@opencode/core/bus"
-import { Global } from "@opencode/util/global"
-import { FSUtil } from "@opencode/util/fs-util"
-import { LayerNode } from "@opencode/util/effect/layer-node"
-import { AppProcess } from "@opencode/util/process"
+import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
+import { PersistentPty } from "@codevista/core/persistent-pty"
+import { Config } from "@codevista/core/config"
+import { Environment } from "@codevista/core/environment/index"
+import { Location } from "@codevista/core/location"
+import { AbsolutePath } from "@codevista/core/schema"
+import { Shell } from "@codevista/core/shell"
+import { Bus } from "@codevista/core/bus"
+import { Global } from "@codevista/util/global"
+import { FSUtil } from "@codevista/util/fs-util"
+import { LayerNode } from "@codevista/util/effect/layer-node"
+import { AppProcess } from "@codevista/util/process"
 import { hostEnvironmentLayer } from "./fixture/environment"
 import { tempGlobalLayer } from "./fixture/global"
 import { location, tempLocationLayer } from "./fixture/location"
 import { disabledPersistentPtyLayer } from "./fixture/persistent-pty"
 import { daemonShells, until } from "./fixture/shell-daemon"
 import { tmpdirScoped } from "./fixture/tmpdir"
-import { binaryPath } from "@opencode/pty"
+import { binaryPath } from "@codevista/pty"
 import { it } from "./lib/effect"
 
 const windows = process.platform === "win32"
@@ -604,7 +604,7 @@ it.live("the spawner recreates the output directory removed while the Location i
   ),
 )
 
-// Against the real opencode-pty, like server/test/persistent-pty.test.ts.
+// Against the real codevista-pty, like server/test/persistent-pty.test.ts.
 const binary = process.env.CODEVISTA_PTY_BIN ?? binaryPath
 const real = binary !== undefined && existsSync(binary) ? it.live : it.live.skip
 

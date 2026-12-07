@@ -1,7 +1,7 @@
 import { createUniqueId, onMount, Show } from "solid-js"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
-import { TextInput } from "@opencode/ui/text-input"
+import { Icon } from "@codevista/ui/icon"
+import { IconButton } from "@codevista/ui/icon-button"
+import { TextInput } from "@codevista/ui/text-input"
 import { useI18n } from "../../context/i18n"
 
 /** Why the last paste was not taken: the field was empty, or the server rejected the URL with `message`. */

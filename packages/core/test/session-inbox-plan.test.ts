@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { Location } from "@opencode/core/location"
-import { Project } from "@opencode/core/project"
-import { AbsolutePath } from "@opencode/core/schema"
-import { SessionInbox } from "@opencode/core/session/inbox"
-import { SessionMessage } from "@opencode/core/session/message"
-import { SessionRunner } from "@opencode/core/session/runner/index"
+import { Location } from "@codevista/core/location"
+import { Project } from "@codevista/core/project"
+import { AbsolutePath } from "@codevista/core/schema"
+import { SessionInbox } from "@codevista/core/session/inbox"
+import { SessionMessage } from "@codevista/core/session/message"
+import { SessionRunner } from "@codevista/core/session/runner/index"
 
 const prompt = (name: string, delivery: SessionInbox.Delivery) =>
   ({ id: SessionMessage.ID.make(`msg_${name}`), type: "user", delivery }) as const

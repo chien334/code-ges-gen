@@ -1,11 +1,11 @@
 import { APICallError } from "@ai-sdk/provider"
 import type { LanguageModelV3, LanguageModelV3StreamPart } from "@ai-sdk/provider"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
-import { AISDK } from "@opencode/core/aisdk"
-import { ModelRetry } from "@opencode/core/model-retry"
-import { toSessionError } from "@opencode/core/session/to-session-error"
-import { Model } from "@opencode/core/model"
-import { Provider } from "@opencode/core/provider"
+import { AISDK } from "@codevista/core/aisdk"
+import { ModelRetry } from "@codevista/core/model-retry"
+import { toSessionError } from "@codevista/core/session/to-session-error"
+import { Model } from "@codevista/core/model"
+import { Provider } from "@codevista/core/provider"
 import {
   AI,
   ai,
@@ -19,14 +19,14 @@ import {
   RateLimitError,
   TransportError,
   UnknownProviderError,
-} from "@opencode/ai/effect"
-import { Api, RequestExecutor } from "@opencode/ai/internal"
-import { compileRequest } from "@opencode/ai/testing"
+} from "@codevista/ai/effect"
+import { Api, RequestExecutor } from "@codevista/ai/internal"
+import { compileRequest } from "@codevista/ai/testing"
 import { expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
-import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
-import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
+import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
+import { LayerNodePlatform } from "@codevista/util/effect/app-node-platform"
 import { testEffect } from "./lib/effect"
 
 const it = testEffect(AISDK.locationLayer)

@@ -7,11 +7,17 @@ const arch = process.arch === "arm64" || process.arch === "x64" ? process.arch :
 const libc = process.platform === "linux" ? (process.report.getReport().header.glibcVersionRuntime ? "gnu" : "musl") : ""
 const suffix = [process.platform, arch, libc].filter(Boolean).join("-")
 
-export const binaryPath =
-  supported && arch
-    ? path.join(
-        path.dirname(require.resolve(`@codevista/pty-${suffix}/package.json`)),
-        "bin",
-        process.platform === "win32" ? "codevista-pty.exe" : "codevista-pty",
-      )
-    : undefined
+function resolveOptionalBinaryPath() {
+  if (!supported || !arch) return undefined
+  try {
+    return path.join(
+      path.dirname(require.resolve(`@codevista/pty-${suffix}/package.json`)),
+      "bin",
+      process.platform === "win32" ? "codevista-pty.exe" : "codevista-pty",
+    )
+  } catch {
+    return undefined
+  }
+}
+
+export const binaryPath = resolveOptionalBinaryPath()

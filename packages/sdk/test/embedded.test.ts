@@ -1,15 +1,15 @@
 import fs from "fs/promises"
 import path from "path"
 import { expect } from "bun:test"
-import { LanguageModel } from "@opencode/ai/effect"
-import { OpenAIChat } from "@opencode/ai/internal/protocols"
-import { TestAI, TestLLM } from "@opencode/ai/testing"
-import { aiClient } from "@opencode/core/effect/app-node-platform"
-import { makeMemoryDriver } from "@opencode/core/environment/index"
-import { SessionRunnerModel } from "@opencode/core/session/runner/model"
-import { WorkspaceDriver } from "@opencode/core/workspace/driver"
-import { Plugin } from "@opencode/plugin/effect"
-import { bytesToBase64 } from "@opencode/util/base64"
+import { LanguageModel } from "@codevista/ai/effect"
+import { OpenAIChat } from "@codevista/ai/internal/protocols"
+import { TestAI, TestLLM } from "@codevista/ai/testing"
+import { aiClient } from "@codevista/core/effect/app-node-platform"
+import { makeMemoryDriver } from "@codevista/core/environment/index"
+import { SessionRunnerModel } from "@codevista/core/session/runner/model"
+import { WorkspaceDriver } from "@codevista/core/workspace/driver"
+import { Plugin } from "@codevista/plugin/effect"
+import { bytesToBase64 } from "@codevista/util/base64"
 import { makeDurableObjectStorage } from "../../core/test/fixture/durable-object-storage"
 import { AbsolutePath, Identity, Location } from "../src/effect"
 import { EffectSdk } from "../src/internal/effect"
@@ -122,7 +122,7 @@ it.live("seeds host plugins from CreateOptions and loads delayed model plugins w
               providers.update(fixture.sdk.Provider.ID.make("seeded"), (provider) => {
                 provider.name = "Seeded Provider"
                 provider.activation = "enabled"
-                provider.package = "@opencode/ai/providers/openai-compatible"
+                provider.package = "@codevista/ai/providers/openai-compatible"
                 provider.settings = { baseURL: "https://provider.example/v1", apiKey: "secret" }
               })
               providers.models.update(
@@ -187,7 +187,7 @@ it.live("OpenCodeWorkerd seeds plugins before cold model resolution", () =>
                   providers.update(fixture.sdk.Provider.ID.make("workerd-seeded"), (provider) => {
                     provider.name = "Workerd Seeded"
                     provider.activation = "enabled"
-                    provider.package = "@opencode/ai/providers/openai-compatible"
+                    provider.package = "@codevista/ai/providers/openai-compatible"
                     provider.settings = { baseURL: "https://provider.example/v1", apiKey: "secret" }
                   })
                   providers.models.update(

@@ -1,6 +1,6 @@
-import type { Context } from "@opencode/plugin/effect/plugin"
-import { define } from "@opencode/plugin/effect/plugin"
-import { Model } from "@opencode/schema/model"
+import type { Context } from "@codevista/plugin/effect/plugin"
+import { define } from "@codevista/plugin/effect/plugin"
+import { Model } from "@codevista/schema/model"
 import { Clock, Deferred, Effect, Exit, Option, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import type { ServerResponse } from "node:http"
@@ -32,7 +32,7 @@ const tokenURL = "https://oauth2.googleapis.com/token"
 const revokeURL = "https://oauth2.googleapis.com/revoke"
 const quotaScope = "https://www.googleapis.com/auth/generative-language.peruserquota"
 const baseURL = "https://generativelanguage.googleapis.com/v1beta"
-const modelPackage = "@opencode/ai/providers/google/interactions"
+const modelPackage = "@codevista/ai/providers/google/interactions"
 // Google sends a refresh token only with fresh consent, so a sign-in that got none asks for consent next time.
 const reconsentKey = "google-ai-plan-reconsent"
 // The release models with Google's official names, Google's default first. Other IDs fail on the per-user quota

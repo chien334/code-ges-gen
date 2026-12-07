@@ -1,6 +1,6 @@
 import { createEffect, createMemo, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { SessionMessageUser } from "@opencode/client/promise"
+import type { SessionMessageUser } from "@codevista/client/promise"
 import type { SessionUserActions } from "../actions"
 import { CurrentUserMessageDisplay } from "./message-content"
 import { CurrentSessionProviders } from "../lab/current-session-lab"

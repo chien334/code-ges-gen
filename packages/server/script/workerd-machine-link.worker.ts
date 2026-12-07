@@ -3,9 +3,9 @@
 // machine links with WebSocket Hibernation.
 import { Context, Effect, Scope } from "effect"
 import { ChildProcess } from "effect/process"
-import type { DurableObjectStorage } from "@opencode/core/database/sqlite.workerd"
-import { Environment } from "@opencode/core/environment/index"
-import { Machines } from "@opencode/core/machine/machines"
+import type { DurableObjectStorage } from "@codevista/core/database/sqlite.workerd"
+import { Environment } from "@codevista/core/environment/index"
+import { Machines } from "@codevista/core/machine/machines"
 import { ServerFetch } from "../src/fetch"
 import { ServerWorkerd } from "../src/workerd"
 import type { WorkerdMachineLink } from "../src/workerd-machine-link"

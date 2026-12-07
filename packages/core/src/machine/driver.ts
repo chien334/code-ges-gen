@@ -1,5 +1,5 @@
-import { Refusal, type Transport } from "@opencode/schema/machine"
-import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
+import { Refusal, type Transport } from "@codevista/schema/machine"
+import { CrossSpawnSpawner } from "@codevista/util/cross-spawn-spawner"
 import { posix, win32 } from "node:path"
 import { Cause, Deferred, Duration, Effect, PlatformError, Queue, Redacted, Schema, Sink, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"

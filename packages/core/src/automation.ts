@@ -24,9 +24,9 @@ import {
   Semaphore,
   Stream,
 } from "effect"
-import { Node, makeGlobalNode } from "@opencode/util/effect/app-node"
-import { LayerNode } from "@opencode/util/effect/layer-node"
-import { FSUtil } from "@opencode/util/fs-util"
+import { Node, makeGlobalNode } from "@codevista/util/effect/app-node"
+import { LayerNode } from "@codevista/util/effect/layer-node"
+import { FSUtil } from "@codevista/util/fs-util"
 import {
   Action,
   ActionInput,
@@ -40,9 +40,9 @@ import {
   Status,
   Target,
   Trigger,
-} from "@opencode/schema/automation"
-import type { ProjectID } from "@opencode/schema/project-id"
-import { AbsolutePath } from "@opencode/schema/schema"
+} from "@codevista/schema/automation"
+import type { ProjectID } from "@codevista/schema/project-id"
+import { AbsolutePath } from "@codevista/schema/schema"
 import { Agent } from "./agent.js"
 import { type Invocation, matchesAuthor } from "./automation/author.js"
 import { AutomationCode } from "./automation/code.js"
@@ -128,7 +128,7 @@ export interface Interface {
   readonly run: Effect.Effect<never>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@opencode/Automation") {}
+export class Service extends Context.Service<Service, Interface>()("@codevista/Automation") {}
 
 type Row = typeof AutomationTable.$inferSelect
 

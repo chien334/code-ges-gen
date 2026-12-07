@@ -101,8 +101,8 @@ try {
     ),
     Bun.write(
       join(consumer, "worker.js"),
-      `import { bodyDigest } from "@opencode/core/models-dev"
-import { OpenCodeWorkerd } from "@opencode/sdk/workerd"
+      `import { bodyDigest } from "@codevista/core/models-dev"
+import { OpenCodeWorkerd } from "@codevista/sdk/workerd"
 
 export class OpenCodeDO {
   constructor(state) {
@@ -201,10 +201,10 @@ try {
     Bun.write(
       join(consumer, "imports.mjs"),
       `const modules = await Promise.all([
-  import("@opencode/sdk"),
-  import("@opencode/sdk/effect"),
-  import("@opencode/sdk/workerd"),
-  import("@opencode/sdk/workerd/effect"),
+  import("@codevista/sdk"),
+  import("@codevista/sdk/effect"),
+  import("@codevista/sdk/workerd"),
+  import("@codevista/sdk/workerd/effect"),
 ])
 
 for (const module of modules) {
@@ -215,7 +215,7 @@ for (const module of modules) {
     ),
   ])
 
-  const sdk = archives.get("@opencode/sdk")
+  const sdk = archives.get("@codevista/sdk")
   if (!sdk) throw new Error("Packed SDK archive was not created")
   await $`npm install --ignore-scripts --no-audit --no-fund --package-lock=false ${sdk} wrangler@4.110.0`.cwd(consumer)
   const runtimes = (await $`npm ls effect --all --parseable`.cwd(consumer).text()).trim().split("\n")

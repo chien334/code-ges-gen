@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { model } from "@opencode/ai/providers/openai"
+import { model } from "@codevista/ai/providers/openai"
 import { Effect } from "effect"
 import { Api } from "../src/api.js"
 import { ai, type LanguageModel } from "../src/effect.js"
@@ -15,10 +15,10 @@ const failure = (selected: LanguageModel) => Effect.runPromise(Api.resolveBaseUR
 describe("provider package entrypoints", () => {
   test("maps Alibaba API entrypoints onto explicit regional routes", async () => {
     const modules = await Promise.all([
-      import("@opencode/ai/providers/alibaba"),
-      import("@opencode/ai/providers/alibaba/chat"),
-      import("@opencode/ai/providers/alibaba/messages"),
-      import("@opencode/ai/providers/alibaba/responses"),
+      import("@codevista/ai/providers/alibaba"),
+      import("@codevista/ai/providers/alibaba/chat"),
+      import("@codevista/ai/providers/alibaba/messages"),
+      import("@codevista/ai/providers/alibaba/responses"),
     ])
     const settings = {
       region: "eu-central-1",
@@ -42,10 +42,10 @@ describe("provider package entrypoints", () => {
 
   test("maps Moonshot API entrypoints onto provider-owned routes", async () => {
     const modules = await Promise.all([
-      import("@opencode/ai/providers/moonshot"),
-      import("@opencode/ai/providers/moonshot/chat"),
-      import("@opencode/ai/providers/moonshot/messages"),
-      import("@opencode/ai/providers/moonshot/responses"),
+      import("@codevista/ai/providers/moonshot"),
+      import("@codevista/ai/providers/moonshot/chat"),
+      import("@codevista/ai/providers/moonshot/messages"),
+      import("@codevista/ai/providers/moonshot/responses"),
     ])
     const settings = {
       apiKey: "fixture",
@@ -70,19 +70,19 @@ describe("provider package entrypoints", () => {
         "openrouter",
         "https://openrouter.ai/api/v1",
         "openrouter-responses",
-        await import("@opencode/ai/providers/openrouter/responses"),
+        await import("@codevista/ai/providers/openrouter/responses"),
       ],
       [
         "digitalocean",
         "https://inference.do-ai.run/v1",
         "open-responses",
-        await import("@opencode/ai/providers/digitalocean/responses"),
+        await import("@codevista/ai/providers/digitalocean/responses"),
       ],
       [
         "venice",
         "https://api.venice.ai/api/v1",
         "open-responses",
-        await import("@opencode/ai/providers/venice/responses"),
+        await import("@codevista/ai/providers/venice/responses"),
       ],
     ] as const
     const settings = {
@@ -112,8 +112,8 @@ describe("provider package entrypoints", () => {
 
   test("maps Cohere entrypoints onto native and compatibility routes", async () => {
     const modules = await Promise.all([
-      import("@opencode/ai/providers/cohere"),
-      import("@opencode/ai/providers/cohere/chat"),
+      import("@codevista/ai/providers/cohere"),
+      import("@codevista/ai/providers/cohere/chat"),
     ])
     const settings = { apiKey: "fixture", headers: { "x-test": "fixture" }, body: { future_option: true } }
     const routes = [
@@ -131,10 +131,10 @@ describe("provider package entrypoints", () => {
 
   test("maps MiniMax API entrypoints onto provider-owned routes", async () => {
     const modules = await Promise.all([
-      import("@opencode/ai/providers/minimax"),
-      import("@opencode/ai/providers/minimax/messages"),
-      import("@opencode/ai/providers/minimax/chat"),
-      import("@opencode/ai/providers/minimax/responses"),
+      import("@codevista/ai/providers/minimax"),
+      import("@codevista/ai/providers/minimax/messages"),
+      import("@codevista/ai/providers/minimax/chat"),
+      import("@codevista/ai/providers/minimax/responses"),
     ])
     const settings = {
       apiKey: "fixture",
@@ -155,12 +155,12 @@ describe("provider package entrypoints", () => {
 
   test("maps ZAI and Coding Plan entrypoints onto distinct provider-owned routes", async () => {
     const modules = await Promise.all([
-      import("@opencode/ai/providers/zai"),
-      import("@opencode/ai/providers/zai/chat"),
-      import("@opencode/ai/providers/zai-coding-plan"),
-      import("@opencode/ai/providers/zai-coding-plan/chat"),
-      import("@opencode/ai/providers/zai-coding-plan/messages"),
-      import("@opencode/ai/providers/zai-coding-plan/responses"),
+      import("@codevista/ai/providers/zai"),
+      import("@codevista/ai/providers/zai/chat"),
+      import("@codevista/ai/providers/zai-coding-plan"),
+      import("@codevista/ai/providers/zai-coding-plan/chat"),
+      import("@codevista/ai/providers/zai-coding-plan/messages"),
+      import("@codevista/ai/providers/zai-coding-plan/responses"),
     ])
     const routes = [
       "chat-completions",
@@ -187,7 +187,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps DeepInfra package settings onto its native executable model", async () => {
-    const DeepInfra = await import("@opencode/ai/providers/deepinfra")
+    const DeepInfra = await import("@codevista/ai/providers/deepinfra")
     const settings = {
       apiKey: "fixture",
       baseURL: "https://provider.example.test/v1/",
@@ -206,8 +206,8 @@ describe("provider package entrypoints", () => {
 
   test("maps Cloudflare package settings onto provider-owned models", async () => {
     const [gateway, workers] = await Promise.all([
-      import("@opencode/ai/providers/cloudflare-ai-gateway"),
-      import("@opencode/ai/providers/cloudflare-workers-ai"),
+      import("@codevista/ai/providers/cloudflare-ai-gateway"),
+      import("@codevista/ai/providers/cloudflare-workers-ai"),
     ])
     const cases = [
       [gateway.model, gateway.cloudflareAIGateway],
@@ -231,8 +231,8 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps OpenRouter and xAI package settings onto executable models", async () => {
-    const OpenRouter = await import("@opencode/ai/providers/openrouter")
-    const XAI = await import("@opencode/ai/providers/xai")
+    const OpenRouter = await import("@codevista/ai/providers/openrouter")
+    const XAI = await import("@codevista/ai/providers/xai")
     const settings = {
       apiKey: "fixture",
       baseURL: "https://provider.example.test/v1",
@@ -272,7 +272,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps OpenAI-compatible Responses settings onto the executable model", async () => {
-    const OpenAICompatibleResponses = await import("@opencode/ai/providers/openai-compatible/responses")
+    const OpenAICompatibleResponses = await import("@codevista/ai/providers/openai-compatible/responses")
     const selected = OpenAICompatibleResponses.model("custom-model", {
       apiKey: "fixture",
       baseURL: "https://responses.example.test/v1",
@@ -299,7 +299,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps Anthropic-compatible settings onto the executable model", async () => {
-    const AnthropicCompatible = await import("@opencode/ai/providers/anthropic-compatible")
+    const AnthropicCompatible = await import("@codevista/ai/providers/anthropic-compatible")
     const selected = AnthropicCompatible.model("compatible-model", {
       apiKey: "fixture",
       baseURL: "https://messages.example.test/v1",
@@ -328,7 +328,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps Anthropic provider options onto the executable model", async () => {
-    const Anthropic = await import("@opencode/ai/providers/anthropic")
+    const Anthropic = await import("@codevista/ai/providers/anthropic")
     const selected = Anthropic.model("claude-sonnet-4-6", {
       apiKey: "fixture",
       thinking: { type: "adaptive" },
@@ -339,7 +339,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("requires an Anthropic-compatible base URL when the URL is read", async () => {
-    const AnthropicCompatible = await import("@opencode/ai/providers/anthropic-compatible")
+    const AnthropicCompatible = await import("@codevista/ai/providers/anthropic-compatible")
     // oxlint-disable-next-line no-restricted-globals -- This test intentionally bypasses static required-option checks.
     const selected = Reflect.apply(AnthropicCompatible.model, undefined, ["compatible-model", { apiKey: "fixture" }])
     expect(await failure(selected)).toEqual(
@@ -348,7 +348,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("requires an OpenAI-compatible base URL when the URL is read", async () => {
-    const OpenAICompatible = await import("@opencode/ai/providers/openai-compatible")
+    const OpenAICompatible = await import("@codevista/ai/providers/openai-compatible")
     // oxlint-disable-next-line no-restricted-globals -- This test intentionally bypasses static required-option checks.
     const selected = Reflect.apply(OpenAICompatible.model, undefined, ["compatible-model", { apiKey: "fixture" }])
     expect(await failure(selected)).toEqual(
@@ -357,8 +357,8 @@ describe("provider package entrypoints", () => {
   })
 
   test("rejects conflicting Anthropic-compatible auth settings when the URL is read", async () => {
-    const Anthropic = await import("@opencode/ai/providers/anthropic")
-    const AnthropicCompatible = await import("@opencode/ai/providers/anthropic-compatible")
+    const Anthropic = await import("@codevista/ai/providers/anthropic")
+    const AnthropicCompatible = await import("@codevista/ai/providers/anthropic-compatible")
     expect(
       await failure(
         // oxlint-disable-next-line no-restricted-globals -- This test intentionally passes a statically invalid option combination.
@@ -394,9 +394,9 @@ describe("provider package entrypoints", () => {
   })
 
   test("selects Azure API entrypoints with the same model contract", async () => {
-    const Azure = await import("@opencode/ai/providers/azure")
-    const AzureChat = await import("@opencode/ai/providers/azure/chat")
-    const AzureResponses = await import("@opencode/ai/providers/azure/responses")
+    const Azure = await import("@codevista/ai/providers/azure")
+    const AzureChat = await import("@codevista/ai/providers/azure/chat")
+    const AzureResponses = await import("@codevista/ai/providers/azure/responses")
     const settings = {
       apiKey: "fixture",
       resourceName: "opencode-test",
@@ -416,7 +416,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("constructs Azure deployment URLs and preserves custom gateway URLs", async () => {
-    const Azure = await import("@opencode/ai/providers/azure")
+    const Azure = await import("@codevista/ai/providers/azure")
     const deployment = Azure.model("custom-deployment", {
       apiKey: "fixture",
       resourceName: "opencode-test",
@@ -445,8 +445,8 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps Google package settings onto the Gemini model", async () => {
-    const Google = await import("@opencode/ai/providers/google")
-    const GoogleInteractions = await import("@opencode/ai/providers/google/interactions")
+    const Google = await import("@codevista/ai/providers/google")
+    const GoogleInteractions = await import("@codevista/ai/providers/google/interactions")
     const selected = Google.model("gemini-2.5-flash", {
       apiKey: "fixture",
       baseURL: "https://generativelanguage.test/v1beta",
@@ -475,10 +475,10 @@ describe("provider package entrypoints", () => {
   })
 
   test("selects Vertex entrypoints with the same model contract", async () => {
-    const GoogleVertex = await import("@opencode/ai/providers/google-vertex")
-    const GoogleVertexChat = await import("@opencode/ai/providers/google-vertex/chat")
-    const GoogleVertexResponses = await import("@opencode/ai/providers/google-vertex/responses")
-    const GoogleVertexMessages = await import("@opencode/ai/providers/google-vertex/messages")
+    const GoogleVertex = await import("@codevista/ai/providers/google-vertex")
+    const GoogleVertexChat = await import("@codevista/ai/providers/google-vertex/chat")
+    const GoogleVertexResponses = await import("@codevista/ai/providers/google-vertex/responses")
+    const GoogleVertexMessages = await import("@codevista/ai/providers/google-vertex/messages")
     const gemini = GoogleVertex.model("gemini-3.5-flash", {
       apiKey: "fixture",
       headers: { "x-application": "opencode" },
@@ -536,7 +536,7 @@ describe("provider package entrypoints", () => {
   })
 
   test("maps Vertex Interactions package settings onto the shared protocol", async () => {
-    const GoogleVertexInteractions = await import("@opencode/ai/providers/google-vertex/interactions")
+    const GoogleVertexInteractions = await import("@codevista/ai/providers/google-vertex/interactions")
     const selected = GoogleVertexInteractions.model("gemini-3.8-flash", {
       accessToken: "fixture",
       project: "vertex-project",
@@ -559,11 +559,11 @@ describe("provider package entrypoints", () => {
   })
 
   test("rejects conflicting Vertex auth settings when the URL is read", async () => {
-    const GoogleVertex = await import("@opencode/ai/providers/google-vertex")
-    const GoogleVertexChat = await import("@opencode/ai/providers/google-vertex/chat")
-    const GoogleVertexMessages = await import("@opencode/ai/providers/google-vertex/messages")
-    const GoogleVertexResponses = await import("@opencode/ai/providers/google-vertex/responses")
-    const Providers = await import("@opencode/ai/providers")
+    const GoogleVertex = await import("@codevista/ai/providers/google-vertex")
+    const GoogleVertexChat = await import("@codevista/ai/providers/google-vertex/chat")
+    const GoogleVertexMessages = await import("@codevista/ai/providers/google-vertex/messages")
+    const GoogleVertexResponses = await import("@codevista/ai/providers/google-vertex/responses")
+    const Providers = await import("@codevista/ai/providers")
     expect(
       await failure(
         // oxlint-disable-next-line no-restricted-globals -- This test intentionally passes a statically invalid option combination.
@@ -662,8 +662,8 @@ const keys = { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" }
 
 describe("provider package settings", () => {
   test("reads Bedrock regions from settings, then credentials, then the environment", async () => {
-    const Bedrock = await import("@opencode/ai/providers/amazon-bedrock")
-    const Mantle = await import("@opencode/ai/providers/amazon-bedrock/mantle/chat")
+    const Bedrock = await import("@codevista/ai/providers/amazon-bedrock")
+    const Mantle = await import("@codevista/ai/providers/amazon-bedrock/mantle/chat")
     const converse = (settings: Record<string, unknown>) =>
       loose(Bedrock.model, "anthropic.claude-sonnet-4-6", settings)
     const runtime = (region: string) => `https://bedrock-runtime.${region}.amazonaws.com`
@@ -693,8 +693,8 @@ describe("provider package settings", () => {
   })
 
   test("checks Bedrock auth modes against apiKey and AWS_BEARER_TOKEN_BEDROCK", async () => {
-    const Bedrock = await import("@opencode/ai/providers/amazon-bedrock")
-    const Mantle = await import("@opencode/ai/providers/amazon-bedrock/mantle")
+    const Bedrock = await import("@codevista/ai/providers/amazon-bedrock")
+    const Mantle = await import("@codevista/ai/providers/amazon-bedrock/mantle")
     const converse = (settings: Record<string, unknown>) =>
       loose(Bedrock.model, "anthropic.claude-sonnet-4-6", settings)
 
@@ -719,7 +719,7 @@ describe("provider package settings", () => {
   })
 
   test("reads Vertex projects, locations and Express Mode keys with the previous precedence", async () => {
-    const Vertex = await import("@opencode/ai/providers/google-vertex")
+    const Vertex = await import("@codevista/ai/providers/google-vertex")
     const gemini = (settings: Record<string, unknown>) => loose(Vertex.model, "gemini-3.5-flash", settings)
     const publisher = (host: string, project: string, location: string) =>
       `https://${host}/v1beta1/projects/${project}/locations/${location}/publishers/google`
@@ -769,10 +769,10 @@ describe("provider package settings", () => {
   })
 
   test("keeps the previous connection keys", async () => {
-    const Groq = await import("@opencode/ai/providers/groq")
-    const OpenAI = await import("@opencode/ai/providers/openai")
-    const Alibaba = await import("@opencode/ai/providers/alibaba")
-    const Bedrock = await import("@opencode/ai/providers/amazon-bedrock")
+    const Groq = await import("@codevista/ai/providers/groq")
+    const OpenAI = await import("@codevista/ai/providers/openai")
+    const Alibaba = await import("@codevista/ai/providers/alibaba")
+    const Bedrock = await import("@codevista/ai/providers/amazon-bedrock")
 
     // Only apiKey, baseURL, headers and body are connection settings; a "query" key is a provider option.
     const groq = loose(Groq.model, "llama-3.3-70b", { apiKey: "k", query: { q: "1" } })

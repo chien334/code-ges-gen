@@ -4,8 +4,8 @@ import {
   type FormInfo,
   type JobInfo,
   type PermissionRequest,
-} from "@opencode/client/promise"
-import { abort } from "@opencode/util/abort"
+} from "@codevista/client/promise"
+import { abort } from "@codevista/util/abort"
 import { useParams } from "@solidjs/router"
 import { showToast } from "@/shell/notifications/toast"
 import { useServerSDK } from "@/runtime/server/client"

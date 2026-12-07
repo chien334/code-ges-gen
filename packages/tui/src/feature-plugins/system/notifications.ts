@@ -1,5 +1,5 @@
-import { Plugin } from "@opencode/plugin/tui"
-import type { AttentionSoundName } from "@opencode/plugin/tui/context"
+import { Plugin } from "@codevista/plugin/tui"
+import type { AttentionSoundName } from "@codevista/plugin/tui/context"
 
 function notify(
   context: Plugin.Context,

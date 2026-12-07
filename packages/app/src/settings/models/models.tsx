@@ -1,9 +1,9 @@
-import { Button } from "@opencode/ui/button"
-import { useDialog } from "@opencode/ui/context/dialog"
-import { useFilteredList } from "@opencode/ui/hooks"
-import { Icon } from "@opencode/ui/icon"
-import { Slash } from "@opencode/ui/slash"
-import { Switch } from "@opencode/ui/switch"
+import { Button } from "@codevista/ui/button"
+import { useDialog } from "@codevista/ui/context/dialog"
+import { useFilteredList } from "@codevista/ui/hooks"
+import { Icon } from "@codevista/ui/icon"
+import { Slash } from "@codevista/ui/slash"
+import { Switch } from "@codevista/ui/switch"
 import {
   batch,
   type Component,

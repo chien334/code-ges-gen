@@ -2,15 +2,15 @@
 
 export * as SkillPlugin from "./skill.js"
 
-import { define, type Context } from "@opencode/plugin/effect/plugin"
-import { Document } from "@opencode/schema/config"
+import { define, type Context } from "@codevista/plugin/effect/plugin"
+import { Document } from "@codevista/schema/config"
 import { Effect } from "effect"
 import { AbsolutePath } from "../schema.js"
 import { Skill } from "../skill.js"
 import { Config } from "../config.js"
 import { Environment } from "../environment/index.js"
 import { Flag } from "../flag.js"
-import { Global } from "@opencode/util/global"
+import { Global } from "@codevista/util/global"
 import os from "os"
 import codevistaContent from "./skill/codevista.md" with { type: "text" }
 import reportContent from "./skill/report.md" with { type: "text" }

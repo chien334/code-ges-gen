@@ -1,7 +1,7 @@
 export * as GrepTool from "./grep.js"
 
-import type { Context } from "@opencode/plugin/effect/plugin"
-import { ToolFailure } from "@opencode/ai/effect"
+import type { Context } from "@codevista/plugin/effect/plugin"
+import { ToolFailure } from "@codevista/ai/effect"
 import { Effect, Schema } from "effect"
 import path from "path"
 import { Config } from "../../config.js"

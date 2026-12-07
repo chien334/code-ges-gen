@@ -2,9 +2,9 @@ export * as CodeModeSnapshotFile from "./snapshot-file.js"
 
 import { ByteSize, Clock, Duration, Effect, Layer, Option, Schema } from "effect"
 import path from "path"
-import { makeGlobalNode } from "@opencode/util/effect/app-node"
-import { FSUtil } from "@opencode/util/fs-util"
-import { Global } from "@opencode/util/global"
+import { makeGlobalNode } from "@codevista/util/effect/app-node"
+import { FSUtil } from "@codevista/util/fs-util"
+import { Global } from "@codevista/util/global"
 import { CodeModeSnapshots } from "./snapshots.js"
 
 /** Marks a file as a Code Mode snapshot, so a foreign file is refused before its header is decoded. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { FileDiffInfo } from "@opencode/client/promise"
+import type { FileDiffInfo } from "@codevista/client/promise"
 import {
   INITIAL_REVIEW_DETAIL_STATE,
   reviewDetailView,

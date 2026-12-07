@@ -1,4 +1,4 @@
-import type { SessionMessageAssistant } from "@opencode/client/promise"
+import type { SessionMessageAssistant } from "@codevista/client/promise"
 import type { SessionDocument } from "../document"
 import { CURRENT_SESSION_ID, LAB_MODEL, LAB_TIME } from "../lab/current-session-fixtures"
 import { labTool } from "../lab/current-session-scenarios"

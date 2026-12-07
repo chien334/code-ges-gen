@@ -1,9 +1,9 @@
-import { FileSystem } from "@opencode/core/filesystem"
-import { Location } from "@opencode/core/location"
-import { LocationServiceMap } from "@opencode/core/location-services"
-import { AbsolutePath } from "@opencode/core/schema"
-import { Session } from "@opencode/core/session"
-import { LocationNotFoundError, InvalidRequestError } from "@opencode/protocol/errors"
+import { FileSystem } from "@codevista/core/filesystem"
+import { Location } from "@codevista/core/location"
+import { LocationServiceMap } from "@codevista/core/location-services"
+import { AbsolutePath } from "@codevista/core/schema"
+import { Session } from "@codevista/core/session"
+import { LocationNotFoundError, InvalidRequestError } from "@codevista/protocol/errors"
 import { Effect, Layer, Schema } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiMiddleware } from "effect/http-api"
@@ -12,7 +12,7 @@ import { missingSession } from "./handlers/session-error"
 export type LocationServices = Layer.Success<ReturnType<(typeof LocationServiceMap.Service)["get"]>>
 
 export class LocationMiddleware extends HttpApiMiddleware.Service<LocationMiddleware, { provides: LocationServices }>()(
-  "@opencode/HttpApiLocation",
+  "@codevista/HttpApiLocation",
   { error: [LocationNotFoundError] },
 ) {}
 

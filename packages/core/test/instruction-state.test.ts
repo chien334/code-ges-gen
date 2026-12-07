@@ -1,26 +1,26 @@
 import { describe, expect } from "bun:test"
 import { and, asc, eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
-import { Database } from "@opencode/core/database/database"
-import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
-import { LayerNode } from "@opencode/util/effect/layer-node"
-import { Bus } from "@opencode/core/bus"
-import { Event } from "@opencode/schema/event"
-import { EventTable } from "@opencode/core/event/sql"
-import { InstructionDiscovery } from "@opencode/core/instruction-discovery"
-import { Instructions } from "@opencode/core/instructions/index"
-import { Project } from "@opencode/core/project"
-import { ProjectTable } from "@opencode/core/project/sql"
-import { AbsolutePath } from "@opencode/core/schema"
-import { InstructionState } from "@opencode/core/session/instruction-state"
-import { SessionProjector } from "@opencode/core/session/projector"
-import { SessionSchema } from "@opencode/core/session/schema"
+import { Database } from "@codevista/core/database/database"
+import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
+import { LayerNode } from "@codevista/util/effect/layer-node"
+import { Bus } from "@codevista/core/bus"
+import { Event } from "@codevista/schema/event"
+import { EventTable } from "@codevista/core/event/sql"
+import { InstructionDiscovery } from "@codevista/core/instruction-discovery"
+import { Instructions } from "@codevista/core/instructions/index"
+import { Project } from "@codevista/core/project"
+import { ProjectTable } from "@codevista/core/project/sql"
+import { AbsolutePath } from "@codevista/core/schema"
+import { InstructionState } from "@codevista/core/session/instruction-state"
+import { SessionProjector } from "@codevista/core/session/projector"
+import { SessionSchema } from "@codevista/core/session/schema"
 import {
   InstructionBlobTable,
   InstructionStateTable,
   SessionMessageTable,
   SessionTable,
-} from "@opencode/core/session/sql"
+} from "@codevista/core/session/sql"
 import { testEffect } from "./lib/effect"
 
 const it = testEffect(

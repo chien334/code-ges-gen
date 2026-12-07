@@ -1,4 +1,4 @@
-import type { SessionMessageInfo } from "@opencode/client/promise"
+import type { SessionMessageInfo } from "@codevista/client/promise"
 import { For } from "solid-js"
 import type { SessionDocument } from "../../document"
 import { CURRENT_SESSION_ID, LAB_MODEL, LAB_TIME } from "../../lab/current-session-fixtures"

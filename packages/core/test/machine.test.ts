@@ -16,7 +16,7 @@ import {
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock } from "effect/testing"
-import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
+import { CrossSpawnSpawner } from "@codevista/util/cross-spawn-spawner"
 import { Environment } from "../src/environment/index"
 import { Frames } from "../src/machine/frames"
 import { Machine } from "../src/machine/index"

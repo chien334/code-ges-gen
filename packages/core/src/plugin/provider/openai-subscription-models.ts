@@ -1,6 +1,6 @@
 export * as OpenAISubscriptionModels from "./openai-subscription-models.js"
 
-import type { Context } from "@opencode/plugin/effect/plugin"
+import type { Context } from "@codevista/plugin/effect/plugin"
 import { Effect, Schema, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { App } from "../../app.js"

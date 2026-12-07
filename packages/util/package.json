@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@opencode/util",
+  "name": "@codevista/util",
   "version": "2.4.5",
   "type": "module",
   "license": "MIT",

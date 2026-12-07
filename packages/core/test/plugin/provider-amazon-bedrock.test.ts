@@ -1,11 +1,11 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
-import { Credential } from "@opencode/core/credential"
-import { Integration } from "@opencode/core/integration"
-import { Plugin } from "@opencode/core/plugin"
-import { PluginHost } from "@opencode/core/plugin/host"
-import { AmazonBedrockPlugin } from "@opencode/core/plugin/provider/amazon-bedrock"
-import { Provider } from "@opencode/core/provider"
+import { Credential } from "@codevista/core/credential"
+import { Integration } from "@codevista/core/integration"
+import { Plugin } from "@codevista/core/plugin"
+import { PluginHost } from "@codevista/core/plugin/host"
+import { AmazonBedrockPlugin } from "@codevista/core/plugin/provider/amazon-bedrock"
+import { Provider } from "@codevista/core/provider"
 import { withEnv } from "../fixture/env"
 import { testEffect } from "../lib/effect"
 import { PluginTestLayer } from "./fixture"
@@ -37,7 +37,7 @@ const seedBedrock = Effect.fn(function* (settings?: Provider.Settings) {
   const catalog = yield* Provider.Service
   yield* catalog.transform((catalog) => {
     catalog.update(Provider.ID.amazonBedrock, (item) => {
-      item.package = "@opencode/ai/providers/amazon-bedrock"
+      item.package = "@codevista/ai/providers/amazon-bedrock"
       if (settings) item.settings = settings
     })
   })
@@ -51,7 +51,7 @@ describe("AmazonBedrockPlugin", () => {
         const catalog = yield* seedBedrock({ endpoint: "https://bedrock.example" })
         yield* addPlugin()
         const result = required(yield* catalog.get(Provider.ID.amazonBedrock))
-        expect(result.package).toBe("@opencode/ai/providers/amazon-bedrock")
+        expect(result.package).toBe("@codevista/ai/providers/amazon-bedrock")
         expect(result.settings).toEqual({ baseURL: "https://bedrock.example", region: "us-east-1" })
       }),
     ),
@@ -152,7 +152,7 @@ describe("AmazonBedrockPlugin", () => {
         const catalog = yield* Provider.Service
         yield* catalog.transform((catalog) => {
           catalog.update(Provider.ID.amazonBedrock, (item) => {
-            item.package = "@opencode/ai/providers/amazon-bedrock"
+            item.package = "@codevista/ai/providers/amazon-bedrock"
             item.activation = "disabled"
           })
         })
@@ -206,13 +206,13 @@ describe("AmazonBedrockPlugin", () => {
         const catalog = yield* Provider.Service
         yield* catalog.transform((catalog) => {
           catalog.update(Provider.ID.make("mantle"), (item) => {
-            item.package = "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+            item.package = "@codevista/ai/providers/amazon-bedrock/mantle/responses"
           })
           catalog.update(Provider.ID.make("native"), (item) => {
-            item.package = "@opencode/ai/providers/amazon-bedrock"
+            item.package = "@codevista/ai/providers/amazon-bedrock"
           })
           catalog.update(Provider.ID.make("other"), (item) => {
-            item.package = "@opencode/ai/providers/anthropic"
+            item.package = "@codevista/ai/providers/anthropic"
           })
         })
         yield* addPlugin()

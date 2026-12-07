@@ -1,5 +1,5 @@
 {
-  "name": "@opencode/ui",
+  "name": "@codevista/ui",
   "version": "2.4.5",
   "type": "module",
   "license": "MIT",
@@ -133,7 +133,7 @@
   "dependencies": {
     "@kitlangton/solid-motion": "0.2.2",
     "@kobalte/core": "catalog:",
-    "@opencode/util": "workspace:*",
+    "@codevista/util": "workspace:*",
     "@pierre/diffs": "catalog:",
     "@pierre/highlights": "catalog:",
     "@solid-primitives/event-listener": "catalog:",

@@ -1,8 +1,8 @@
 export * as SessionSearchTools from "./session-search.js"
 
-import { ToolFailure } from "@opencode/ai/effect"
-import type { Context } from "@opencode/plugin/effect/plugin"
-import { Session } from "@opencode/schema/session"
+import { ToolFailure } from "@codevista/ai/effect"
+import type { Context } from "@codevista/plugin/effect/plugin"
+import { Session } from "@codevista/schema/session"
 import { Effect, Schema } from "effect"
 import { Flag } from "../../flag.js"
 import { SessionMessage } from "../../session/message.js"

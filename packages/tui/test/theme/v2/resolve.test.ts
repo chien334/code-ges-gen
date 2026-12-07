@@ -10,7 +10,7 @@ import {
   type Mode,
   type ResolvedTheme,
   type ThemeDefinition,
-} from "@opencode/theme/tui"
+} from "@codevista/theme/tui"
 import {
   allThemes,
   getOpenCodeTheme,

@@ -1,5 +1,5 @@
-import { CurrentSessionProviders, pendingAndQueuedDocument } from "@opencode/session-ui/lab"
-import { SessionTimeline } from "@opencode/session-ui/timeline"
+import { CurrentSessionProviders, pendingAndQueuedDocument } from "@codevista/session-ui/lab"
+import { SessionTimeline } from "@codevista/session-ui/timeline"
 import { createSignal, type ParentProps } from "solid-js"
 import { Composer } from "@/composer/composer"
 import { createPromptController } from "@/session/lab-model"

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { makeMemoryDriver } from "@opencode/core/environment/index"
-import { WorkspaceDriver } from "@opencode/core/workspace/driver"
+import { makeMemoryDriver } from "@codevista/core/environment/index"
+import { WorkspaceDriver } from "@codevista/core/workspace/driver"
 import { Effect } from "effect"
 import { makeDurableObjectStorage } from "../../core/test/fixture/durable-object-storage"
 import { OpenCodeWorkerd } from "../src/workerd"

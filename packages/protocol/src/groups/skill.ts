@@ -1,5 +1,5 @@
-import { Skill } from "@opencode/schema/skill"
-import { Location } from "@opencode/schema/location"
+import { Skill } from "@codevista/schema/skill"
+import { Location } from "@codevista/schema/location"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import { FileNotFoundError, SkillLoadError, SkillNotFoundError } from "../errors.js"

@@ -1,8 +1,8 @@
 export * as OpenCode from "./opencode"
 
-import type { OpenCodeClient } from "@opencode/client"
-import type { Plugin } from "@opencode/plugin"
-import type { Session } from "@opencode/schema/session"
+import type { OpenCodeClient } from "@codevista/client"
+import type { Plugin } from "@codevista/plugin"
+import type { Session } from "@codevista/schema/session"
 import type { EmbeddedHost } from "./internal/host"
 import { PromiseSdk } from "./internal/promise"
 

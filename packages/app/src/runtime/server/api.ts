@@ -1,7 +1,7 @@
-import { OpenCode, withMediaRefs, type MediaRequestOptions } from "@opencode/client/promise"
+import { OpenCode, withMediaRefs, type MediaRequestOptions } from "@codevista/client/promise"
 import type { ServerConnection } from "@/runtime/server/registry"
 import { decode64 } from "@/runtime/persistence/base64"
-import { machineFileURL } from "@opencode/util/path"
+import { machineFileURL } from "@codevista/util/path"
 
 export function authTokenFromCredentials(input: { password: string }) {
   return btoa(`opencode:${input.password}`)
