@@ -5,7 +5,8 @@ import { CodeModeDiffs } from "@codevista/core/codemode/diffs"
 import { CodeModeApi } from "@codevista/core/codemode/api"
 import { CodeModeTool } from "@codevista/core/codemode/tool"
 import { ai, LanguageModel } from "@codevista/ai/effect"
-import { openai } from "@codevista/ai/providers"
+import { OpenAIResponses } from "@codevista/ai/internal/protocols"
+import { Provider } from "@codevista/ai/providers"
 import { compileRequest } from "@codevista/ai/testing"
 import { Location } from "@codevista/core/location"
 import { AbsolutePath } from "@codevista/core/schema"
@@ -110,7 +111,11 @@ test("execute rows cap long input strings, and cut them to a preview once a scri
 })
 
 test("with full_codemode, raw-text models set execute's timeout and background on a first line", async () => {
-  const base = openai({ apiKey: "test" }).model("gpt-5.4")
+  const base = Provider.make({
+    id: "openai-compatible",
+    auth: Provider.apiKey([]),
+    apis: { language: OpenAIResponses.api },
+  })({ apiKey: "test", baseURL: "https://example.com/v1" }).model("gpt-5.4")
   const model = LanguageModel.update(base, {
     capabilities: { ...base.capabilities, tools: { ...base.capabilities?.tools, freeform: ["text", "lark", "regex"] } },
   })

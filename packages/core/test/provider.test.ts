@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
 import { Effect } from "effect"
-import { ModelsDev } from "@codevista/core/models-dev"
 import { Provider } from "@codevista/core/provider"
 
 describe("Provider", () => {
@@ -42,43 +41,23 @@ describe("Provider", () => {
         .map((api) => Provider.packageName(api.sdk?.opencodeai))
         .filter((specifier): specifier is string => specifier?.startsWith("@codevista/ai/") === true),
     )
-    // `@codevista/ai` exports no protocol entrypoints, so Core skips the APIs that name them.
+    // `@codevista/ai` exports only local-compatible providers and no protocol entrypoints; cloud providers from the
+    // unstripped models.dev snapshot are skipped until CV-16 empties it.
     const protocolOnly = new Set(["@codevista/ai/protocols/openai-decisions"])
-
-    expect(
-      [...specifiers].filter(
-        (specifier) =>
-          !protocolOnly.has(specifier) && !(`.${specifier.slice("@codevista/ai".length)}` in manifest.exports),
-      ),
-    ).toEqual([])
-    expect([...specifiers].filter((specifier) => !Provider.builtinPackages.has(specifier)).toSorted()).toEqual(
-      [...protocolOnly].filter((specifier) => specifiers.has(specifier)),
+    const compatible = [...specifiers].filter(
+      (specifier) => !protocolOnly.has(specifier) && `.${specifier.slice("@codevista/ai".length)}` in manifest.exports,
     )
+
+    expect(compatible.length).toBeGreaterThan(0)
+    expect(compatible.filter((specifier) => !Provider.builtinPackages.has(specifier))).toEqual([])
   })
 
   test("keeps loading the hyphenated provider paths existing configs reference", async () => {
-    for (const name of ["google-vertex-messages", "openai-compatible-responses"]) {
+    for (const name of ["openai-compatible-responses"]) {
       const specifier = `@codevista/ai/providers/${name}`
       expect(Provider.builtinPackages.has(specifier)).toBe(true)
       const loaded = await Effect.runPromise(Provider.loadPackage(specifier))
       expect(loaded.model).toBeFunction()
-    }
-  })
-
-  test("lets either SAP AI Core package build its own URL instead of using the catalog template", async () => {
-    const catalog = await Bun.file(path.join(import.meta.dir, "plugin/fixtures/models-dev-reasoning.json")).text()
-    const snapshots = await Effect.runPromise(ModelsDev.decodeSnapshot(catalog))
-    const sap = snapshots.find((item) => item.info.id === "sap-ai-core")
-    if (!sap) throw new Error("Missing SAP AI Core catalog entry")
-    expect(sap.info.settings?.baseURL).toBeUndefined()
-    for (const [id, packageName] of [
-      ["gemini-2.5-flash", "@jerome-benoit/sap-ai-provider-v2"],
-      ["amazon--nova-lite", "@jerome-benoit/sap-ai-provider"],
-    ]) {
-      const model = sap.models.find((item) => item.id === id)
-      if (!model) throw new Error(`Missing SAP AI Core model ${id}`)
-      expect(model.package ?? sap.info.package).toBe(Provider.aisdk(packageName))
-      expect(model.settings?.baseURL).toBeUndefined()
     }
   })
 

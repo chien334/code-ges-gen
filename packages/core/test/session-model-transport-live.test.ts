@@ -6,7 +6,8 @@ import {
   type ChannelObservation,
   type WebSocketChannelExchange,
 } from "@codevista/ai/internal"
-import { model as openai } from "@codevista/ai/providers/openai"
+import { OpenAIResponses } from "@codevista/ai/internal/protocols"
+import { Provider } from "@codevista/ai/providers"
 import { SessionModelTransport } from "@codevista/core/session/model-transport"
 import { WebSocketConstructor } from "@codevista/core/effect/websocket-constructor"
 import { Session } from "@codevista/schema/session"
@@ -14,6 +15,14 @@ import { Effect, Fiber, Layer, Stream } from "effect"
 import { Headers } from "effect/http"
 import { Socket } from "effect/socket"
 import { makeWebSocketServer, type WebSocketServerFixture, type WebSocketServerOptions } from "./lib/websocket-server"
+
+const responsesModel = Provider.entrypoint(
+  Provider.make({
+    id: "openai-compatible",
+    auth: Provider.apiKey([]),
+    apis: { language: OpenAIResponses.api },
+  }),
+)
 
 const sessionID = Session.ID.make("ses_live_websocket")
 
@@ -106,7 +115,7 @@ describe("SessionModelTransport local WebSocket server", () => {
         Effect.gen(function* () {
           const transport = yield* SessionModelTransport.Service
           const executor = transport.bind(sessionID)
-          const model = openai("gpt-5.2", {
+          const model = responsesModel("gpt-5.2", {
             baseURL: server.url.replace(/^ws/, "http").replace(/responses$/, ""),
             apiKey: "local",
           })
@@ -186,7 +195,7 @@ describe("SessionModelTransport local WebSocket server", () => {
         Effect.gen(function* () {
           const transport = yield* SessionModelTransport.Service
           const executor = transport.bind(sessionID)
-          const model = openai("gpt-5.2", {
+          const model = responsesModel("gpt-5.2", {
             baseURL: server.url.replace(/^ws/, "http").replace(/responses$/, ""),
             apiKey: "local",
           })

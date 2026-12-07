@@ -1,7 +1,8 @@
 import { expect } from "bun:test"
 import { AI, ai, Message } from "@codevista/ai/effect"
-import { openai } from "@codevista/ai/providers"
+import { Provider } from "@codevista/ai/providers"
 import { RequestExecutor, WebSocketTransport } from "@codevista/ai/internal"
+import { OpenAIResponses } from "@codevista/ai/internal/protocols"
 import { SessionModelTransport } from "@codevista/core/session/model-transport"
 import { WebSocketConstructor } from "@codevista/core/effect/websocket-constructor"
 import { Session } from "@codevista/schema/session"
@@ -9,6 +10,16 @@ import { Effect, Latch, Layer, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Socket } from "effect/socket"
 import { testEffect } from "./lib/effect"
+
+const responses = Provider.make({
+  id: "openai-compatible",
+  auth: Provider.apiKey([]),
+  apis: {
+    language: OpenAIResponses.api.with({
+      options: { native: { store: false, include: ["reasoning.encrypted_content"] } },
+    }),
+  },
+})
 
 const decodeBody = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 
@@ -84,7 +95,7 @@ for (const recovery of ["reconnect", "http-fallback", "ambiguous-send"] as const
           const channels = yield* SessionModelTransport.Service
           const options = { webSocket: channels.bind(Session.ID.make(`ses_compaction_${recovery}`)) }
           const first = ai.request({
-            model: openai({ apiKey: "fixture", baseURL: server.url.toString() }).model("fixture"),
+            model: responses({ apiKey: "fixture", baseURL: server.url.toString() }).model("fixture"),
             prompt: "first",
             native: { contextManagement: [{ type: "compaction", compactThreshold: 100000 }] },
           })

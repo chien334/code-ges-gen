@@ -456,26 +456,15 @@ function unresolvedProviderVariables(model: RuntimeInfo, baseURL: string) {
   })
 }
 
-const nativeCredentialSettings = (model: RuntimeInfo, specifier: string, credential: Credential.Value | undefined) => {
+const nativeCredentialSettings = (_model: RuntimeInfo, specifier: string, credential: Credential.Value | undefined) => {
   if (!credential) return {}
   if (credential.type === "key") return { apiKey: credential.key }
   if (credential.type === "oauth") return tokenSettings(specifier, credential.access)
-  // The Bedrock plugin projects the saved profile into settings; SigV4 keeps an ambient bearer token from taking over.
-  if (specifier.startsWith("@codevista/ai/providers/amazon-bedrock")) return { auth: "sigv4" }
-  // The Azure plugin's request hooks replace this with an Entra ID token from the Azure CLI; it only gets the
-  // request past the package's own credential check.
-  if (model.providerID === Provider.ID.azure) return tokenSettings(specifier, "azure-cli")
   return {}
 }
 
 const tokenSettings = (specifier: string, token: string) => {
-  if (specifier === "@codevista/ai/providers/anthropic" || specifier === "@codevista/ai/providers/anthropic-compatible")
-    return { authToken: token }
-  if (
-    specifier === "@codevista/ai/providers/google-vertex" ||
-    specifier.startsWith("@codevista/ai/providers/google-vertex/")
-  )
-    return { accessToken: token }
+  if (specifier === "@codevista/ai/providers/anthropic-compatible") return { authToken: token }
   return { apiKey: token }
 }
 
@@ -626,49 +615,20 @@ function hasConfiguredAuth(model: RuntimeInfo) {
 }
 
 const API_KEY_AUTH_PACKAGES: ReadonlySet<string> = new Set([
-  "@ai-sdk/openai",
-  "@ai-sdk/anthropic",
-  "@ai-sdk/cerebras",
-  "@ai-sdk/deepinfra",
   "@ai-sdk/openai-compatible",
-  "@ai-sdk/google",
-  "@ai-sdk/groq",
-  "@ai-sdk/mistral",
-  "@ai-sdk/togetherai",
-  "@ai-sdk/xai",
-  "@openrouter/ai-sdk-provider",
-  "@ai-sdk/azure",
-  "@codevista/ai/providers/openai",
-  "@codevista/ai/providers/anthropic",
   "@codevista/ai/providers/anthropic-compatible",
-  "@codevista/ai/providers/baseten",
-  "@codevista/ai/providers/cerebras",
-  "@codevista/ai/providers/cloudflare-ai-gateway",
-  "@codevista/ai/providers/cloudflare-workers-ai",
-  "@codevista/ai/providers/deepinfra",
-  "@codevista/ai/providers/deepseek",
-  "@codevista/ai/providers/fireworks",
   "@codevista/ai/providers/openai-compatible",
   "@codevista/ai/providers/openai-compatible/decisions",
-  "@codevista/ai/providers/google",
-  "@codevista/ai/providers/google/interactions",
-  "@codevista/ai/providers/groq",
-  "@codevista/ai/providers/mistral",
-  "@codevista/ai/providers/togetherai",
-  "@codevista/ai/providers/vercel-ai-gateway",
-  "@codevista/ai/providers/xai",
-  "@codevista/ai/providers/openrouter",
-  "@codevista/ai/providers/azure",
+  "@codevista/ai/providers/openai-compatible/embeddings",
+  "@codevista/ai/providers/openai-compatible/images",
+  "@codevista/ai/providers/openai-compatible/responses",
+  "@codevista/ai/providers/openai-compatible-responses",
 ])
 
 function usesAPIKeyAuth(packageName: string | undefined) {
   const name = Provider.packageName(packageName)
   if (name === undefined) return false
-  return (
-    API_KEY_AUTH_PACKAGES.has(name) ||
-    name.startsWith("@codevista/ai/providers/openai/") ||
-    name.startsWith("@codevista/ai/providers/azure/")
-  )
+  return API_KEY_AUTH_PACKAGES.has(name) || name.startsWith("@codevista/ai/providers/openai-compatible/")
 }
 
 export const node = makeLocationNode({

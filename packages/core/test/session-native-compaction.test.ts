@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { AI, LanguageModel, ToolDefinition, TextPart } from "@codevista/ai/effect"
 import { Api } from "@codevista/ai/internal"
-import { openai } from "@codevista/ai/providers"
+import { OpenAIResponses } from "@codevista/ai/internal/protocols"
+import { Provider } from "@codevista/ai/providers"
 import { Agent } from "@codevista/core/agent"
 import { Bus } from "@codevista/core/bus"
 import { Database } from "@codevista/core/database/database"
@@ -27,6 +28,12 @@ import { SessionStore } from "@codevista/core/session/store"
 import { LayerNode } from "@codevista/util/effect/layer-node"
 import { DateTime, Deferred, Effect, Fiber, Schema } from "effect"
 import { testEffect } from "./lib/effect"
+
+const responses = Provider.make({
+  id: "openai-compatible",
+  auth: Provider.apiKey([]),
+  apis: { language: OpenAIResponses.api },
+})
 
 const decode = (checkpoint: { readonly native: { readonly messages: unknown } }) =>
   Schema.decodeUnknownSync(SessionHistory.NativeWindow)(checkpoint.native.messages)
@@ -140,8 +147,9 @@ const setup = Effect.fnUntraced(function* (options: { endpoint?: boolean } = {})
         void server.stop(true)
       }),
   )
-  const native = openai({ apiKey: "fixture", baseURL: server.url.toString() }).model("gpt-5.4-mini")
+  const native = responses({ apiKey: "fixture", baseURL: server.url.toString() }).model("gpt-5.4-mini")
   const record = Api.record(native.api)
+  if (!record.compact?.endpoint) return yield* Effect.die("Missing compact.endpoint")
   const endpointOnly: Api.Language = { ...record, compact: { endpoint: record.compact.endpoint } }
   const model = SessionRunnerModel.resolved(endpoint ? LanguageModel.update(native, { api: endpointOnly }) : native, {
     capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
@@ -398,7 +406,7 @@ it.live("compaction hooks supply the summary instead of provider compaction", ()
 )
 
 test("retained user budget counts attachments and drops whole oldest messages", () => {
-  const model = SessionRunnerModel.resolved(openai().model("gpt-5.4-mini"), {
+  const model = SessionRunnerModel.resolved(responses().model("gpt-5.4-mini"), {
     capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
     cost: [],
     limit: { context: 200_000, output: 32_000 },

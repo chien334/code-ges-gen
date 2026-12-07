@@ -8,12 +8,9 @@ import { ConfigNormalize } from "@codevista/core/config/normalize"
 import { Integration } from "@codevista/core/integration"
 import { Model } from "@codevista/core/model"
 import { ModelResolver } from "@codevista/core/model-resolver"
+import { define } from "@codevista/plugin/effect/plugin"
 import { Plugin } from "@codevista/core/plugin"
 import { PluginHost } from "@codevista/core/plugin/host"
-import { AzurePlugin } from "@codevista/core/plugin/provider/azure"
-import { OpenAIPlugin } from "@codevista/core/plugin/provider/openai"
-import { PromptCacheKeyPlugin } from "@codevista/core/plugin/provider/prompt-cache-key"
-import { XAIPlugin } from "@codevista/core/plugin/provider/xai"
 import { Provider } from "@codevista/core/provider"
 import { withEnv } from "../fixture/env"
 import { testEffect } from "../lib/effect"
@@ -45,18 +42,22 @@ describe("ConfigProviderPlugin.Plugin", () => {
           info: decode({
             providers: {
               custom: {
-                package: "@codevista/ai/providers/openai/responses",
-                settings: { compaction: { type: "native" } },
+                package: "@codevista/ai/providers/anthropic-compatible",
+                settings: { baseURL: "https://example.com/v1", compaction: { type: "native" } },
                 models: {
                   native: {},
                   local: {
                     settings: { compaction: { type: "summary" } },
-                    package: "@codevista/ai/providers/openai/chat",
+                    package: "@codevista/ai/providers/openai-compatible",
                   },
-                  unsupported: { package: "@codevista/ai/providers/openai/chat" },
+                  unsupported: { package: "@codevista/ai/providers/openai-compatible" },
                 },
               },
-              default: { package: "@codevista/ai/providers/openai/chat", models: { chat: {} } },
+              default: {
+                package: "@codevista/ai/providers/openai-compatible",
+                settings: { baseURL: "https://example.com/v1" },
+                models: { chat: {} },
+              },
             },
           }),
         }),
@@ -69,7 +70,6 @@ describe("ConfigProviderPlugin.Plugin", () => {
       expect(local.settings?.compaction).toEqual({ type: "summary" })
       expect(defaultModel.settings?.compaction).toBeUndefined()
       expect((yield* providers.get(Provider.ID.make("custom")))?.settings?.compaction).toEqual({ type: "native" })
-      yield* ModelResolver.fromCatalogModel(native)
       yield* ModelResolver.fromCatalogModel(local)
       yield* ModelResolver.fromCatalogModel(defaultModel)
       expect(yield* ModelResolver.fromCatalogModel(unsupported).pipe(Effect.flip)).toMatchObject({
@@ -86,7 +86,7 @@ describe("ConfigProviderPlugin.Plugin", () => {
       const providerID = Provider.ID.make("proxy")
       yield* providers.transform((editor) => {
         editor.update(providerID, (provider) => {
-          provider.package = "@codevista/ai/providers/openai/chat"
+          provider.package = "@codevista/ai/providers/openai-compatible"
         })
         editor.models.update(providerID, Model.ID.make("catalog"), () => {})
       })
@@ -135,18 +135,17 @@ describe("ConfigProviderPlugin.Plugin", () => {
 
   it.effect("lets configured provider compatibility override built-in provider defaults", () =>
     Effect.gen(function* () {
-      const plugin = yield* Plugin.Service
       const providers = yield* Provider.Service
       const models = yield* Model.Service
       const providerID = Provider.ID.make("venice")
       yield* providers.transform((editor) => {
         editor.update(providerID, (provider) => {
           provider.package = "@codevista/ai/providers/openai-compatible"
+          provider.compatibility = { supportsPromptCacheKey: true }
         })
         editor.models.update(providerID, Model.ID.make("chat"), () => {})
         editor.models.update(providerID, Model.ID.make("keyed"), () => {})
       })
-      yield* PromptCacheKeyPlugin.effect(yield* PluginHost.make(plugin, "test"))
       expect(required(yield* models.get(providerID, Model.ID.make("chat"))).compatibility).toEqual({
         supportsPromptCacheKey: true,
       })
@@ -205,7 +204,8 @@ describe("ConfigProviderPlugin.Plugin", () => {
       const providerID = Provider.ID.make("proxy")
       yield* providers.transform((editor) => {
         editor.update(providerID, (provider) => {
-          provider.package = "@codevista/ai/providers/openai/chat"
+          provider.package = "@codevista/ai/providers/openai-compatible"
+          provider.settings = { baseURL: "https://proxy.test/v1" }
         })
         editor.models.update(providerID, Model.ID.make("catalog"), (model) => {
           model.compatibility = { maxTokensField: "max_tokens" }
@@ -297,51 +297,53 @@ describe("ConfigProviderPlugin.Plugin", () => {
     }),
   )
 
-  for (const builtin of [
-    { id: "openai", model: "gpt-5.6-sol", package: "@codevista/ai/providers/openai/responses", plugin: OpenAIPlugin },
-    { id: "xai", model: "grok-4.6", package: "@codevista/ai/providers/xai", plugin: XAIPlugin },
-    { id: "azure", model: "gpt-5.6-sol", package: "@codevista/ai/providers/azure/responses", plugin: AzurePlugin },
-    { id: "custom-azure", model: "deployment", package: "@codevista/ai/providers/azure/responses", plugin: AzurePlugin },
-  ]) {
-    it.live(`configured provider transport overrides ${builtin.id} defaults`, () =>
-      Effect.gen(function* () {
-        const providers = yield* Provider.Service
-        const models = yield* Model.Service
-        const plugin = yield* Plugin.Service
-        const host = yield* PluginHost.make(plugin, "test")
-        const providerID = Provider.ID.make(builtin.id)
-        const modelID = Model.ID.make(builtin.model)
-        yield* providers.transform((editor) => {
-          editor.update(providerID, (provider) => {
-            provider.activation = "enabled"
-            provider.package = builtin.package
-          })
-          editor.models.update(providerID, modelID, () => {})
+  it.live("configured provider transport overrides plugin defaults", () =>
+    Effect.gen(function* () {
+      const providers = yield* Provider.Service
+      const models = yield* Model.Service
+      const plugin = yield* Plugin.Service
+      const host = yield* PluginHost.make(plugin, "test")
+      const providerID = Provider.ID.make("custom")
+      const modelID = Model.ID.make("local-model")
+      yield* providers.transform((editor) => {
+        editor.update(providerID, (provider) => {
+          provider.activation = "enabled"
+          provider.package = "@codevista/ai/providers/openai-compatible/responses"
         })
-        yield* builtin.plugin.effect(host)
-        expect((yield* providers.get(providerID))?.settings?.transport).toBe("websocket")
-        expect((yield* models.get(providerID, modelID))?.settings?.transport).toBeUndefined()
-
-        yield* addPlugin([
-          new Document({
-            type: "document",
-            info: decode({
-              providers: {
-                [builtin.id]: {
-                  settings: { transport: "http" },
-                  models: { override: { modelID: builtin.model } },
-                },
-              },
-            }),
+        editor.models.update(providerID, modelID, () => {})
+      })
+      const transportDefault = define({
+        id: "test.provider.transport",
+        effect: (ctx) =>
+          ctx.provider.transform((editor) => {
+            editor.update(providerID, (provider) => {
+              provider.settings = { ...provider.settings, transport: "websocket" }
+            })
           }),
-        ])
+      })
+      yield* transportDefault.effect(host)
+      expect((yield* providers.get(providerID))?.settings?.transport).toBe("websocket")
+      expect((yield* models.get(providerID, modelID))?.settings?.transport).toBeUndefined()
 
-        expect((yield* providers.get(providerID))?.settings?.transport).toBe("http")
-        expect((yield* models.get(providerID, modelID))?.settings?.transport).toBeUndefined()
-        expect((yield* models.get(providerID, Model.ID.make("override")))?.settings?.transport).toBeUndefined()
-      }),
-    )
-  }
+      yield* addPlugin([
+        new Document({
+          type: "document",
+          info: decode({
+            providers: {
+              custom: {
+                settings: { transport: "http" },
+                models: { override: { modelID: "local-model" } },
+              },
+            },
+          }),
+        }),
+      ])
+
+      expect((yield* providers.get(providerID))?.settings?.transport).toBe("http")
+      expect((yield* models.get(providerID, modelID))?.settings?.transport).toBeUndefined()
+      expect((yield* models.get(providerID, Model.ID.make("override")))?.settings?.transport).toBeUndefined()
+    }),
+  )
 
   it.effect("adds key auth for custom providers without env credentials", () =>
     Effect.gen(function* () {
@@ -836,7 +838,7 @@ describe("ConfigProviderPlugin.Plugin", () => {
       ])
 
       const model = required(yield* models.get(Provider.ID.make("custom"), Model.ID.make("claude")))
-      expect(model.package).toBe("@codevista/ai/providers/anthropic")
+      expect(model.package).toBe("@codevista/ai/providers/anthropic-compatible")
       expect(model.variants.map((variant) => variant.id)).toEqual([
         Model.VariantID.make("low"),
         Model.VariantID.make("medium"),
@@ -902,15 +904,15 @@ describe("ConfigProviderPlugin.Plugin", () => {
     Effect.gen(function* () {
       const providers = yield* Provider.Service
       const models = yield* Model.Service
-      const providerID = Provider.ID.make("bedrock")
-      const modelID = Model.ID.make("anthropic.claude-opus-5-5")
+      const providerID = Provider.ID.make("custom")
+      const modelID = Model.ID.make("gpt-oss")
       yield* providers.transform((editor) => {
         editor.models.update(providerID, modelID, (model) => {
-          model.package = "@codevista/ai/providers/amazon-bedrock"
+          model.package = "@codevista/ai/providers/openai-compatible"
           model.variants = [
             {
               id: Model.VariantID.make("high"),
-              body: { additionalModelRequestFields: { output_config: { effort: "high" } } },
+              settings: { reasoningEffort: "high" },
             },
           ]
         })
@@ -920,17 +922,21 @@ describe("ConfigProviderPlugin.Plugin", () => {
           type: "document",
           info: decode({
             providers: {
-              bedrock: { models: { [modelID]: { package: "@codevista/ai/providers/amazon-bedrock/mantle" } } },
+              custom: { models: { [modelID]: { package: "@codevista/ai/providers/openai-compatible/responses" } } },
             },
           }),
         }),
       ])
 
       const model = required(yield* models.get(providerID, modelID))
-      expect(model.package).toBe("@codevista/ai/providers/amazon-bedrock/mantle/messages")
+      expect(model.package).toBe("@codevista/ai/providers/openai-compatible/responses")
       expect(model.variants.find((variant) => variant.id === "high")).toEqual({
         id: Model.VariantID.make("high"),
-        settings: { effort: "high", thinking: { type: "adaptive", display: "summarized" } },
+        settings: {
+          reasoningEffort: "high",
+          reasoningSummary: "auto",
+          include: ["reasoning.encrypted_content"],
+        },
       })
     }),
   )
@@ -939,11 +945,11 @@ describe("ConfigProviderPlugin.Plugin", () => {
     Effect.gen(function* () {
       const providers = yield* Provider.Service
       const models = yield* Model.Service
-      const providerID = Provider.ID.make("bedrock")
-      const modelID = Model.ID.make("anthropic.claude-plain")
+      const providerID = Provider.ID.make("custom")
+      const modelID = Model.ID.make("plain-model")
       yield* providers.transform((editor) => {
         editor.models.update(providerID, modelID, (model) => {
-          model.package = "@codevista/ai/providers/amazon-bedrock"
+          model.package = "@codevista/ai/providers/openai-compatible"
         })
       })
       yield* addPlugin([
@@ -951,7 +957,7 @@ describe("ConfigProviderPlugin.Plugin", () => {
           type: "document",
           info: decode({
             providers: {
-              bedrock: { models: { [modelID]: { package: "@codevista/ai/providers/amazon-bedrock/mantle" } } },
+              custom: { models: { [modelID]: { package: "@codevista/ai/providers/openai-compatible/responses" } } },
             },
           }),
         }),
@@ -987,14 +993,6 @@ describe("ConfigProviderPlugin.Plugin", () => {
                     capabilities: { reasoning: { supported: true, budget: { min: 1024 } } },
                     limit: { output: 64_000 },
                   },
-                  "gemini-3.1-pro": {
-                    package: "aisdk:@ai-sdk/google",
-                    capabilities: { reasoning: { supported: true, effort: ["low", "high"] } },
-                  },
-                  "magistral-medium": {
-                    package: "aisdk:@ai-sdk/mistral",
-                    capabilities: { reasoning: { supported: true, effort: ["low", "high"] } },
-                  },
                   fixed: { capabilities: { reasoning: { supported: true } } },
                   plain: { capabilities: { reasoning: { supported: false } } },
                 },
@@ -1017,31 +1015,13 @@ describe("ConfigProviderPlugin.Plugin", () => {
         },
       ])
       const gpt = required(yield* models.get(providerID, Model.ID.make("gpt")))
-      expect(gpt.package).toBe("@codevista/ai/providers/openai")
+      expect(gpt.package).toBe("@codevista/ai/providers/openai-compatible/responses")
       expect(gpt.variants).toEqual(effort.variants)
       const claude = required(yield* models.get(providerID, Model.ID.make("claude-sonnet-4-5")))
-      expect(claude.package).toBe("@codevista/ai/providers/anthropic")
+      expect(claude.package).toBe("@codevista/ai/providers/anthropic-compatible")
       expect(claude.variants).toEqual([
         { id: Model.VariantID.make("high"), settings: { thinking: { type: "enabled", budgetTokens: 16_000 } } },
         { id: Model.VariantID.make("max"), settings: { thinking: { type: "enabled", budgetTokens: 31_999 } } },
-      ])
-      const gemini = required(yield* models.get(providerID, Model.ID.make("gemini-3.1-pro")))
-      expect(gemini.package).toBe("@codevista/ai/providers/google")
-      expect(gemini.variants).toEqual([
-        {
-          id: Model.VariantID.make("low"),
-          settings: { thinkingConfig: { includeThoughts: true, thinkingLevel: "low" } },
-        },
-        {
-          id: Model.VariantID.make("high"),
-          settings: { thinkingConfig: { includeThoughts: true, thinkingLevel: "high" } },
-        },
-      ])
-      const magistral = required(yield* models.get(providerID, Model.ID.make("magistral-medium")))
-      expect(magistral.package).toBe("@codevista/ai/providers/mistral")
-      expect(magistral.variants).toEqual([
-        { id: Model.VariantID.make("low"), settings: { reasoningEffort: "low" } },
-        { id: Model.VariantID.make("high"), settings: { reasoningEffort: "high" } },
       ])
       expect(required(yield* models.get(providerID, Model.ID.make("fixed"))).variants).toEqual([])
       expect(required(yield* models.get(providerID, Model.ID.make("plain"))).variants).toEqual([])

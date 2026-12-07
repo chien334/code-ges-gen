@@ -1,7 +1,8 @@
 import { expect } from "bun:test"
 import { AI, ai, Message } from "@codevista/ai/effect"
 import { RequestExecutor } from "@codevista/ai/internal"
-import { model as openai } from "@codevista/ai/providers/openai"
+import { OpenAIResponses } from "@codevista/ai/internal/protocols"
+import { Provider } from "@codevista/ai/providers"
 import { SessionModelTransport } from "../src/session/model-transport"
 import { WebSocketConstructor } from "../src/effect/websocket-constructor"
 import { Session } from "@codevista/schema/session"
@@ -9,6 +10,18 @@ import { Effect, Layer, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { testEffect } from "./lib/effect"
 import { makeWebSocketServer } from "./lib/websocket-server"
+
+const openai = Provider.entrypoint(
+  Provider.make({
+    id: "openai-compatible",
+    auth: Provider.apiKey([]),
+    apis: {
+      language: OpenAIResponses.api.with({
+        options: { native: { store: false, include: ["reasoning.encrypted_content"] } },
+      }),
+    },
+  }),
+)
 
 const runtime = Layer.mergeAll(
   AI.layer.pipe(Layer.provide(RequestExecutor.layer), Layer.provide(FetchHttpClient.layer)),
