@@ -1,0 +1,19 @@
+{
+  "Blocked opening path outside the current workspace: {0}": "Đã chặn mở đường dẫn nằm ngoài workspace hiện tại: {0}",
+  "CodeVista Diff: {0}": "CodeVista So sánh: {0}",
+  "CodeVista binary not found. Install the CodeVista CLI or set \"codevista.binaryPath\" in settings.": "Không tìm thấy tệp thực thi CodeVista. Hãy cài đặt CodeVista CLI hoặc cấu hình \"codevista.binaryPath\" trong phần cài đặt.",
+  "CodeVista server restarted.": "Đã khởi động lại máy chủ CodeVista.",
+  "Copied to clipboard.": "Đã sao chép vào bộ nhớ tạm.",
+  "Failed to restart CodeVista server: {0}": "Không thể khởi động lại máy chủ CodeVista: {0}",
+  "Invalid CodeVista server URL: {0}": "URL máy chủ CodeVista không hợp lệ: {0}",
+  "No active CodeVista sidebar or terminal found. Open CodeVista first.": "Không có thanh bên hoặc terminal CodeVista nào đang mở. Hãy mở CodeVista trước.",
+  "No diff payload provided. Open a diff from the CodeVista sidebar or pass before/after content.": "Không có dữ liệu so sánh. Hãy mở Diff từ thanh bên CodeVista hoặc truyền nội dung trước/sau.",
+  "No errors or warnings found to send to CodeVista.": "Không tìm thấy lỗi hoặc cảnh báo nào để gửi tới CodeVista.",
+  "Open CodeVista": "Mở CodeVista",
+  "Open Settings": "Mở Cài đặt",
+  "Open Sidebar": "Mở thanh bên",
+  "Open a workspace folder before opening files from CodeVista.": "Hãy mở một thư mục workspace trước khi mở tệp từ CodeVista.",
+  "Select a file inside the current workspace to add its reference.": "Hãy chọn một tệp thuộc workspace hiện tại để chèn đường dẫn.",
+  "Started CodeVista ACP server in terminal.": "Đã khởi động máy chủ CodeVista ACP trong terminal.",
+  "Unable to open file \"{0}\": {1}": "Không thể mở tệp \"{0}\": {1}"
+}
