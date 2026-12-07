@@ -70,7 +70,7 @@ function makeModel(input: {
     api: {
       id: input.id,
       url: `https://api.${input.providerID}.example/v1`,
-      npm: `@codevista/ai/providers/${input.providerID}`,
+      npm: "@codevista/ai/providers/openai-compatible",
     },
     name: input.name,
     family: input.id,

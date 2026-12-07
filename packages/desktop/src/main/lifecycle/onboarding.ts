@@ -1,7 +1,6 @@
 import { app } from "electron"
-import { Effect, Exit, FileSystem, Option, Path, Predicate } from "effect"
+import { Effect, Exit, FileSystem, Path } from "effect"
 import { scoped } from "../native/logging"
-import { hasExistingAppState } from "../storage/install-state"
 import { FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY } from "../storage/keys"
 import { getStore } from "../storage/store"
 import { nativeT } from "../native/translations"
@@ -25,35 +24,15 @@ const dispatch = (event: MainOnboardingEvent) => {
   return next.commands
 }
 
-export const initializeFirstLaunchOnboarding = Effect.fn("Onboarding.initialize")(function* (userDataPath: string) {
+export const initializeFirstLaunchOnboarding = Effect.fn("Onboarding.initialize")(function* (_userDataPath: string) {
+  // Local-only mode skips cloud/account onboarding prompts on first launch.
   const store = getStore()
-  const current = store.get(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY)
-
-  if (Predicate.isBoolean(current)) {
-    dispatch({ type: "initialized", complete: current })
-
-    return current
+  if (store.get(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY) !== true) {
+    store.set(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY, true)
   }
+  dispatch({ type: "initialized", complete: true })
 
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const names = (yield* fs.exists(userDataPath)) ? yield* fs.readDirectory(userDataPath) : []
-
-  const entries = yield* Effect.forEach(
-    names,
-    Effect.fnUntraced(function* (name) {
-      const info = yield* fs.stat(path.join(userDataPath, name)).pipe(Effect.option)
-
-      return { name, directory: Option.isSome(info) && info.value.type === "Directory" }
-    }),
-    { concurrency: "unbounded" },
-  )
-
-  const complete = hasExistingAppState(entries)
-  store.set(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY, complete)
-  dispatch({ type: "initialized", complete })
-
-  return complete
+  return true
 })
 
 export const isFirstLaunchOnboardingPending = Effect.fn("Onboarding.isPending")(function* () {
