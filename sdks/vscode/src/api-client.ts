@@ -7,7 +7,9 @@ import {
 } from "./server.js";
 import type { GatewayAuthReason, GatewayStatus, SseConnectionState } from "./workbench-types.js";
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+export const DIFF_REQUEST_TIMEOUT_MS = 60_000;
+export const LONG_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_SSE_MIN_BACKOFF_MS = 500;
 const DEFAULT_SSE_MAX_BACKOFF_MS = 8_000;
 const MAX_ERROR_BODY_BYTES = 8 * 1024;
@@ -659,6 +661,7 @@ export class CodeVistaApiClient {
   private readonly getAllowedHostsFn: () => readonly string[];
   private readonly getAuthHeaderFn: () => string | undefined;
   private readonly requestTimeoutMs: number;
+  private readonly hasCustomTimeout: boolean;
   private readonly sseReconnectMinMs: number;
   private readonly sseReconnectMaxMs: number;
 
@@ -666,9 +669,23 @@ export class CodeVistaApiClient {
     this.getBaseUrlFn = options.getBaseUrl ?? (() => options.baseUrl);
     this.getAllowedHostsFn = options.getAllowedHosts ?? (() => options.allowedHosts ?? []);
     this.getAuthHeaderFn = options.getAuthHeader ?? (() => undefined);
-    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.hasCustomTimeout = typeof options.requestTimeoutMs === "number" && options.requestTimeoutMs > 0;
+    this.requestTimeoutMs = this.hasCustomTimeout ? options.requestTimeoutMs! : DEFAULT_REQUEST_TIMEOUT_MS;
     this.sseReconnectMinMs = options.sseReconnectMinMs ?? DEFAULT_SSE_MIN_BACKOFF_MS;
     this.sseReconnectMaxMs = options.sseReconnectMaxMs ?? DEFAULT_SSE_MAX_BACKOFF_MS;
+  }
+
+  public getEffectiveTimeoutMs(kind: "default" | "diff" | "long" = "default"): number {
+    if (this.hasCustomTimeout) {
+      return this.requestTimeoutMs;
+    }
+    if (kind === "long") {
+      return Math.max(this.requestTimeoutMs, LONG_REQUEST_TIMEOUT_MS);
+    }
+    if (kind === "diff") {
+      return Math.max(this.requestTimeoutMs, DIFF_REQUEST_TIMEOUT_MS);
+    }
+    return this.requestTimeoutMs;
   }
 
   public async getInfo(signal?: AbortSignal): Promise<RawServerInfo> {
@@ -1108,6 +1125,7 @@ export class CodeVistaApiClient {
       `/api/vcs/diff${buildQueryString(params)}`,
       undefined,
       signal,
+      this.getEffectiveTimeoutMs("diff"),
     );
     return res.data;
   }
@@ -1413,6 +1431,7 @@ export class CodeVistaApiClient {
       `/api/session/${encodeURIComponent(sessionID)}/compact`,
       options ?? {},
       signal,
+      this.getEffectiveTimeoutMs("long"),
     );
     return res.data;
   }
@@ -1507,18 +1526,30 @@ export class CodeVistaApiClient {
     return res.data;
   }
 
-  public async sendPrompt(sessionID: string, input: SendPromptInput, signal?: AbortSignal): Promise<unknown> {
+  public async sendPrompt(
+    sessionID: string,
+    input: SendPromptInput,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<unknown> {
     const res = await this.requestJson<{ readonly data: unknown }>(
       "POST",
       `/api/session/${encodeURIComponent(sessionID)}/prompt`,
       input,
       signal,
+      timeoutMs ?? this.getEffectiveTimeoutMs("long"),
     );
     return res.data;
   }
 
   public async runCommand(sessionID: string, input: RunCommandInput, signal?: AbortSignal): Promise<void> {
-    await this.requestNoContent("POST", `/api/session/${encodeURIComponent(sessionID)}/command`, input, signal);
+    await this.requestNoContent(
+      "POST",
+      `/api/session/${encodeURIComponent(sessionID)}/command`,
+      input,
+      signal,
+      this.getEffectiveTimeoutMs("long"),
+    );
   }
 
   public async runSessionCommand(sessionID: string, input: RunCommandInput, signal?: AbortSignal): Promise<void> {
@@ -1536,6 +1567,7 @@ export class CodeVistaApiClient {
       `/api/session/${encodeURIComponent(sessionID)}/shell`,
       { command, ...(id ? { id } : {}) },
       signal,
+      this.getEffectiveTimeoutMs("long"),
     );
   }
 
@@ -1558,6 +1590,7 @@ export class CodeVistaApiClient {
       `/api/session/${encodeURIComponent(sessionID)}/generate`,
       { prompt },
       signal,
+      this.getEffectiveTimeoutMs("long"),
     );
     return res.data;
   }
@@ -1582,6 +1615,7 @@ export class CodeVistaApiClient {
       `/api/session/${encodeURIComponent(sessionID)}/diff${buildQueryString(params)}`,
       undefined,
       signal,
+      this.getEffectiveTimeoutMs("diff"),
     );
     return res.data;
   }
@@ -1618,7 +1652,13 @@ export class CodeVistaApiClient {
     params.set("sanitize", sanitize ? "true" : "false");
     const res = await this.requestJson<{
       readonly data: { readonly info: RawSessionInfo; readonly messages: readonly RawSessionMessage[] };
-    }>("GET", `/api/experimental/session/${encodeURIComponent(sessionID)}/export${buildQueryString(params)}`, undefined, signal);
+    }>(
+      "GET",
+      `/api/experimental/session/${encodeURIComponent(sessionID)}/export${buildQueryString(params)}`,
+      undefined,
+      signal,
+      this.getEffectiveTimeoutMs("diff"),
+    );
     return res.data;
   }
 
@@ -1947,12 +1987,24 @@ export class CodeVistaApiClient {
     }
   }
 
-  private async requestNoContent(method: string, apiPath: string, body?: unknown, signal?: AbortSignal): Promise<void> {
-    await this.performRequest(method, apiPath, body, signal);
+  private async requestNoContent(
+    method: string,
+    apiPath: string,
+    body?: unknown,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<void> {
+    await this.performRequest(method, apiPath, body, signal, timeoutMs);
   }
 
-  private async requestJson<T>(method: string, apiPath: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const raw = await this.performRequest(method, apiPath, body, signal);
+  private async requestJson<T>(
+    method: string,
+    apiPath: string,
+    body?: unknown,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<T> {
+    const raw = await this.performRequest(method, apiPath, body, signal, timeoutMs);
     if (!raw.trim()) {
       throw new CodeVistaApiError(200, apiPath, `Expected JSON response from ${apiPath}, got empty body.`);
     }
@@ -1968,10 +2020,17 @@ export class CodeVistaApiClient {
     }
   }
 
-  private performRequest(method: string, apiPath: string, body?: unknown, signal?: AbortSignal): Promise<string> {
+  private performRequest(
+    method: string,
+    apiPath: string,
+    body?: unknown,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<string> {
     if (signal?.aborted) {
       return Promise.reject(new CodeVistaApiError(0, apiPath, `Request aborted for ${apiPath}.`));
     }
+    const effectiveTimeoutMs = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs : this.requestTimeoutMs;
 
     let resolved: { readonly targetUrl: URL; readonly baseOrigin: string; readonly authHeader?: string };
     try {
@@ -2017,7 +2076,7 @@ export class CodeVistaApiClient {
         resolved.targetUrl,
         {
           method,
-          timeout: this.requestTimeoutMs,
+          timeout: effectiveTimeoutMs,
           headers,
         },
         (res) => {
@@ -2113,7 +2172,13 @@ export class CodeVistaApiClient {
         finished = true;
         cleanupAbort();
         req?.destroy();
-        reject(new CodeVistaApiError(0, apiPath, `${method} ${apiPath} timed out after ${this.requestTimeoutMs}ms.`));
+        reject(
+          new CodeVistaApiError(
+            0,
+            apiPath,
+            `${method} ${apiPath} timed out after ${effectiveTimeoutMs}ms. Try again or refresh the workbench if the server is busy.`,
+          ),
+        );
       });
 
       req.on("error", (err) => {

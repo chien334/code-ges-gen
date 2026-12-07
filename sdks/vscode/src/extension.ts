@@ -452,19 +452,30 @@ export function activate(context: vscode.ExtensionContext) {
     },
   );
 
+  const WORKSPACE_COUNTERS_DEBOUNCE_MS = 350;
+  let workspaceCountersTimer: ReturnType<typeof setTimeout> | undefined;
   const pushWorkspaceCounters = () => {
     workbenchController.updateWorkspaceStats({
       activeDiagnosticsCount: countWorkspaceDiagnostics(),
       openEditorsCount: countOpenEditors(),
     });
   };
+  const scheduleWorkspaceCounters = () => {
+    if (workspaceCountersTimer) {
+      clearTimeout(workspaceCountersTimer);
+    }
+    workspaceCountersTimer = setTimeout(() => {
+      workspaceCountersTimer = undefined;
+      pushWorkspaceCounters();
+    }, WORKSPACE_COUNTERS_DEBOUNCE_MS);
+  };
   pushWorkspaceCounters();
 
   const diagListener = vscode.languages.onDidChangeDiagnostics(() => {
-    pushWorkspaceCounters();
+    scheduleWorkspaceCounters();
   });
   const tabsListener = vscode.window.tabGroups.onDidChangeTabs(() => {
-    pushWorkspaceCounters();
+    scheduleWorkspaceCounters();
   });
   const configListener = vscode.workspace.onDidChangeConfiguration((event) => {
     if (event.affectsConfiguration("codevista.enableCodeLens")) {
@@ -1180,6 +1191,14 @@ export function activate(context: vscode.ExtensionContext) {
     codeActionRegistration,
     diagListener,
     tabsListener,
+    {
+      dispose: () => {
+        if (workspaceCountersTimer) {
+          clearTimeout(workspaceCountersTimer);
+          workspaceCountersTimer = undefined;
+        }
+      },
+    },
     configListener,
     openSidebarDisposable,
     openEditorPanelDisposable,

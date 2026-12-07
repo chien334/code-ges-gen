@@ -79,6 +79,8 @@ interface StreamingPartEntry {
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_HISTORY_ITEMS = 50;
+const STREAM_RENDER_INTERVAL_MS = 80;
+const MAX_TOOL_INPUT_PREVIEW_CHARS = 8_000;
 const INSPECTOR_TABS: readonly InspectorTab[] = ["changes", "tasks", "artifacts", "skills", "mcp", "schedule"];
 
 const vscode: VsCodeApi<PersistedState> =
@@ -152,6 +154,17 @@ const expandedDetails = new Set<string>();
 const permissionNotes = new Map<string, string>();
 const formValues = new Map<string, Record<string, unknown>>();
 const partDomMap = new Map<string, StreamingPartEntry>();
+const renderedMessages = new Map<string, { sig: string; node: HTMLElement }>();
+const dirtyStreamEntries = new Set<string>();
+let streamFlushTimer: number | undefined;
+let scrollScheduled = false;
+let showingWelcome = false;
+let lastWelcomeKey = "";
+let lastStreamSignature = "";
+let lastFocusStripKey = "";
+let lastInlineCardsKey = "";
+let lastInspectorRenderKey = "";
+let lastChipsLocale: ResolvedLocale | undefined;
 
 let rootEl!: HTMLElement;
 let headerBrandEl!: HTMLElement;
@@ -197,6 +210,7 @@ let modelBtnText!: HTMLElement;
 let approvalBtn!: HTMLButtonElement;
 let approvalBtnText!: HTMLElement;
 let ctxMeterBtn!: HTMLButtonElement;
+let stopBtn!: HTMLButtonElement;
 let sendBtn!: HTMLButtonElement;
 let floatingMenuEl!: HTMLElement;
 let inspectorEl!: HTMLElement;
@@ -1292,9 +1306,17 @@ function renderFocusStrip(): void {
   const snap = state.snapshot;
   const s = S();
   if (!snap || (!snap.focusText && snap.steps.length === 0)) {
-    focusStripDetails.hidden = true;
+    if (lastFocusStripKey !== "hidden") {
+      lastFocusStripKey = "hidden";
+      focusStripDetails.hidden = true;
+    }
     return;
   }
+  const focusKey = `${currentLocale()}|${snap.running ? 1 : 0}|${snap.focusText ?? ""}|${snap.steps.map((st) => `${st.status}:${st.title}`).join("|")}`;
+  if (focusKey === lastFocusStripKey) {
+    return;
+  }
+  lastFocusStripKey = focusKey;
   focusStripDetails.hidden = false;
   focusStripDetails.open = expandedDetails.has("focus-strip");
 
@@ -1496,7 +1518,12 @@ function renderToolPartCard(messageId: string, part: MessageToolPart): HTMLDetai
   }
   if (part.input && Object.keys(part.input).length > 0) {
     body.appendChild(el("div", "cv-section-title", s.toolInput));
-    body.appendChild(el("pre", "cv-pre-compact", JSON.stringify(part.input, null, 2)));
+    const rawInput = JSON.stringify(part.input, null, 2);
+    const previewInput =
+      rawInput.length > MAX_TOOL_INPUT_PREVIEW_CHARS
+        ? `${rawInput.slice(0, MAX_TOOL_INPUT_PREVIEW_CHARS)}\n… [truncated ${rawInput.length - MAX_TOOL_INPUT_PREVIEW_CHARS} chars]`
+        : rawInput;
+    body.appendChild(el("pre", "cv-pre-compact", previewInput));
   }
   if (part.errorText) {
     body.appendChild(el("div", "cv-section-title", s.toolError));
@@ -1667,21 +1694,188 @@ function renderMessageArticle(msg: WorkbenchMessage): HTMLElement {
   return article;
 }
 
+function purgeMessageStreamState(messageId: string): void {
+  const prefix = `${messageId}:`;
+  for (const key of Array.from(partDomMap.keys())) {
+    if (key.startsWith(prefix)) {
+      partDomMap.delete(key);
+    }
+  }
+  for (const key of Array.from(dirtyStreamEntries.values())) {
+    if (key.startsWith(prefix)) {
+      dirtyStreamEntries.delete(key);
+    }
+  }
+}
+
+function computeMessageSignature(
+  msg: WorkbenchMessage,
+  locale: ResolvedLocale,
+  activeSessionId: string | undefined,
+): string {
+  const textSig = `${msg.text.length}:${msg.text.slice(0, 24)}:${msg.text.slice(-32)}`;
+  const partsSig = msg.parts
+    ? msg.parts
+        .map((part) => {
+          if (part.kind === "tool") {
+            const inputKeys = part.input ? Object.keys(part.input).length : 0;
+            return `t:${part.id}:${part.name}:${part.status}:${part.completedAt ?? ""}:${part.outputText?.length ?? 0}:${part.errorText?.length ?? 0}:${inputKeys}`;
+          }
+          if (part.kind === "reasoning") {
+            return `r:${part.ordinal}:${part.text.length}:${part.text.slice(-24)}:${part.completedAt ?? ""}`;
+          }
+          return `x:${part.ordinal}:${part.text.length}:${part.text.slice(0, 16)}:${part.text.slice(-24)}`;
+        })
+        .join("|")
+    : "";
+  return [
+    locale,
+    activeSessionId ?? "",
+    msg.id,
+    msg.role,
+    msg.streaming ? "1" : "0",
+    msg.completedAt ?? "",
+    msg.errorText ?? "",
+    msg.shellCommand ?? "",
+    msg.shellStatus ?? "",
+    msg.shellExit ?? "",
+    msg.compactionStatus ?? "",
+    msg.attachments?.length ?? 0,
+    textSig,
+    partsSig,
+  ].join("\u0001");
+}
+
+function flushDirtyStreamEntries(): void {
+  if (streamFlushTimer !== undefined) {
+    window.clearTimeout(streamFlushTimer);
+    streamFlushTimer = undefined;
+  }
+  if (dirtyStreamEntries.size === 0) {
+    return;
+  }
+  const mdOptions = getMarkdownOptions();
+  for (const key of Array.from(dirtyStreamEntries.values())) {
+    const entry = partDomMap.get(key);
+    if (!entry) {
+      continue;
+    }
+    if (entry.kind === "reasoning") {
+      entry.container.textContent = entry.text;
+      if (entry.summaryMeta) {
+        entry.summaryMeta.textContent = `${entry.text.length} ch`;
+      }
+    } else {
+      entry.container.replaceChildren(renderMarkdown(entry.text, mdOptions));
+    }
+  }
+  dirtyStreamEntries.clear();
+
+  if (state.autoScrollPinned) {
+    scrollToBottom();
+  }
+}
+
+function scheduleStreamFlush(): void {
+  if (streamFlushTimer !== undefined) {
+    return;
+  }
+  streamFlushTimer = window.setTimeout(() => {
+    streamFlushTimer = undefined;
+    flushDirtyStreamEntries();
+  }, STREAM_RENDER_INTERVAL_MS);
+}
+
 function renderStream(): void {
   const snap = state.snapshot;
-  partDomMap.clear();
-  streamEl.replaceChildren();
+  const locale = currentLocale();
 
   if (!snap || snap.messages.length === 0) {
-    streamEl.appendChild(renderWelcomeView());
+    const welcomeKey = `${locale}|${snap?.workspaceName ?? ""}|${snap?.models.length ?? -1}`;
+    if (showingWelcome && welcomeKey === lastWelcomeKey) {
+      return;
+    }
+    if (streamFlushTimer !== undefined) {
+      window.clearTimeout(streamFlushTimer);
+      streamFlushTimer = undefined;
+    }
+    dirtyStreamEntries.clear();
+    partDomMap.clear();
+    renderedMessages.clear();
+    streamEl.replaceChildren(renderWelcomeView());
+    showingWelcome = true;
+    lastWelcomeKey = welcomeKey;
+    lastStreamSignature = "";
     return;
   }
 
-  for (const msg of snap.messages) {
-    streamEl.appendChild(renderMessageArticle(msg));
+  const activeSessionId = snap.activeSessionId;
+  const sigs = snap.messages.map((msg) => computeMessageSignature(msg, locale, activeSessionId));
+  const combinedSig = sigs.join("\u0002");
+
+  if (!showingWelcome && combinedSig === lastStreamSignature && dirtyStreamEntries.size === 0) {
+    return;
   }
 
-  if (state.autoScrollPinned) {
+  if (showingWelcome) {
+    streamEl.replaceChildren();
+    renderedMessages.clear();
+    partDomMap.clear();
+    showingWelcome = false;
+    lastWelcomeKey = "";
+  }
+
+  const nextIds = new Set<string>();
+  for (const msg of snap.messages) {
+    nextIds.add(msg.id);
+  }
+
+  for (const [oldId, cached] of Array.from(renderedMessages.entries())) {
+    if (!nextIds.has(oldId)) {
+      cached.node.remove();
+      renderedMessages.delete(oldId);
+      purgeMessageStreamState(oldId);
+    }
+  }
+
+  // Remove any untracked nodes left over in streamEl (e.g. welcome banner).
+  for (const child of Array.from(streamEl.children)) {
+    const msgId = (child as HTMLElement).dataset?.messageId;
+    if (!msgId || !nextIds.has(msgId)) {
+      child.remove();
+    }
+  }
+
+  let mutated = false;
+  for (let i = 0; i < snap.messages.length; i += 1) {
+    const msg = snap.messages[i];
+    const sig = sigs[i];
+    const cached = renderedMessages.get(msg.id);
+
+    if (cached && cached.sig === sig) {
+      const currentAtIndex = streamEl.children[i];
+      if (currentAtIndex !== cached.node) {
+        streamEl.insertBefore(cached.node, currentAtIndex ?? null);
+        mutated = true;
+      }
+      continue;
+    }
+
+    purgeMessageStreamState(msg.id);
+    const freshNode = renderMessageArticle(msg);
+    if (cached && cached.node.parentElement === streamEl) {
+      streamEl.replaceChild(freshNode, cached.node);
+    } else {
+      const refNode = streamEl.children[i] ?? null;
+      streamEl.insertBefore(freshNode, refNode);
+    }
+    renderedMessages.set(msg.id, { sig, node: freshNode });
+    mutated = true;
+  }
+
+  lastStreamSignature = combinedSig;
+
+  if (mutated && state.autoScrollPinned) {
     scrollToBottom();
   }
 }
@@ -1693,21 +1887,31 @@ function applyStreamDelta(
   ordinal: number,
   delta: string,
 ): void {
-  if (!state.snapshot || state.snapshot.activeSessionId !== sessionID) {
+  if (!state.snapshot || state.snapshot.activeSessionId !== sessionID || !delta) {
     return;
   }
 
-  const welcome = streamEl.querySelector(".cv-welcome");
-  if (welcome) {
-    welcome.remove();
+  if (showingWelcome) {
+    streamEl.replaceChildren();
+    renderedMessages.clear();
+    partDomMap.clear();
+    showingWelcome = false;
+    lastWelcomeKey = "";
   }
 
-  let article = streamEl.querySelector<HTMLElement>(`article[data-message-id="${CSS.escape(messageID)}"]`);
-  if (!article) {
+  let cached = renderedMessages.get(messageID);
+  let article: HTMLElement | null = cached?.node ?? null;
+  if (!article || article.parentElement !== streamEl) {
     article = el("article", "cv-msg cv-msg-assistant");
     article.dataset.messageId = messageID;
     streamEl.appendChild(article);
+    cached = { sig: "", node: article };
+    renderedMessages.set(messageID, cached);
+  } else if (cached) {
+    // Mark cached signature stale so the next snapshot reconciles cleanly once streaming finishes.
+    cached.sig = "";
   }
+  lastStreamSignature = "";
 
   const key = `${messageID}:${kind}:${ordinal}`;
   let entry = partDomMap.get(key);
@@ -1740,34 +1944,44 @@ function applyStreamDelta(
   }
 
   entry.text += delta;
-  if (entry.kind === "reasoning") {
-    entry.container.textContent = entry.text;
-    if (entry.summaryMeta) {
-      entry.summaryMeta.textContent = `${entry.text.length} ch`;
-    }
-  } else {
-    entry.container.replaceChildren(renderMarkdown(entry.text, getMarkdownOptions()));
-  }
-
-  if (state.autoScrollPinned) {
-    scrollToBottom();
-  }
+  dirtyStreamEntries.add(key);
+  scheduleStreamFlush();
 }
 
 function scrollToBottom(): void {
+  if (scrollScheduled) {
+    return;
+  }
+  scrollScheduled = true;
   window.requestAnimationFrame(() => {
+    scrollScheduled = false;
     streamEl.scrollTop = streamEl.scrollHeight;
   });
 }
 
 function renderInlineCards(): void {
-  inlineCardsEl.replaceChildren();
   const snap = state.snapshot;
   const s = S();
   if (!snap) {
-    inlineCardsEl.hidden = true;
+    if (lastInlineCardsKey !== "empty") {
+      lastInlineCardsKey = "empty";
+      inlineCardsEl.replaceChildren();
+      inlineCardsEl.hidden = true;
+    }
     return;
   }
+
+  const inlineKey = JSON.stringify([
+    currentLocale(),
+    snap.permissions.map((p) => [p.id, p.action, p.message, p.resources]),
+    snap.forms.map((f) => [f.id, f.title, f.fields.length]),
+    snap.workflowGate ?? null,
+  ]);
+  if (inlineKey === lastInlineCardsKey) {
+    return;
+  }
+  lastInlineCardsKey = inlineKey;
+  inlineCardsEl.replaceChildren();
 
   for (const perm of snap.permissions) {
     inlineCardsEl.appendChild(renderPermissionCard(perm, s));
@@ -2078,21 +2292,19 @@ function syncComposerControls(): void {
   }
 
   const running = snap?.running ?? false;
-  sendBtn.replaceChildren();
-  if (running) {
-    sendBtn.dataset.mode = "stop";
-    sendBtn.disabled = false;
-    sendBtn.title = s.stopGeneration;
-    sendBtn.setAttribute("aria-label", s.stopGeneration);
-    sendBtn.appendChild(createIcon("stop", 14));
-  } else {
-    sendBtn.dataset.mode = "send";
-    const hasContent = state.draft.trim().length > 0 || state.attachments.length > 0;
-    sendBtn.disabled = !hasContent || (snap?.server.status !== undefined && snap.server.status !== "ready");
-    sendBtn.title = s.sendPrompt;
-    sendBtn.setAttribute("aria-label", s.sendPrompt);
-    sendBtn.appendChild(createIcon("send", 14));
-  }
+  const gatewayLocked = Boolean(snap?.gateway?.requireAuth && !snap.gateway.authenticated);
+  const serverReady = snap?.server.status === undefined || snap.server.status === "ready";
+  const hasContent = state.draft.trim().length > 0 || state.attachments.length > 0;
+
+  stopBtn.hidden = !running;
+  stopBtn.disabled = !running;
+  stopBtn.title = s.stopGeneration;
+  stopBtn.setAttribute("aria-label", s.stopGeneration);
+
+  sendBtn.dataset.mode = "send";
+  sendBtn.disabled = !hasContent || !serverReady || gatewayLocked;
+  sendBtn.title = s.sendPrompt;
+  sendBtn.setAttribute("aria-label", s.sendPrompt);
 }
 
 function computeContextTokensUsed(): number {
@@ -2129,8 +2341,10 @@ function prefillDraft(text: string, submit = false, focus = true): void {
 
 function submitComposer(): void {
   const snap = state.snapshot;
-  if (snap?.running) {
-    post({ type: "interruptSession", sessionID: snap.activeSessionId });
+  if (snap?.server.status !== undefined && snap.server.status !== "ready") {
+    return;
+  }
+  if (snap?.gateway?.requireAuth && !snap.gateway.authenticated) {
     return;
   }
 
@@ -2452,10 +2666,12 @@ function setInspectorState(open: boolean, tab?: InspectorTab): void {
   if (tab) {
     state.activeTab = tab;
   }
+  lastInspectorRenderKey = "";
   persistState();
   syncInspectorLayout();
   renderInspectorTabContent();
   syncHeaderStates();
+  post({ type: "inspectorState", open: state.inspectorOpen, tab: state.activeTab });
   if (state.inspectorOpen) {
     post({ type: "refreshInspector", tab: state.activeTab });
   }
@@ -2560,6 +2776,43 @@ function renderPresetCard(preset: MaintenancePresetInfo, s: WorkbenchStrings): H
   return row;
 }
 
+function computeInspectorTabKey(snap: WorkbenchSnapshot | undefined): string {
+  const locale = currentLocale();
+  if (!snap) {
+    return `${locale}|${state.activeTab}|empty`;
+  }
+  switch (state.activeTab) {
+    case "changes": {
+      const activeSession = getActiveSession();
+      return [
+        locale,
+        "changes",
+        activeSession?.id ?? "",
+        activeSession?.hasPendingRevert ? "1" : "0",
+        snap.vcsBranch ?? "",
+        snap.sessionDiffs.map((d) => `${d.file}:${d.status}:${d.additions}:${d.deletions}`).join("|"),
+        snap.vcsDiffs.map((d) => `${d.file}:${d.status}:${d.additions}:${d.deletions}`).join("|"),
+      ].join("\u0001");
+    }
+    case "tasks": {
+      const childIds = snap.sessions
+        .filter((item) => item.parentID === snap.activeSessionId)
+        .map((c) => `${c.id}:${c.title}:${c.outcome ?? ""}`)
+        .join("|");
+      const jobIds = snap.jobs.map((j) => `${j.id}:${j.status}:${j.title}`).join("|");
+      return `${locale}|tasks|${childIds}|${jobIds}`;
+    }
+    case "artifacts":
+      return `${locale}|artifacts|${snap.artifacts.map((a) => `${a.id}:${a.title}:${a.createdAt ?? 0}`).join("|")}`;
+    case "skills":
+      return `${locale}|skills|${snap.workflowProfile}|${state.agentsRosterOpen ? 1 : 0}|${snap.skills.length}|${snap.agents.length}`;
+    case "mcp":
+      return `${locale}|mcp|${snap.mcpServers.map((m) => `${m.name}:${m.status}:${m.error ?? ""}`).join("|")}`;
+    case "schedule":
+      return `${locale}|schedule|${snap.gateRunning ? 1 : 0}|${snap.lastGate?.ranAt ?? 0}|${snap.automations.map((a) => `${a.id}:${a.status}:${a.runCount}`).join("|")}|${snap.stats?.prompts ?? 0}:${snap.stats?.steps ?? 0}`;
+  }
+}
+
 function renderInspectorTabContent(): void {
   const snap = state.snapshot;
   const s = S();
@@ -2567,6 +2820,11 @@ function renderInspectorTabContent(): void {
   if (!activePanel) {
     return;
   }
+  const nextKey = computeInspectorTabKey(snap);
+  if (nextKey === lastInspectorRenderKey) {
+    return;
+  }
+  lastInspectorRenderKey = nextKey;
   const inner = activePanel.inner;
   inner.replaceChildren();
 
@@ -2915,7 +3173,11 @@ function renderAll(): void {
   renderFocusStrip();
   renderStream();
   renderInlineCards();
-  renderComposerChips();
+  const locale = currentLocale();
+  if (locale !== lastChipsLocale) {
+    lastChipsLocale = locale;
+    renderComposerChips();
+  }
   syncComposerControls();
   syncInspectorLayout();
   if (state.inspectorOpen) {
@@ -3135,8 +3397,21 @@ function mountShell(): void {
   });
   pillsRight.appendChild(ctxMeterBtn);
 
+  stopBtn = el("button", "cv-stop-btn");
+  stopBtn.type = "button";
+  stopBtn.hidden = true;
+  stopBtn.appendChild(createIcon("stop", 13));
+  stopBtn.addEventListener("click", () => {
+    const snap = state.snapshot;
+    if (snap?.running) {
+      post({ type: "interruptSession", sessionID: snap.activeSessionId });
+    }
+  });
+  pillsRight.appendChild(stopBtn);
+
   sendBtn = el("button", "cv-send-btn");
   sendBtn.type = "button";
+  sendBtn.appendChild(createIcon("send", 14));
   sendBtn.addEventListener("click", submitComposer);
   pillsRight.appendChild(sendBtn);
 
@@ -3503,6 +3778,27 @@ function handleHostMessage(message: HostToWorkbenchMessage): void {
 
   if (message.type === "notification") {
     showToast(message.message, message.level);
+    return;
+  }
+
+  if (message.type === "promptFailed") {
+    let restored = false;
+    if (!state.draft.trim() && message.text) {
+      state.draft = message.text;
+      textareaEl.value = message.text;
+      autoResizeTextarea();
+      restored = true;
+    }
+    if (state.attachments.length === 0 && message.attachments && message.attachments.length > 0) {
+      state.attachments = [...message.attachments];
+      renderComposerChips();
+      restored = true;
+    }
+    if (restored) {
+      persistState();
+      syncComposerControls();
+      textareaEl.focus();
+    }
   }
 }
 
@@ -3545,8 +3841,10 @@ if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => {
     mountShell();
     post({ type: "webviewReady" });
+    post({ type: "inspectorState", open: state.inspectorOpen, tab: state.activeTab });
   });
 } else {
   mountShell();
   post({ type: "webviewReady" });
+  post({ type: "inspectorState", open: state.inspectorOpen, tab: state.activeTab });
 }

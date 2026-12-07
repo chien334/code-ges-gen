@@ -148,7 +148,15 @@ function classifyToken(token: string): string | undefined {
   return "tok-keyword";
 }
 
+const MAX_HIGHLIGHT_CHARS = 20_000;
+const MAX_MARKDOWN_CHARS = 80_000;
+const MAX_INLINE_DEPTH = 6;
+
 function highlightCodeInto(codeEl: HTMLElement, code: string): void {
+  if (code.length > MAX_HIGHLIGHT_CHARS) {
+    codeEl.textContent = code;
+    return;
+  }
   TOKEN_RE.lastIndex = 0;
   let lastIndex = 0;
   let match: RegExpExecArray | null = TOKEN_RE.exec(code);
@@ -157,6 +165,9 @@ function highlightCodeInto(codeEl: HTMLElement, code: string): void {
       codeEl.appendChild(document.createTextNode(code.slice(lastIndex, match.index)));
     }
     const token = match[0];
+    if (token.length === 0) {
+      break;
+    }
     const cls = classifyToken(token);
     if (cls) {
       const span = document.createElement("span");
@@ -299,18 +310,32 @@ function appendTextWithBareFileRefs(parent: Node, text: string, options: Markdow
   }
 }
 
-const INLINE_RE =
-  /(`[^`]+`|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\n]+\*|_[^_\n]+_)/g;
+// Never share a stateful `/g` RegExp instance across recursive `renderInlineInto` calls:
+// resetting `.lastIndex = 0` inside recursion causes the outer `while` loop to re-match
+// the exact same token forever, freezing the webview renderer thread.
+const INLINE_RE_SOURCE =
+  "(`[^`]+`|\\[[^\\]]+\\]\\([^)]+\\)|\\*\\*(?:(?!\\*\\*)[^\\n])+\\*\\*|(?<![A-Za-z0-9])__(?:(?!__)[^\\n])+__(?![A-Za-z0-9])|~~(?:(?!~~)[^\\n])+~~|\\*[^*\\n]+\\*|(?<![A-Za-z0-9])_[^_\\n]+_(?![A-Za-z0-9]))";
 
-function renderInlineInto(parent: Node, text: string, options: MarkdownRenderOptions): void {
-  INLINE_RE.lastIndex = 0;
+function renderInlineInto(parent: Node, text: string, options: MarkdownRenderOptions, depth = 0): void {
+  if (!text) {
+    return;
+  }
+  if (depth >= MAX_INLINE_DEPTH) {
+    appendTextWithBareFileRefs(parent, text, options);
+    return;
+  }
+
+  const inlineRe = new RegExp(INLINE_RE_SOURCE, "g");
   let lastIndex = 0;
-  let match: RegExpExecArray | null = INLINE_RE.exec(text);
+  let match: RegExpExecArray | null = inlineRe.exec(text);
   while (match !== null) {
+    const token = match[0];
+    if (token.length === 0 || match.index < lastIndex) {
+      break;
+    }
     if (match.index > lastIndex) {
       appendTextWithBareFileRefs(parent, text.slice(lastIndex, match.index), options);
     }
-    const token = match[0];
     if (token.startsWith("`") && token.endsWith("`")) {
       const inner = token.slice(1, -1);
       const ref = options.onOpenFile ? parseFileReference(inner) : undefined;
@@ -352,24 +377,25 @@ function renderInlineInto(parent: Node, text: string, options: MarkdownRenderOpt
       (token.startsWith("__") && token.endsWith("__"))
     ) {
       const strong = document.createElement("strong");
-      renderInlineInto(strong, token.slice(2, -2), options);
+      renderInlineInto(strong, token.slice(2, -2), options, depth + 1);
       parent.appendChild(strong);
     } else if (token.startsWith("~~") && token.endsWith("~~")) {
       const del = document.createElement("del");
-      renderInlineInto(del, token.slice(2, -2), options);
+      renderInlineInto(del, token.slice(2, -2), options, depth + 1);
       parent.appendChild(del);
     } else if (
       (token.startsWith("*") && token.endsWith("*")) ||
       (token.startsWith("_") && token.endsWith("_"))
     ) {
       const em = document.createElement("em");
-      renderInlineInto(em, token.slice(1, -1), options);
+      renderInlineInto(em, token.slice(1, -1), options, depth + 1);
       parent.appendChild(em);
     } else {
       parent.appendChild(document.createTextNode(token));
     }
     lastIndex = match.index + token.length;
-    match = INLINE_RE.exec(text);
+    inlineRe.lastIndex = lastIndex;
+    match = inlineRe.exec(text);
   }
   if (lastIndex < text.length) {
     appendTextWithBareFileRefs(parent, text.slice(lastIndex), options);
@@ -417,6 +443,13 @@ function isBlockBoundary(line: string, nextLine: string | undefined): boolean {
 export function renderMarkdown(markdown: string, options: MarkdownRenderOptions = {}): DocumentFragment {
   const frag = document.createDocumentFragment();
   if (!markdown) {
+    return frag;
+  }
+  if (markdown.length > MAX_MARKDOWN_CHARS) {
+    const pre = document.createElement("pre");
+    pre.className = "cv-pre-compact";
+    pre.textContent = markdown;
+    frag.appendChild(pre);
     return frag;
   }
 

@@ -9,7 +9,10 @@ import { fileURLToPath } from "node:url";
 import {
   CodeVistaApiClient,
   CodeVistaApiError,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  DIFF_REQUEST_TIMEOUT_MS,
   isGatewayAuthRequiredError,
+  LONG_REQUEST_TIMEOUT_MS,
   parseSseChunk,
   SseStreamParser,
 } from "../src/api-client.js";
@@ -40,13 +43,15 @@ import {
   validateServerUrl,
 } from "../src/server.js";
 import { WORKBENCH_STRINGS } from "../src/webview/i18n.js";
-import { parseFileReference, sanitizeLinkHref } from "../src/webview/markdown.js";
+import { parseFileReference, renderMarkdown, sanitizeLinkHref } from "../src/webview/markdown.js";
 import {
   extractDeviceUserCode,
   extractProgressSteps,
   extractWorkflowGate,
   isSafeExternalHttpUrl,
   MAINTENANCE_PRESETS,
+  MAX_DIFF_PATCH_CHARS,
+  MAX_TOOL_OUTPUT_CHARS,
   mergeSlashCommands,
   normalizeMessages,
   parseSlashInput,
@@ -1291,6 +1296,331 @@ describe("Managed Gateway auth & environment integration", () => {
       expect(gatewayEvents.length).toBeGreaterThanOrEqual(3);
     } finally {
       gwSub.dispose();
+      controller.dispose();
+      sseRes?.end();
+      await manager.stop();
+      manager.dispose();
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+});
+
+describe("Webview performance, markdown safety, timeout & draft recovery regressions", () => {
+  test("renderMarkdown handles bold/italic/nested formatting without infinite loop and guards huge inputs", () => {
+    interface MiniNode {
+      readonly tagName: string;
+      className: string;
+      textContent: string;
+      readonly children: MiniNode[];
+      appendChild(child: MiniNode): MiniNode;
+      setAttribute(name: string, value: string): void;
+      addEventListener(): void;
+    }
+    const makeNode = (tagName: string, initialText = ""): MiniNode => {
+      const node: MiniNode = {
+        tagName,
+        className: "",
+        textContent: initialText,
+        children: [],
+        appendChild(child: MiniNode) {
+          if (child.tagName === "#fragment") {
+            this.children.push(...child.children);
+          } else {
+            this.children.push(child);
+          }
+          return child;
+        },
+        setAttribute() {},
+        addEventListener() {},
+      };
+      return node;
+    };
+    const collectText = (node: MiniNode): string =>
+      node.children.length === 0 ? node.textContent : node.children.map(collectText).join("");
+    const collectTags = (node: MiniNode, out: string[] = []): string[] => {
+      out.push(node.tagName);
+      for (const child of node.children) {
+        collectTags(child, out);
+      }
+      return out;
+    };
+
+    const prevDocument = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = {
+      createDocumentFragment: () => makeNode("#fragment"),
+      createElement: (tag: string) => makeNode(tag.toLowerCase()),
+      createTextNode: (text: string) => makeNode("#text", text),
+    };
+
+    try {
+      const startedAt = Date.now();
+      const frag = renderMarkdown(
+        "Hello **bold** and *italic* and ~~strike~~ and **nested *emphasis* bold** with foo_bar_baz!",
+      ) as unknown as MiniNode;
+      const elapsedMs = Date.now() - startedAt;
+
+      expect(elapsedMs).toBeLessThan(250);
+      expect(collectText(frag)).toBe("Hello bold and italic and strike and nested emphasis bold with foo_bar_baz!");
+      const tags = collectTags(frag);
+      expect(tags).toContain("strong");
+      expect(tags).toContain("em");
+      expect(tags).toContain("del");
+
+      // Snake-case identifiers must NOT be turned into <em> tags
+      const snakeFrag = renderMarkdown("Check foo_bar_baz and a_b_c values") as unknown as MiniNode;
+      expect(collectTags(snakeFrag)).not.toContain("em");
+
+      // Huge markdown (>80KB) falls back fast without blocking the main thread
+      const hugeStart = Date.now();
+      const hugeFrag = renderMarkdown(`**bold** ${"x".repeat(90_000)}`) as unknown as MiniNode;
+      expect(Date.now() - hugeStart).toBeLessThan(250);
+      expect(collectTags(hugeFrag)).toContain("pre");
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDocument;
+    }
+  });
+
+  test("CodeVistaApiClient uses tiered timeouts for prompt/diff calls and honors custom override", async () => {
+    const defaultClient = new CodeVistaApiClient({ baseUrl: "http://127.0.0.1:1" });
+    expect(defaultClient.getEffectiveTimeoutMs("default")).toBe(DEFAULT_REQUEST_TIMEOUT_MS);
+    expect(defaultClient.getEffectiveTimeoutMs("diff")).toBe(DIFF_REQUEST_TIMEOUT_MS);
+    expect(defaultClient.getEffectiveTimeoutMs("long")).toBe(LONG_REQUEST_TIMEOUT_MS);
+    expect(LONG_REQUEST_TIMEOUT_MS).toBeGreaterThan(DEFAULT_REQUEST_TIMEOUT_MS);
+
+    const customClient = new CodeVistaApiClient({ baseUrl: "http://127.0.0.1:1", requestTimeoutMs: 500 });
+    expect(customClient.getEffectiveTimeoutMs("long")).toBe(500);
+
+    const slowServer = http.createServer((req, res) => {
+      const timer = setTimeout(() => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { ok: true } }));
+      }, 160);
+      timer.unref();
+    });
+    await new Promise<void>((resolve) => slowServer.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = slowServer.address() as AddressInfo;
+
+    try {
+      const fastFailClient = new CodeVistaApiClient({
+        baseUrl: `http://127.0.0.1:${port}`,
+        requestTimeoutMs: 60,
+      });
+      await expect(fastFailClient.sendPrompt("ses_1", { text: "hi" })).rejects.toThrow(/timed out after 60ms/i);
+      const res = await fastFailClient.sendPrompt("ses_1", { text: "hi" }, undefined, 1_000);
+      expect(res).toEqual({ ok: true });
+    } finally {
+      await new Promise<void>((resolve) => slowServer.close(() => resolve()));
+    }
+  });
+
+  test("WorkbenchController deduplicates workspace stats, batches streamDelta, gates VCS diff, truncates payloads, and restores draft on prompt error", async () => {
+    let sseRes: http.ServerResponse | undefined;
+    let vcsDiffCalls = 0;
+    const hugeToolOutput = "A".repeat(MAX_TOOL_OUTPUT_CHARS + 5_000);
+    const hugePatch = `--- a/big.ts\n+++ b/big.ts\n@@ -1,1 +1,2 @@\n line1\n+${"B".repeat(MAX_DIFF_PATCH_CHARS + 4_000)}\n`;
+
+    const mockServer = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (reqUrl.pathname === "/api/event") {
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+        res.write(": ok\n\n");
+        sseRes = res;
+        return;
+      }
+      if (reqUrl.pathname === "/api/info") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ version: "2.4.5", pid: 1 }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/config") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify([]));
+        return;
+      }
+      if (reqUrl.pathname === "/api/gateway/status") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            configured: false,
+            authenticated: true,
+            requireAuth: false,
+            lockProviders: false,
+            allowDeviceFlow: true,
+            managed: false,
+            models: [],
+          }),
+        );
+        return;
+      }
+      if (reqUrl.pathname === "/api/session" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "ses_perf", title: "Perf", time: { created: 1, updated: 1 } }] }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_perf") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { id: "ses_perf", title: "Perf", time: { created: 1, updated: 1 } } }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_perf/message") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: "m1",
+                type: "assistant",
+                time: { created: 10, completed: 20 },
+                content: [
+                  {
+                    type: "tool",
+                    id: "tool_1",
+                    name: "read",
+                    state: { status: "completed", content: [{ type: "text", text: hugeToolOutput }] },
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (reqUrl.pathname === "/api/vcs/diff") {
+        vcsDiffCalls += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: [{ file: "big.ts", status: "modified", additions: 1, deletions: 0, patch: hugePatch }],
+          }),
+        );
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_perf/prompt" && req.method === "POST") {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: "Upstream temporary error" }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/vcs") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { branch: { current: "main" } } }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/active") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: {} }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/experimental/session/stats") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { sessions: 1, subagents: 0, prompts: 0, steps: 0, activeDays: 1 } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ data: [] }));
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = mockServer.address() as AddressInfo;
+    const serverUrl = `http://127.0.0.1:${port}`;
+
+    let openedDiffAfter = "";
+    const manager = new LocalServerManager({
+      extensionPath: "/tmp",
+      getConfig: () => ({
+        binaryPath: "",
+        serverUrl,
+        configPath: "",
+        locale: "en",
+        allowedHosts: [],
+        defaultMode: "sidebar",
+      }),
+      resolveBinaryPath: () => undefined,
+      buildEnv: () => ({}),
+      readinessTimeoutMs: 3_000,
+      pollIntervalMs: 50,
+    });
+
+    const controller = new WorkbenchController({
+      extensionPath: "/tmp",
+      serverManager: manager,
+      getConfig: () => ({
+        binaryPath: "",
+        serverUrl,
+        configPath: "",
+        locale: "en",
+        allowedHosts: [],
+        defaultMode: "sidebar",
+      }),
+      openDiff: async (req) => {
+        openedDiffAfter = req.after;
+      },
+    });
+
+    const received: Array<{ readonly type: string; readonly [k: string]: unknown }> = [];
+    const sinkSub = controller.attachSink((msg) => {
+      received.push(msg as unknown as { readonly type: string; readonly [k: string]: unknown });
+      return true;
+    });
+
+    try {
+      await manager.start();
+      await new Promise((resolve) => setTimeout(resolve, 220));
+
+      // 1. VCS diff must NOT be fetched while Changes inspector is closed
+      expect(vcsDiffCalls).toBe(0);
+
+      // 2. Giant tool output must be truncated in WorkbenchSnapshot
+      const firstTool = controller.getSnapshot().messages[0]?.parts?.[0];
+      expect(firstTool?.kind).toBe("tool");
+      if (firstTool?.kind === "tool") {
+        expect(firstTool.outputText?.length ?? 0).toBeLessThan(MAX_TOOL_OUTPUT_CHARS + 120);
+        expect(firstTool.outputText).toContain("truncated");
+      }
+
+      // 3. Repeated unchanged updateWorkspaceStats calls must emit 0 extra snapshots
+      received.length = 0;
+      controller.updateWorkspaceStats({ activeDiagnosticsCount: 0, openEditorsCount: 0 });
+      controller.updateWorkspaceStats({ activeDiagnosticsCount: 0, openEditorsCount: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      expect(received.filter((m) => m.type === "snapshot").length).toBe(0);
+
+      // 4. Rapid SSE stream deltas must coalesce into a single batched streamDelta message
+      received.length = 0;
+      for (let i = 0; i < 30; i += 1) {
+        sseRes?.write(
+          `data: ${JSON.stringify({
+            type: "session.text.delta",
+            data: { sessionID: "ses_perf", assistantMessageID: "msg_stream", ordinal: 0, delta: `t${i} ` },
+          })}\n\n`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 110));
+      const deltas = received.filter((m) => m.type === "streamDelta");
+      expect(deltas.length).toBeGreaterThanOrEqual(1);
+      expect(deltas.length).toBeLessThan(10);
+      expect(deltas.map((d) => String(d.delta)).join("")).toContain("t0 t1 ");
+
+      // 5. filesystem.changed while inspector closed must NOT call /api/vcs/diff
+      sseRes?.write(`data: ${JSON.stringify({ type: "filesystem.changed", data: {} })}\n\n`);
+      await new Promise((resolve) => setTimeout(resolve, 420));
+      expect(vcsDiffCalls).toBe(0);
+
+      // 6. Opening Changes inspector fetches diff, truncates snapshot patch, yet openPatchDiff opens full patch
+      await controller.handleWebviewMessage({ type: "refreshInspector", tab: "changes" });
+      expect(vcsDiffCalls).toBe(1);
+      const snapPatch = controller.getSnapshot().vcsDiffs[0]?.patch ?? "";
+      expect(snapPatch.length).toBeLessThan(MAX_DIFF_PATCH_CHARS + 120);
+      await controller.handleWebviewMessage({ type: "openPatchDiff", file: "big.ts", source: "vcs" });
+      expect(openedDiffAfter.length).toBeGreaterThan(MAX_DIFF_PATCH_CHARS);
+
+      // 7. Failed sendPrompt broadcasts promptFailed so webview can restore user's draft
+      received.length = 0;
+      await controller.handleWebviewMessage({ type: "sendPrompt", text: "Please keep my draft!" });
+      const failedMsg = received.find((m) => m.type === "promptFailed");
+      expect(failedMsg).toBeDefined();
+      expect(failedMsg?.text).toBe("Please keep my draft!");
+    } finally {
+      sinkSub.dispose();
       controller.dispose();
       sseRes?.end();
       await manager.stop();

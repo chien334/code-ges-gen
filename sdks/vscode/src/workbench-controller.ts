@@ -80,12 +80,27 @@ import type {
 import { WORKFLOW_QUICK_ITEMS as workflowQuickItems } from "./workflows.js";
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-const SNAPSHOT_DEBOUNCE_MS = 80;
-const REFRESH_COALESCE_MS = 120;
+const SNAPSHOT_DEBOUNCE_MS = 140;
+const REFRESH_COALESCE_MS = 350;
+const TOOL_PROGRESS_REFRESH_MS = 650;
+const VCS_DIFF_COOLDOWN_MS = 3_000;
+const STREAM_DELTA_FLUSH_MS = 48;
+const DEFAULT_MESSAGES_LIMIT = 100;
+export const MAX_TOOL_OUTPUT_CHARS = 12_000;
+export const MAX_DIFF_PATCH_CHARS = 24_000;
+export const MAX_DIFF_FILES = 120;
 const GATE_TIMEOUT_MS = 30_000;
 const GATEWAY_INTEGRATION_ID = "codevista-gateway";
 const GATEWAY_POLL_INTERVAL_MS = 1_500;
 const GATEWAY_POLL_MAX_DURATION_MS = 10 * 60 * 1_000;
+
+function truncateDisplayText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  const omitted = text.length - maxChars;
+  return `${text.slice(0, maxChars)}\n… [truncated ${omitted} chars for display]`;
+}
 
 export function isSafeExternalHttpUrl(rawUrl: string): boolean {
   try {
@@ -877,7 +892,8 @@ function normalizeAssistantParts(rawContent: unknown): {
         }
       }
 
-      const outputText = stateObj.content !== undefined ? formatContentBlocks(stateObj.content) : undefined;
+      const rawOutputText = stateObj.content !== undefined ? formatContentBlocks(stateObj.content) : undefined;
+      const outputText = rawOutputText ? truncateDisplayText(rawOutputText, MAX_TOOL_OUTPUT_CHARS) : undefined;
       const errorText = status === "error" ? formatErrorValue(stateObj.error) : undefined;
       const metadata = isRecord(stateObj.metadata) ? stateObj.metadata : undefined;
 
@@ -1026,7 +1042,7 @@ export function normalizeMessages(rawMessages: readonly RawSessionMessage[]): re
         role: "shell",
         createdAt,
         completedAt,
-        text: outputText,
+        text: outputText ? truncateDisplayText(outputText, MAX_TOOL_OUTPUT_CHARS) : "",
         shellCommand: typeof raw.command === "string" ? raw.command : undefined,
         shellStatus,
         shellExit: typeof raw.exit === "number" || typeof raw.exit === "string" ? raw.exit : undefined,
@@ -1584,6 +1600,20 @@ export function parseWorkbenchMessage(raw: unknown): WorkbenchToHostMessage | un
       }
       return undefined;
 
+    case "inspectorState":
+      if (
+        typeof raw.open === "boolean" &&
+        (raw.tab === "changes" ||
+          raw.tab === "tasks" ||
+          raw.tab === "artifacts" ||
+          raw.tab === "skills" ||
+          raw.tab === "mcp" ||
+          raw.tab === "schedule")
+      ) {
+        return { type: "inspectorState", open: raw.open, tab: raw.tab };
+      }
+      return undefined;
+
     case "setViewMode":
       if (raw.mode === "native" || raw.mode === "webui") {
         return { type: "setViewMode", mode: raw.mode };
@@ -1947,9 +1977,27 @@ export class WorkbenchController implements DisposableLike {
   private sseSub: DisposableLike | undefined;
   private snapshotDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   private refreshCoalesceTimer: ReturnType<typeof setTimeout> | undefined;
+  private streamDeltaFlushTimer: ReturnType<typeof setTimeout> | undefined;
   private gatewayPollTimer: ReturnType<typeof setInterval> | undefined;
   private activeGatewayAttemptId: string | undefined;
   private pendingRefreshFlags: RefreshScopeFlags = {};
+  private refreshInFlight = false;
+  private refreshAllPromise: Promise<void> | undefined;
+  private lastVcsDiffRefreshAt = 0;
+  private lastToolProgressRefreshAt = 0;
+  private inspectorOpen = false;
+  private activeInspectorTab: InspectorTab = "changes";
+  private readonly fullDiffPatches = new Map<string, string>();
+  private readonly pendingStreamDeltas = new Map<
+    string,
+    {
+      readonly sessionID: string;
+      readonly messageID: string;
+      readonly kind: "text" | "reasoning";
+      readonly ordinal: number;
+      delta: string;
+    }
+  >();
   private disposed = false;
 
   private snapshot: WorkbenchSnapshot;
@@ -2293,21 +2341,43 @@ export class WorkbenchController implements DisposableLike {
     readonly workspaceRoot?: string;
     readonly workspaceName?: string;
   }): void {
-    const nextLocale = update.locale ?? this.snapshot.locale;
-    this.updateSnapshot(
-      {
-        ...(update.activeDiagnosticsCount !== undefined
-          ? { activeDiagnosticsCount: update.activeDiagnosticsCount }
-          : {}),
-        ...(update.openEditorsCount !== undefined ? { openEditorsCount: update.openEditorsCount } : {}),
-        ...(update.workspaceRoot !== undefined ? { workspaceRoot: update.workspaceRoot } : {}),
-        ...(update.workspaceName !== undefined ? { workspaceName: update.workspaceName } : {}),
-        ...(update.locale !== undefined ? { locale: nextLocale } : {}),
-      },
-      true,
-    );
-    if (update.locale !== undefined) {
-      this.broadcast({ type: "localeChanged", locale: nextLocale });
+    const patch: MutablePatch<WorkbenchSnapshot> = {};
+    let changed = false;
+    let localeChanged = false;
+
+    if (
+      update.activeDiagnosticsCount !== undefined &&
+      update.activeDiagnosticsCount !== this.snapshot.activeDiagnosticsCount
+    ) {
+      patch.activeDiagnosticsCount = update.activeDiagnosticsCount;
+      changed = true;
+    }
+    if (update.openEditorsCount !== undefined && update.openEditorsCount !== this.snapshot.openEditorsCount) {
+      patch.openEditorsCount = update.openEditorsCount;
+      changed = true;
+    }
+    if (update.workspaceRoot !== undefined && update.workspaceRoot !== this.snapshot.workspaceRoot) {
+      patch.workspaceRoot = update.workspaceRoot;
+      changed = true;
+    }
+    if (update.workspaceName !== undefined && update.workspaceName !== this.snapshot.workspaceName) {
+      patch.workspaceName = update.workspaceName;
+      changed = true;
+    }
+    if (update.locale !== undefined && update.locale !== this.snapshot.locale) {
+      patch.locale = update.locale;
+      changed = true;
+      localeChanged = true;
+    }
+
+    if (!changed) {
+      return;
+    }
+
+    // Debounce noisy diagnostics/tab counter updates so large conversation snapshots are not flooded over IPC.
+    this.updateSnapshot(patch, localeChanged);
+    if (localeChanged && update.locale !== undefined) {
+      this.broadcast({ type: "localeChanged", locale: update.locale });
     }
   }
 
@@ -2495,8 +2565,25 @@ export class WorkbenchController implements DisposableLike {
     if (this.disposed || this.snapshot.server.status !== "ready") {
       return;
     }
+    if (this.refreshAllPromise) {
+      return this.refreshAllPromise;
+    }
+    const task = this.executeRefreshAll().finally(() => {
+      if (this.refreshAllPromise === task) {
+        this.refreshAllPromise = undefined;
+      }
+    });
+    this.refreshAllPromise = task;
+    return task;
+  }
+
+  private async executeRefreshAll(): Promise<void> {
+    if (this.disposed || this.snapshot.server.status !== "ready") {
+      return;
+    }
 
     const dir = this.snapshot.workspaceRoot;
+    const includeChangesDiff = this.isChangesInspectorVisible();
 
     const [
       infoRes,
@@ -2534,7 +2621,7 @@ export class WorkbenchController implements DisposableLike {
       this.api.listAutomations({ directory: dir }),
       this.api.listJobs(),
       this.api.getVcsInfo(dir),
-      this.api.getVcsDiff(dir, "working"),
+      includeChangesDiff ? this.api.getVcsDiff(dir, "working") : Promise.resolve(undefined),
       this.api.listPermissionRequests(dir),
       this.api.listForms(dir),
       this.api.getSessionStats(),
@@ -2622,6 +2709,7 @@ export class WorkbenchController implements DisposableLike {
 
     if (vcsDiffRes.status === "fulfilled" && Array.isArray(vcsDiffRes.value)) {
       patch.vcsDiffs = this.normalizeDiffs(vcsDiffRes.value, "vcs");
+      this.lastVcsDiffRefreshAt = Date.now();
     }
 
     if (permissionsRes.status === "fulfilled" && Array.isArray(permissionsRes.value)) {
@@ -2640,8 +2728,8 @@ export class WorkbenchController implements DisposableLike {
     if (nextActiveSessionId) {
       const [sessionDetailRes, messagesRes, diffRes, sessionPermsRes, sessionFormsRes] = await Promise.allSettled([
         this.api.getSession(nextActiveSessionId),
-        this.api.getSessionMessages(nextActiveSessionId, { limit: 200 }),
-        this.api.getSessionDiff(nextActiveSessionId),
+        this.api.getSessionMessages(nextActiveSessionId, { limit: DEFAULT_MESSAGES_LIMIT }),
+        includeChangesDiff ? this.api.getSessionDiff(nextActiveSessionId) : Promise.resolve(undefined),
         this.api.listSessionPermissions(nextActiveSessionId),
         this.api.listSessionForms(nextActiveSessionId),
       ]);
@@ -2692,11 +2780,18 @@ export class WorkbenchController implements DisposableLike {
       };
     }
 
-    if (!patch.activeModel && !this.snapshot.activeModel && defaultModelRes.status === "fulfilled" && defaultModelRes.value) {
-      patch.activeModel = {
-        id: defaultModelRes.value.modelID,
-        providerID: defaultModelRes.value.providerID,
-      };
+    if (!patch.activeModel && !this.snapshot.activeModel) {
+      if (defaultModelRes.status === "fulfilled" && defaultModelRes.value) {
+        patch.activeModel = {
+          id: defaultModelRes.value.modelID,
+          providerID: defaultModelRes.value.providerID,
+        };
+      } else if (patch.models && patch.models.length > 0) {
+        patch.activeModel = {
+          id: patch.models[0].modelID,
+          providerID: patch.models[0].providerID,
+        };
+      }
     }
 
     patch.activeDiagnosticsCount = this.options.getActiveDiagnosticsCount?.() ?? this.snapshot.activeDiagnosticsCount;
@@ -2728,8 +2823,16 @@ export class WorkbenchController implements DisposableLike {
 
         case "refreshInspector": {
           if (typeof msg.tab === "string") {
-            await this.refreshInspectorTab(msg.tab);
+            this.inspectorOpen = true;
+            this.activeInspectorTab = msg.tab;
+            await this.refreshInspectorTab(msg.tab, true);
           }
+          return;
+        }
+
+        case "inspectorState": {
+          this.inspectorOpen = msg.open;
+          this.activeInspectorTab = msg.tab;
           return;
         }
 
@@ -2789,7 +2892,9 @@ export class WorkbenchController implements DisposableLike {
             const matchedDiff = (msg.source === "session" ? this.snapshot.sessionDiffs : this.snapshot.vcsDiffs).find(
               (item) => item.file === msg.file,
             );
-            const patchText = typeof msg.patch === "string" ? msg.patch : matchedDiff?.patch ?? "";
+            const cachedFullPatch = this.fullDiffPatches.get(`${msg.source}:${msg.file}`);
+            const patchText =
+              cachedFullPatch ?? (typeof msg.patch === "string" ? msg.patch : matchedDiff?.patch ?? "");
             const { before, after } = reconstructDiffFromPatch(patchText, matchedDiff?.status);
             await this.options.openDiff({
               title: `${msg.file} (${msg.source})`,
@@ -2966,7 +3071,26 @@ export class WorkbenchController implements DisposableLike {
 
         case "sendPrompt": {
           if (typeof msg.text === "string") {
-            await this.dispatchUserPrompt(msg.text, msg.attachments, msg.agent, msg.model);
+            try {
+              await this.dispatchUserPrompt(msg.text, msg.attachments, msg.agent, msg.model);
+            } catch (error) {
+              if (isGatewayAuthRequiredError(error)) {
+                await this.handleGatewayAuthRequiredError(error);
+                return;
+              }
+              const safeMsg = this.redactErrorText(error);
+              this.options.log?.(`[workbench] Action "sendPrompt" failed: ${safeMsg}`);
+              this.broadcast({
+                type: "promptFailed",
+                text: msg.text,
+                ...(msg.attachments && msg.attachments.length > 0 ? { attachments: msg.attachments } : {}),
+                error: safeMsg,
+              });
+              this.notify("error", safeMsg);
+              if (this.snapshot.activeSessionId) {
+                this.scheduleRefresh({ messages: true });
+              }
+            }
           }
           return;
         }
@@ -3359,6 +3483,12 @@ export class WorkbenchController implements DisposableLike {
       clearTimeout(this.refreshCoalesceTimer);
       this.refreshCoalesceTimer = undefined;
     }
+    if (this.streamDeltaFlushTimer) {
+      clearTimeout(this.streamDeltaFlushTimer);
+      this.streamDeltaFlushTimer = undefined;
+    }
+    this.pendingStreamDeltas.clear();
+    this.fullDiffPatches.clear();
     for (const waiter of Array.from(this.inlineEditWaiters.values())) {
       waiter.reject(new Error("WorkbenchController disposed."));
     }
@@ -3441,7 +3571,10 @@ export class WorkbenchController implements DisposableLike {
     }
 
     this.updateSnapshot({ running: true }, true);
-    this.scheduleRefresh({ messages: true, sessions: true });
+    void this.refreshActiveSessionData(sessionId, { includeDiff: false }).catch((err) => {
+      this.options.log?.(`[workbench] Post-prompt refresh error: ${this.redactErrorText(err)}`);
+    });
+    this.scheduleRefresh({ sessions: true });
   }
 
   private async dispatchSlashCommand(
@@ -3766,7 +3899,11 @@ export class WorkbenchController implements DisposableLike {
     });
   }
 
-  private async refreshInspectorTab(tab: InspectorTab): Promise<void> {
+  private isChangesInspectorVisible(): boolean {
+    return this.inspectorOpen && this.activeInspectorTab === "changes";
+  }
+
+  private async refreshInspectorTab(tab: InspectorTab, immediate: boolean = false): Promise<void> {
     if (this.snapshot.server.status !== "ready") {
       return;
     }
@@ -3774,6 +3911,7 @@ export class WorkbenchController implements DisposableLike {
     const patch: MutablePatch<WorkbenchSnapshot> = {};
 
     if (tab === "changes") {
+      this.lastVcsDiffRefreshAt = Date.now();
       const [vcsInfoRes, vcsDiffRes, sessionDiffRes] = await Promise.allSettled([
         this.api.getVcsInfo(dir),
         this.api.getVcsDiff(dir, "working"),
@@ -3805,26 +3943,30 @@ export class WorkbenchController implements DisposableLike {
       patch.automations = this.normalizeAutomations(automations);
     }
 
-    this.updateSnapshot(patch, true);
+    this.updateSnapshot(patch, immediate);
   }
 
-  private async refreshSessionsList(): Promise<void> {
+  private async refreshSessionsList(immediate: boolean = false): Promise<void> {
     const res = await this.api.listSessions({ directory: this.snapshot.workspaceRoot, limit: 50, order: "desc" });
     const filtered = res.data
       .filter((raw) => !isEphemeralRawSession(raw, this.ephemeralSessionIds))
       .map(normalizeSession);
-    this.updateSnapshot({ sessions: filtered }, true);
+    this.updateSnapshot({ sessions: filtered }, immediate);
   }
 
-  private async refreshActiveSessionData(sessionID: string): Promise<void> {
+  private async refreshActiveSessionData(
+    sessionID: string,
+    options?: { readonly includeDiff?: boolean },
+  ): Promise<void> {
     if (this.disposed || this.snapshot.server.status !== "ready") {
       return;
     }
 
+    const includeDiff = options?.includeDiff ?? this.isChangesInspectorVisible();
     const [sessionRes, messagesRes, diffRes, activeRes] = await Promise.allSettled([
       this.api.getSession(sessionID),
-      this.api.getSessionMessages(sessionID, { limit: 200 }),
-      this.api.getSessionDiff(sessionID),
+      this.api.getSessionMessages(sessionID, { limit: DEFAULT_MESSAGES_LIMIT }),
+      includeDiff ? this.api.getSessionDiff(sessionID) : Promise.resolve(undefined),
       this.api.getActiveSessions(),
     ]);
 
@@ -3984,17 +4126,7 @@ export class WorkbenchController implements DisposableLike {
           typeof data.delta === "string"
         ) {
           const kind = event.type === "session.text.delta" ? "text" : "reasoning";
-          this.broadcast({
-            type: "streamDelta",
-            sessionID: data.sessionID,
-            messageID: data.assistantMessageID,
-            kind,
-            ordinal: data.ordinal,
-            delta: data.delta,
-          });
-          if (isActiveSession) {
-            this.applyStreamingDelta(data.assistantMessageID, kind, data.ordinal, data.delta);
-          }
+          this.enqueueStreamDelta(data.sessionID, data.assistantMessageID, kind, data.ordinal, data.delta);
         }
         return;
       }
@@ -4009,10 +4141,18 @@ export class WorkbenchController implements DisposableLike {
       case "session.status": {
         if (isActiveSession && isRecord(data.status) && typeof data.status.type === "string") {
           const isIdle = data.status.type === "idle";
-          this.updateSnapshot({ running: !isIdle }, false);
           if (isIdle) {
+            this.flushStreamDeltas(false);
             this.streamingDrafts.clear();
-            this.scheduleRefresh({ messages: true, sessions: true, vcsAndDiffs: true, stats: true });
+            this.updateSnapshot({ running: false }, false);
+            this.scheduleRefresh({
+              messages: true,
+              sessions: true,
+              ...(this.isChangesInspectorVisible() ? { vcsAndDiffs: true } : {}),
+              stats: true,
+            });
+          } else {
+            this.updateSnapshot({ running: true }, false);
           }
         }
         return;
@@ -4023,9 +4163,15 @@ export class WorkbenchController implements DisposableLike {
       case "session.execution.failed":
       case "session.execution.interrupted": {
         if (isActiveSession) {
+          this.flushStreamDeltas(false);
           this.streamingDrafts.clear();
           this.updateSnapshot({ running: false }, false);
-          this.scheduleRefresh({ messages: true, sessions: true, vcsAndDiffs: true, stats: true });
+          this.scheduleRefresh({
+            messages: true,
+            sessions: true,
+            ...(this.isChangesInspectorVisible() ? { vcsAndDiffs: true } : {}),
+            stats: true,
+          });
         } else {
           this.scheduleRefresh({ sessions: true });
         }
@@ -4035,7 +4181,11 @@ export class WorkbenchController implements DisposableLike {
       case "session.step.ended":
       case "session.step.failed": {
         if (isActiveSession) {
-          this.scheduleRefresh({ messages: true, vcsAndDiffs: true });
+          this.flushStreamDeltas(true);
+          this.scheduleRefresh({
+            messages: true,
+            ...(this.shouldScheduleVcsRefresh() ? { vcsAndDiffs: true } : {}),
+          });
         }
         return;
       }
@@ -4043,13 +4193,24 @@ export class WorkbenchController implements DisposableLike {
       case "session.text.ended":
       case "session.reasoning.ended": {
         if (isActiveSession && typeof data.assistantMessageID === "string") {
+          this.flushStreamDeltas(true);
           this.streamingDrafts.delete(data.assistantMessageID);
         }
         return;
       }
 
+      case "session.tool.progress": {
+        if (isActiveSession) {
+          const now = Date.now();
+          if (now - this.lastToolProgressRefreshAt >= TOOL_PROGRESS_REFRESH_MS) {
+            this.lastToolProgressRefreshAt = now;
+            this.scheduleRefresh({ messages: true });
+          }
+        }
+        return;
+      }
+
       case "session.tool.called":
-      case "session.tool.progress":
       case "session.tool.success":
       case "session.tool.failed":
       case "session.shell.started":
@@ -4059,7 +4220,11 @@ export class WorkbenchController implements DisposableLike {
       case "session.compaction.ended":
       case "session.compaction.failed": {
         if (isActiveSession) {
-          this.scheduleRefresh({ messages: true, vcsAndDiffs: true });
+          const mayTouchFiles = event.type === "session.tool.success" || event.type === "session.shell.ended";
+          this.scheduleRefresh({
+            messages: true,
+            ...(mayTouchFiles && this.shouldScheduleVcsRefresh() ? { vcsAndDiffs: true } : {}),
+          });
         }
         return;
       }
@@ -4145,14 +4310,21 @@ export class WorkbenchController implements DisposableLike {
 
       case "vcs.branch.updated": {
         if (typeof data.branch === "string" || data.branch === undefined) {
-          this.updateSnapshot({ vcsBranch: typeof data.branch === "string" ? data.branch : undefined }, false);
+          const nextBranch = typeof data.branch === "string" ? data.branch : undefined;
+          if (nextBranch !== this.snapshot.vcsBranch) {
+            this.updateSnapshot({ vcsBranch: nextBranch }, false);
+          }
         }
-        this.scheduleRefresh({ vcsAndDiffs: true });
+        if (this.shouldScheduleVcsRefresh()) {
+          this.scheduleRefresh({ vcsAndDiffs: true });
+        }
         return;
       }
 
       case "filesystem.changed": {
-        this.scheduleRefresh({ vcsAndDiffs: true });
+        if (this.shouldScheduleVcsRefresh()) {
+          this.scheduleRefresh({ vcsAndDiffs: true });
+        }
         return;
       }
 
@@ -4225,6 +4397,65 @@ export class WorkbenchController implements DisposableLike {
         waiter.resolve(waiter.accumulatedText);
       } else {
         waiter.reject(new Error("Failed to read inline edit completion result."));
+      }
+    }
+  }
+
+  private shouldScheduleVcsRefresh(): boolean {
+    return this.isChangesInspectorVisible() && Date.now() - this.lastVcsDiffRefreshAt >= VCS_DIFF_COOLDOWN_MS;
+  }
+
+  private enqueueStreamDelta(
+    sessionID: string,
+    messageID: string,
+    kind: "text" | "reasoning",
+    ordinal: number,
+    delta: string,
+  ): void {
+    if (!delta) {
+      return;
+    }
+    const key = `${sessionID}\0${messageID}\0${kind}\0${ordinal}`;
+    const existing = this.pendingStreamDeltas.get(key);
+    if (existing) {
+      existing.delta += delta;
+    } else {
+      this.pendingStreamDeltas.set(key, { sessionID, messageID, kind, ordinal, delta });
+    }
+    if (!this.streamDeltaFlushTimer) {
+      this.streamDeltaFlushTimer = setTimeout(() => {
+        this.streamDeltaFlushTimer = undefined;
+        this.flushStreamDeltas(true);
+      }, STREAM_DELTA_FLUSH_MS);
+      this.streamDeltaFlushTimer.unref();
+    }
+  }
+
+  private flushStreamDeltas(emitToWebview: boolean): void {
+    if (this.streamDeltaFlushTimer) {
+      clearTimeout(this.streamDeltaFlushTimer);
+      this.streamDeltaFlushTimer = undefined;
+    }
+    if (this.pendingStreamDeltas.size === 0 || this.disposed) {
+      this.pendingStreamDeltas.clear();
+      return;
+    }
+    const batch = Array.from(this.pendingStreamDeltas.values());
+    this.pendingStreamDeltas.clear();
+
+    for (const item of batch) {
+      if (emitToWebview) {
+        this.broadcast({
+          type: "streamDelta",
+          sessionID: item.sessionID,
+          messageID: item.messageID,
+          kind: item.kind,
+          ordinal: item.ordinal,
+          delta: item.delta,
+        });
+      }
+      if (item.sessionID === this.snapshot.activeSessionId) {
+        this.applyStreamingDelta(item.messageID, item.kind, item.ordinal, item.delta);
       }
     }
   }
@@ -4344,14 +4575,25 @@ export class WorkbenchController implements DisposableLike {
       return;
     }
 
+    if (this.refreshInFlight) {
+      this.pendingRefreshFlags = {
+        ...this.pendingRefreshFlags,
+        ...flags,
+      };
+      return;
+    }
+
+    this.refreshInFlight = true;
     const dir = this.snapshot.workspaceRoot;
 
     try {
       if (flags.sessions) {
-        await this.refreshSessionsList();
+        await this.refreshSessionsList(false);
       }
       if (flags.messages && this.snapshot.activeSessionId) {
-        await this.refreshActiveSessionData(this.snapshot.activeSessionId);
+        await this.refreshActiveSessionData(this.snapshot.activeSessionId, {
+          includeDiff: !flags.vcsAndDiffs && this.isChangesInspectorVisible(),
+        });
       }
       if (flags.permissionsAndForms) {
         const [perms, forms] = await Promise.all([
@@ -4370,14 +4612,14 @@ export class WorkbenchController implements DisposableLike {
         const jobs = await this.api.listJobs();
         this.updateSnapshot({ jobs: this.normalizeJobs(jobs) }, false);
       }
-      if (flags.vcsAndDiffs) {
-        await this.refreshInspectorTab("changes");
+      if (flags.vcsAndDiffs && this.isChangesInspectorVisible()) {
+        await this.refreshInspectorTab("changes", false);
       }
       if (flags.artifacts) {
-        await this.refreshInspectorTab("artifacts");
+        await this.refreshInspectorTab("artifacts", false);
       }
       if (flags.mcp) {
-        await this.refreshInspectorTab("mcp");
+        await this.refreshInspectorTab("mcp", false);
       }
       if (flags.catalogs) {
         const [agents, models, commands, skills] = await Promise.all([
@@ -4402,6 +4644,11 @@ export class WorkbenchController implements DisposableLike {
       }
     } catch (error) {
       this.options.log?.(`[workbench] Background refresh error: ${this.redactErrorText(error)}`);
+    } finally {
+      this.refreshInFlight = false;
+      if (!this.disposed && Object.keys(this.pendingRefreshFlags).length > 0 && !this.refreshCoalesceTimer) {
+        this.scheduleRefresh({});
+      }
     }
   }
 
@@ -4669,6 +4916,7 @@ export class WorkbenchController implements DisposableLike {
         clearTimeout(this.snapshotDebounceTimer);
         this.snapshotDebounceTimer = undefined;
       }
+      this.flushStreamDeltas(false);
       this.broadcast({ type: "snapshot", snapshot: this.snapshot });
       return;
     }
@@ -4679,6 +4927,7 @@ export class WorkbenchController implements DisposableLike {
     this.snapshotDebounceTimer = setTimeout(() => {
       this.snapshotDebounceTimer = undefined;
       if (!this.disposed) {
+        this.flushStreamDeltas(false);
         this.broadcast({ type: "snapshot", snapshot: this.snapshot });
       }
     }, SNAPSHOT_DEBOUNCE_MS);
@@ -4850,14 +5099,26 @@ export class WorkbenchController implements DisposableLike {
   }
 
   private normalizeDiffs(diffs: readonly RawFileDiff[], source: "session" | "vcs"): readonly WorkbenchFileDiff[] {
-    return diffs.map((diff) => ({
-      file: diff.file,
-      status: diff.status,
-      additions: diff.additions,
-      deletions: diff.deletions,
-      patch: diff.patch,
-      source,
-    }));
+    const prefix = `${source}:`;
+    for (const key of Array.from(this.fullDiffPatches.keys())) {
+      if (key.startsWith(prefix)) {
+        this.fullDiffPatches.delete(key);
+      }
+    }
+    const capped = diffs.slice(0, MAX_DIFF_FILES);
+    return capped.map((diff) => {
+      if (typeof diff.patch === "string") {
+        this.fullDiffPatches.set(`${prefix}${diff.file}`, diff.patch);
+      }
+      return {
+        file: diff.file,
+        status: diff.status,
+        additions: diff.additions,
+        deletions: diff.deletions,
+        patch: typeof diff.patch === "string" ? truncateDisplayText(diff.patch, MAX_DIFF_PATCH_CHARS) : undefined,
+        source,
+      };
+    });
   }
 
   private normalizePermissions(reqs: readonly RawPermissionRequest[]): readonly PendingPermission[] {

@@ -389,12 +389,19 @@ export type HostToWorkbenchMessage =
   | { readonly type: "mentionResults"; readonly requestId: string; readonly items: readonly MentionSearchItem[] }
   | { readonly type: "openInspector"; readonly tab: InspectorTab }
   | { readonly type: "localeChanged"; readonly locale: ResolvedLocale }
-  | { readonly type: "notification"; readonly level: "info" | "warning" | "error"; readonly message: string };
+  | { readonly type: "notification"; readonly level: "info" | "warning" | "error"; readonly message: string }
+  | {
+      readonly type: "promptFailed";
+      readonly text: string;
+      readonly attachments?: readonly ContextAttachment[];
+      readonly error: string;
+    };
 
 export type WorkbenchToHostMessage =
   | { readonly type: "webviewReady" }
   | { readonly type: "refreshAll" }
   | { readonly type: "refreshInspector"; readonly tab: InspectorTab }
+  | { readonly type: "inspectorState"; readonly open: boolean; readonly tab: InspectorTab }
   | { readonly type: "setViewMode"; readonly mode: SidebarViewMode }
   | { readonly type: "openEditorPanel" }
   | { readonly type: "openTerminal" }

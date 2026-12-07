@@ -488,6 +488,11 @@ button {
   position: relative;
 }
 
+.cv-msg:not(:last-child) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
 .cv-msg-user {
   align-self: flex-end;
   max-width: 92%;
@@ -1153,6 +1158,27 @@ button {
 .cv-ctx-meter:hover {
   background: var(--cv-hover);
   color: var(--cv-fg);
+}
+
+.cv-stop-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cv-err);
+  color: #ffffff;
+  flex: none;
+}
+
+.cv-stop-btn:hover {
+  filter: brightness(1.1);
+}
+
+.cv-stop-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .cv-send-btn {
