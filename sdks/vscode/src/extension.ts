@@ -1,102 +1,139 @@
-// This method is called when your extension is deactivated
+import * as vscode from "vscode";
+import { buildCliArgs, buildTerminalEnv, formatShellCommand, resolveBinaryPath } from "./binary.js";
+import { getConfig } from "./config.js";
+
+export const TERMINAL_NAME = "CodeVista";
+
 export function deactivate() {}
 
-import * as vscode from "vscode"
-
-const TERMINAL_NAME = "opencode"
-
 export function activate(context: vscode.ExtensionContext) {
-  const openNewTerminalDisposable = vscode.commands.registerCommand("opencode.openNewTerminal", async () => {
-    await openTerminal()
-  })
+  const openNewTerminalDisposable = vscode.commands.registerCommand("codevista.openNewTerminal", async () => {
+    await openTerminal();
+  });
 
-  const openTerminalDisposable = vscode.commands.registerCommand("opencode.openTerminal", async () => {
-    // An opencode terminal already exists => focus it
-    const existingTerminal = vscode.window.terminals.find((t) => t.name === TERMINAL_NAME)
+  const openTerminalDisposable = vscode.commands.registerCommand("codevista.openTerminal", async () => {
+    const existingTerminal = vscode.window.terminals.find((t) => t.name === TERMINAL_NAME);
     if (existingTerminal) {
-      existingTerminal.show()
-      return
+      existingTerminal.show();
+      return;
     }
 
-    await openTerminal()
-  })
+    await openTerminal();
+  });
 
-  let addFilepathDisposable = vscode.commands.registerCommand("opencode.addFilepathToTerminal", async () => {
-    const fileRef = getActiveFile()
-    if (!fileRef) {
-      return
-    }
+  const addFilepathDisposable = vscode.commands.registerCommand(
+    "codevista.addFilepathToTerminal",
+    async (uri?: vscode.Uri) => {
+      const fileRef = getFileReference(uri);
+      if (!fileRef) {
+        vscode.window.showInformationMessage(
+          vscode.l10n.t("Select a file inside the current workspace to add its reference."),
+        );
+        return;
+      }
 
-    const terminal = vscode.window.activeTerminal
-    if (!terminal) {
-      return
-    }
+      const terminal = findCodeVistaTerminal();
+      if (!terminal) {
+        const openLabel = vscode.l10n.t("Open CodeVista");
+        const choice = await vscode.window.showWarningMessage(
+          vscode.l10n.t("No active CodeVista terminal found. Open CodeVista first."),
+          openLabel,
+        );
+        if (choice === openLabel) {
+          await openTerminal();
+        }
+        return;
+      }
 
-    if (terminal.name === TERMINAL_NAME) {
-      terminal.sendText(fileRef, false)
-      terminal.show()
-    }
-  })
+      terminal.sendText(fileRef, false);
+      terminal.show();
+    },
+  );
 
-  context.subscriptions.push(openNewTerminalDisposable, openTerminalDisposable, addFilepathDisposable)
+  context.subscriptions.push(openNewTerminalDisposable, openTerminalDisposable, addFilepathDisposable);
 
   async function openTerminal() {
-    // Create a new terminal in split screen
+    const config = getConfig();
+    const binaryPath = resolveBinaryPath(config, context.extensionPath);
+
+    if (!binaryPath) {
+      const openSettingsLabel = vscode.l10n.t("Open Settings");
+      const choice = await vscode.window.showErrorMessage(
+        vscode.l10n.t(
+          'CodeVista binary not found. Install the CodeVista CLI or set "codevista.binaryPath" in settings.',
+        ),
+        openSettingsLabel,
+      );
+      if (choice === openSettingsLabel) {
+        await vscode.commands.executeCommand("workbench.action.openSettings", "codevista.binaryPath");
+      }
+      return;
+    }
+
+    const location: vscode.TerminalOptions["location"] =
+      config.defaultMode === "terminal"
+        ? vscode.TerminalLocation.Panel
+        : {
+            viewColumn: vscode.ViewColumn.Beside,
+            preserveFocus: false,
+          };
+
     const terminal = vscode.window.createTerminal({
       name: TERMINAL_NAME,
       iconPath: {
         light: vscode.Uri.file(context.asAbsolutePath("images/button-dark.svg")),
         dark: vscode.Uri.file(context.asAbsolutePath("images/button-light.svg")),
       },
-      location: {
-        viewColumn: vscode.ViewColumn.Beside,
-        preserveFocus: false,
-      },
-      env: {
-        OPENCODE_CALLER: "vscode",
-      },
-    })
+      location,
+      env: buildTerminalEnv(config),
+    });
 
-    terminal.show()
-    terminal.sendText("opencode")
+    terminal.show();
+    terminal.sendText(formatShellCommand(binaryPath, buildCliArgs(config)));
+  }
+}
+
+function findCodeVistaTerminal(): vscode.Terminal | undefined {
+  const active = vscode.window.activeTerminal;
+  if (active && active.name === TERMINAL_NAME) {
+    return active;
+  }
+  return vscode.window.terminals.find((t) => t.name === TERMINAL_NAME);
+}
+
+function getFileReference(uri?: vscode.Uri): string | undefined {
+  const activeEditor = vscode.window.activeTextEditor;
+  const targetUri = uri ?? activeEditor?.document.uri;
+  if (!targetUri) {
+    return undefined;
   }
 
-  function getActiveFile() {
-    const activeEditor = vscode.window.activeTextEditor
-    if (!activeEditor) {
-      return
-    }
-
-    const document = activeEditor.document
-    const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri)
-    if (!workspaceFolder) {
-      return
-    }
-
-    // Get the relative path from workspace root
-    const relativePath = vscode.workspace.asRelativePath(document.uri)
-    let filepathWithAt = `@${relativePath}`
-
-    // Check if there's a selection and add line numbers
-    const selection = activeEditor.selection
-    if (!selection.isEmpty) {
-      // Convert to 1-based line numbers
-      const startLine = selection.start.line + 1
-      // A selection ending at the start of a line doesn't include that line.
-      const endLine =
-        selection.end.character === 0 && selection.end.line > selection.start.line
-          ? selection.end.line
-          : selection.end.line + 1
-
-      if (startLine === endLine) {
-        // Single line selection
-        filepathWithAt += `#${startLine}`
-      } else {
-        // Multi-line selection
-        filepathWithAt += `#${startLine}-${endLine}`
-      }
-    }
-
-    return filepathWithAt
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(targetUri);
+  if (!workspaceFolder) {
+    return undefined;
   }
+
+  const relativePath = vscode.workspace.asRelativePath(targetUri, false);
+  const baseRef = `@${relativePath}`;
+
+  if (!activeEditor || activeEditor.document.uri.toString() !== targetUri.toString()) {
+    return baseRef;
+  }
+
+  const selection = activeEditor.selection;
+  if (selection.isEmpty) {
+    return baseRef;
+  }
+
+  const startLine = selection.start.line + 1;
+  const endLine =
+    selection.end.character === 0 && selection.end.line > selection.start.line
+      ? selection.end.line
+      : selection.end.line + 1;
+
+  if (startLine === endLine) {
+    return `${baseRef}#${startLine}`;
+  }
+
+  return `${baseRef}#${startLine}-${endLine}`;
 }

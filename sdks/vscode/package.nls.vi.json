@@ -1,0 +1,19 @@
+{
+  "extension.displayName": "CodeVista",
+  "extension.description": "Trợ lý lập trình AI CodeVista cho VS Code",
+  "cmd.openTerminal.title": "CodeVista: Mở Terminal",
+  "cmd.openNewTerminal.title": "CodeVista: Mở Terminal mới",
+  "cmd.addFilepathToTerminal.title": "CodeVista: Chèn đường dẫn tệp vào Terminal",
+  "config.title": "CodeVista",
+  "config.binaryPath.description": "Đường dẫn tùy chỉnh tới tệp thực thi CodeVista CLI. Để trống để dùng bản đóng gói sẵn hoặc tìm trong PATH.",
+  "config.serverUrl.description": "URL máy chủ CodeVista tùy chọn (truyền qua tham số --server).",
+  "config.configPath.description": "Đường dẫn tùy chọn tới tệp cấu hình CodeVista (thiết lập biến CODEVISTA_CONFIG).",
+  "config.locale.description": "Ngôn ngữ hiển thị cho phiên làm việc CodeVista CLI.",
+  "config.locale.auto": "Tự động theo ngôn ngữ hiển thị của VS Code (Tiếng Việt hoặc Tiếng Anh).",
+  "config.locale.en": "Tiếng Anh",
+  "config.locale.vi": "Tiếng Việt",
+  "config.allowedHosts.description": "Danh sách tên miền/host được phép kết nối với CodeVista (thiết lập biến CODEVISTA_ALLOWED_HOSTS).",
+  "config.defaultMode.description": "Chế độ hiển thị mặc định khi mở CodeVista.",
+  "config.defaultMode.sidebar": "Mở CodeVista ở khung bên cạnh trình soạn thảo.",
+  "config.defaultMode.terminal": "Mở CodeVista trong terminal tích hợp."
+}

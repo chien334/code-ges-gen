@@ -1,0 +1,19 @@
+{
+  "extension.displayName": "CodeVista",
+  "extension.description": "CodeVista AI coding assistant for VS Code",
+  "cmd.openTerminal.title": "CodeVista: Open Terminal",
+  "cmd.openNewTerminal.title": "CodeVista: Open New Terminal",
+  "cmd.addFilepathToTerminal.title": "CodeVista: Add File Reference to Terminal",
+  "config.title": "CodeVista",
+  "config.binaryPath.description": "Custom path to the CodeVista CLI binary. Leave empty to use the bundled binary or PATH lookup.",
+  "config.serverUrl.description": "Optional remote or local CodeVista server URL passed via --server.",
+  "config.configPath.description": "Optional path to a CodeVista configuration file (sets CODEVISTA_CONFIG).",
+  "config.locale.description": "Display language for CodeVista CLI sessions.",
+  "config.locale.auto": "Follow VS Code display language (Vietnamese or English).",
+  "config.locale.en": "English",
+  "config.locale.vi": "Vietnamese",
+  "config.allowedHosts.description": "List of allowed hostnames for CodeVista connections (sets CODEVISTA_ALLOWED_HOSTS).",
+  "config.defaultMode.description": "Default presentation mode when launching CodeVista.",
+  "config.defaultMode.sidebar": "Open CodeVista alongside the editor.",
+  "config.defaultMode.terminal": "Open CodeVista in an integrated terminal."
+}

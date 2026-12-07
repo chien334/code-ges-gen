@@ -1,0 +1,7 @@
+{
+  "CodeVista binary not found. Install the CodeVista CLI or set \"codevista.binaryPath\" in settings.": "CodeVista binary not found. Install the CodeVista CLI or set \"codevista.binaryPath\" in settings.",
+  "Open Settings": "Open Settings",
+  "No active CodeVista terminal found. Open CodeVista first.": "No active CodeVista terminal found. Open CodeVista first.",
+  "Open CodeVista": "Open CodeVista",
+  "Select a file inside the current workspace to add its reference.": "Select a file inside the current workspace to add its reference."
+}

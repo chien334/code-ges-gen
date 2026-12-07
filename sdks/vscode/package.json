@@ -1,17 +1,18 @@
 {
-  "name": "opencode",
-  "displayName": "opencode",
-  "description": "opencode for VS Code",
+  "name": "codevista",
+  "displayName": "%extension.displayName%",
+  "description": "%extension.description%",
   "version": "2.4.5",
-  "publisher": "sst-dev",
+  "publisher": "codevista",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sst/opencode"
+    "url": "https://github.com/chien334/code-ges-gen"
   },
   "license": "MIT",
   "icon": "images/icon.png",
+  "l10n": "./l10n",
   "galleryBanner": {
-    "color": "#000000",
+    "color": "#111318",
     "theme": "dark"
   },
   "engines": {
@@ -25,60 +26,125 @@
   "contributes": {
     "commands": [
       {
-        "command": "opencode.openTerminal",
-        "title": "Open opencode",
+        "command": "codevista.openTerminal",
+        "title": "%cmd.openTerminal.title%",
         "icon": {
           "light": "images/button-dark.svg",
           "dark": "images/button-light.svg"
         }
       },
       {
-        "command": "opencode.openNewTerminal",
-        "title": "Open opencode in new tab",
+        "command": "codevista.openNewTerminal",
+        "title": "%cmd.openNewTerminal.title%",
         "icon": {
           "light": "images/button-dark.svg",
           "dark": "images/button-light.svg"
         }
       },
       {
-        "command": "opencode.addFilepathToTerminal",
-        "title": "Add Filepath to Terminal"
+        "command": "codevista.addFilepathToTerminal",
+        "title": "%cmd.addFilepathToTerminal.title%"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "opencode.openNewTerminal",
+          "command": "codevista.openNewTerminal",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "codevista.addFilepathToTerminal",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "codevista.addFilepathToTerminal",
           "group": "navigation"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "opencode.openTerminal",
-        "title": "Run opencode",
+        "command": "codevista.openTerminal",
         "key": "cmd+escape",
         "mac": "cmd+escape",
         "win": "ctrl+escape",
         "linux": "ctrl+escape"
       },
       {
-        "command": "opencode.openNewTerminal",
-        "title": "Run opencode",
+        "command": "codevista.openNewTerminal",
         "key": "cmd+shift+escape",
         "mac": "cmd+shift+escape",
         "win": "ctrl+shift+escape",
         "linux": "ctrl+shift+escape"
       },
       {
-        "command": "opencode.addFilepathToTerminal",
-        "title": "opencode: Insert At-Mentioned",
+        "command": "codevista.addFilepathToTerminal",
         "key": "cmd+alt+k",
         "mac": "cmd+alt+k",
-        "win": "ctrl+alt+K",
-        "linux": "ctrl+alt+K"
+        "win": "ctrl+alt+k",
+        "linux": "ctrl+alt+k"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "%config.title%",
+      "properties": {
+        "codevista.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "%config.binaryPath.description%"
+        },
+        "codevista.serverUrl": {
+          "type": "string",
+          "default": "",
+          "description": "%config.serverUrl.description%"
+        },
+        "codevista.configPath": {
+          "type": "string",
+          "default": "",
+          "description": "%config.configPath.description%"
+        },
+        "codevista.locale": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "vi"
+          ],
+          "default": "auto",
+          "description": "%config.locale.description%",
+          "enumDescriptions": [
+            "%config.locale.auto%",
+            "%config.locale.en%",
+            "%config.locale.vi%"
+          ]
+        },
+        "codevista.allowedHosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%config.allowedHosts.description%"
+        },
+        "codevista.defaultMode": {
+          "type": "string",
+          "enum": [
+            "sidebar",
+            "terminal"
+          ],
+          "default": "sidebar",
+          "description": "%config.defaultMode.description%",
+          "enumDescriptions": [
+            "%config.defaultMode.sidebar%",
+            "%config.defaultMode.terminal%"
+          ]
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "bun run package",
