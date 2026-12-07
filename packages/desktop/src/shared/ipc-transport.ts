@@ -2,7 +2,7 @@ import type { EnableState } from "@opencode/plugin/gui/host"
 
 export const IpcTransportPort = "desktop-rpc-port"
 
-export const DragCancelEvent = "opencode:drag-cancel"
+export const DragCancelEvent = "codevista:drag-cancel"
 
 export const WindowSnapshotChannel = "desktop-window-snapshot"
 

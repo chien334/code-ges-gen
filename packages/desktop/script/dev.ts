@@ -68,7 +68,7 @@ async function prepareDevServer(source: ServerSource) {
   if (process.env.CODEVISTA_DESKTOP_REUSE_SERVER !== "1") return prepareServer(source)
 
   if (source.type === "download") {
-    return downloadCliToResources(source.version, windowsify("resources/opencode-cli-dev"))
+    return downloadCliToResources(source.version, windowsify("resources/codevista-cli-dev"))
   }
 
   process.env.CODEVISTA_DESKTOP_CLI_DEV = join(import.meta.dirname, "../../cli")
@@ -76,13 +76,13 @@ async function prepareDevServer(source: ServerSource) {
 
 async function prepareServer(source: ServerSource) {
   if (source.type === "download")
-    return downloadCliToResources(source.version, windowsify("resources/opencode-cli-dev"))
+    return downloadCliToResources(source.version, windowsify("resources/codevista-cli-dev"))
   buildWebUi()
   process.env.CODEVISTA_DESKTOP_CLI_DEV = join(import.meta.dirname, "../../cli")
 
   if (process.platform !== "win32") return
   process.env.CODEVISTA_DESKTOP_WSL_CLI_BUILD = join(import.meta.dirname, "../../cli/script/build.ts")
-  process.env.CODEVISTA_DESKTOP_WSL_CLI_OUTPUT = join(import.meta.dirname, "../resources/opencode-cli-wsl")
+  process.env.CODEVISTA_DESKTOP_WSL_CLI_OUTPUT = join(import.meta.dirname, "../resources/codevista-cli-wsl")
 }
 
 // The source CLI serves packages/app/dist only to paired devices, and nothing on the way to the
@@ -110,14 +110,14 @@ function buildWebUi() {
 
 function defaultDevUserData() {
   if (process.platform === "win32") {
-    return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "ai.opencode.desktop.dev")
+    return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "ai.codevista.desktop.dev")
   }
 
   if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "ai.opencode.desktop.dev")
+    return join(homedir(), "Library", "Application Support", "ai.codevista.desktop.dev")
   }
 
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "ai.opencode.desktop.dev")
+  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "ai.codevista.desktop.dev")
 }
 
 function isPidAlive(pid: number) {
@@ -183,15 +183,15 @@ function hasLiveRegisteredService(serviceFile: string) {
   }
 }
 
-// When OpenCode Dev is already running, snapshot only its small desktop profile (`drafts.sqlite` + window state)
-// into a per-worktree temp userData dir while sharing the main OpenCode database (`~/.local/share/opencode`) in place.
+// When CodeVista Dev is already running, snapshot only its small desktop profile (`drafts.sqlite` + window state)
+// into a per-worktree temp userData dir while sharing the main CodeVista database (`~/.local/share/codevista`) in place.
 function cloneLockedDevProfile() {
   if (process.env.CODEVISTA_DESKTOP_USER_DATA || process.env.CODEVISTA_DESKTOP_TEST_ROOT) return
   const sourceDir = defaultDevUserData()
 
   if (!isProfileLocked(sourceDir)) return
   const slug = createHash("sha1").update(import.meta.dirname).digest("hex").slice(0, 8)
-  const cloneDir = join(tmpdir(), `opencode-desktop-dev-${slug}`)
+  const cloneDir = join(tmpdir(), `codevista-desktop-dev-${slug}`)
   mkdirSync(cloneDir, { recursive: true })
 
   const sourceDb = join(sourceDir, "drafts.sqlite")
@@ -215,7 +215,7 @@ function cloneLockedDevProfile() {
     }
   }
 
-  const isolatedServiceFile = join(sourceDir, "opencode", "service-local.json")
+  const isolatedServiceFile = join(sourceDir, "codevista", "service-local.json")
 
   if (hasLiveRegisteredService(isolatedServiceFile)) {
     process.env.XDG_STATE_HOME = sourceDir
@@ -226,7 +226,7 @@ function cloneLockedDevProfile() {
   process.env.CODEVISTA_DESKTOP_REUSE_SERVER = "1"
   process.env.CODEVISTA_DESKTOP_ISOLATED_SERVER = "0"
   process.env.CODEVISTA_DESKTOP_REMOTE_DEBUGGING_PORT ??= "0"
-  console.log(`OpenCode Dev is already running; cloned UI state into ${cloneDir} and reusing live background server`)
+  console.log(`CodeVista Dev is already running; cloned UI state into ${cloneDir} and reusing live background server`)
 }
 
 async function startDesktop(args: string[]) {

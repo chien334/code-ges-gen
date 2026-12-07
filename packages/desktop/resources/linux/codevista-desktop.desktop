@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=CodeVista
+Exec=/opt/CodeVista/ai.codevista %U
+Terminal=false
+Type=Application
+Icon=ai.codevista
+StartupWMClass=ai.codevista.desktop
+NoDisplay=true
+Comment=Local-first AI coding agent
+Categories=Development;

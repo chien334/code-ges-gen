@@ -152,7 +152,7 @@ function serviceFile(path: Path.Path, reuse: boolean) {
   return process.env.CODEVISTA_DESKTOP_SERVER_CHANNEL === "local"
     ? path.join(
         process.env.XDG_STATE_HOME ?? path.join(app.getPath("home"), ".local", "state"),
-        "opencode",
+        "codevista",
         "service-local.json",
       )
     : undefined

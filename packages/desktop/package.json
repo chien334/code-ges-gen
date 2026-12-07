@@ -4,10 +4,10 @@
   "version": "2.4.5",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://opencode.ai",
+  "homepage": "https://github.com/chien334/code-ges-gen",
   "author": {
-    "name": "OpenCode",
-    "email": "hello@opencode.ai"
+    "name": "CodeVista",
+    "email": "dev@codevista.local"
   },
   "scripts": {
     "typecheck": "bun check --no-script -b",

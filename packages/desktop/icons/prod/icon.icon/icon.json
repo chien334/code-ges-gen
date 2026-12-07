@@ -1,10 +1,10 @@
 {
   "groups": [
     {
-      "name": "OpenCode",
+      "name": "CodeVista",
       "layers": [
         {
-          "name": "OpenCode",
+          "name": "CodeVista",
           "image-name": "icon.png",
           "glass": false
         }
