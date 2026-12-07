@@ -1,7 +1,17 @@
+import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as vscode from "vscode";
-import { buildCliArgs, buildTerminalEnv, formatShellCommand, resolveBinaryPath } from "./binary.js";
+import { buildCliArgs, buildTerminalEnv, formatShellCommand, getBinarySource, resolveBinaryPath } from "./binary.js";
+import {
+  appendShimDirToShellProfile,
+  bootstrapEnvironment,
+  BootstrapReport,
+  detectShellProfilePath,
+  ensureDefaultDirectoriesAndConfig,
+  getCodeVistaPaths,
+  installCliShim,
+} from "./bootstrap.js";
 import { IdeBridge } from "./bridge.js";
 import {
   CodeVistaCodeActionProvider,
@@ -63,11 +73,58 @@ export function activate(context: vscode.ExtensionContext) {
     return total;
   };
 
+  const applyEnvironmentBootstrap = (reason: string): BootstrapReport | undefined => {
+    const config = getConfig();
+    if (config.autoConfigureEnvironment === false) {
+      context.environmentVariableCollection.clear();
+      return undefined;
+    }
+
+    try {
+      const binaryPath = resolveBinaryPath(config, context.extensionPath);
+      const report = bootstrapEnvironment({
+        binaryPath,
+        extensionPath: context.extensionPath,
+        locale: resolveLocale(config.locale),
+        autoInstallShim: config.autoInstallCliShim !== false,
+      });
+
+      const envCol = context.environmentVariableCollection;
+      envCol.persistent = true;
+      envCol.description = vscode.l10n.t("Adds the CodeVista CLI directory to PATH for integrated terminals.");
+      envCol.clear();
+      if (report.terminalPathDir) {
+        envCol.prepend("PATH", `${report.terminalPathDir}${path.delimiter}`);
+      }
+      if (report.bundledPtyPath && !process.env.CODEVISTA_PTY_BIN) {
+        envCol.replace("CODEVISTA_PTY_BIN", report.bundledPtyPath);
+      }
+      if (config.configPath) {
+        envCol.replace("CODEVISTA_CONFIG", config.configPath);
+      }
+
+      const source = getBinarySource(report.binaryPath, context.extensionPath, config.binaryPath);
+      outputChannel.appendLine(
+        `[bootstrap:${reason}] binary=${report.binaryPath ?? "missing"} (${source}) shim=${report.shimStatus ?? "none"} pathDir=${report.terminalPathDir ?? "none"} config=${report.paths.activeConfigFile}${report.createdConfig ? " (created)" : ""}`,
+      );
+      for (const err of report.errors) {
+        outputChannel.appendLine(`[bootstrap:${reason}] warning: ${err}`);
+      }
+      return report;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      outputChannel.appendLine(`[bootstrap:${reason}] failed: ${detail}`);
+      return undefined;
+    }
+  };
+
+  applyEnvironmentBootstrap("activate");
+
   const serverManager = new LocalServerManager({
     extensionPath: context.extensionPath,
     getConfig,
     resolveBinaryPath,
-    buildEnv: (config) => buildTerminalEnv(config),
+    buildEnv: (config) => buildTerminalEnv(config, vscode.env.language, context.extensionPath),
     getWorkspaceRoot,
     outputChannel,
   });
@@ -398,6 +455,14 @@ export function activate(context: vscode.ExtensionContext) {
   const configListener = vscode.workspace.onDidChangeConfiguration((event) => {
     if (event.affectsConfiguration("codevista.enableCodeLens")) {
       codeLensProvider.refresh();
+    }
+    if (
+      event.affectsConfiguration("codevista.binaryPath") ||
+      event.affectsConfiguration("codevista.configPath") ||
+      event.affectsConfiguration("codevista.autoConfigureEnvironment") ||
+      event.affectsConfiguration("codevista.autoInstallCliShim")
+    ) {
+      applyEnvironmentBootstrap("config");
     }
     if (
       event.affectsConfiguration("codevista.serverUrl") ||
@@ -758,6 +823,154 @@ export function activate(context: vscode.ExtensionContext) {
     await runWorkflowCommand();
   });
 
+  const openGlobalConfigDisposable = vscode.commands.registerCommand("codevista.openGlobalConfig", async () => {
+    const config = getConfig();
+    const paths = getCodeVistaPaths();
+    const init = ensureDefaultDirectoriesAndConfig(paths, { locale: resolveLocale(config.locale) });
+    if (init.error) {
+      vscode.window.showErrorMessage(vscode.l10n.t("Unable to prepare global config: {0}", init.error));
+      return;
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(init.configPath));
+    await vscode.window.showTextDocument(doc, { preview: false });
+  });
+
+  const installCliToPathDisposable = vscode.commands.registerCommand("codevista.installCliToPath", async () => {
+    const binaryPath = await requireBinaryPath();
+    if (!binaryPath) {
+      return;
+    }
+    const paths = getCodeVistaPaths();
+    let shimResult = installCliShim(binaryPath, paths, { extensionPath: context.extensionPath });
+
+    if (shimResult.status === "skipped-existing-custom") {
+      const replaceLabel = vscode.l10n.t("Replace Existing File");
+      const choice = await vscode.window.showWarningMessage(
+        vscode.l10n.t(
+          "A custom file already exists at {0}. Replace it with a CodeVista symlink?",
+          paths.shimPath,
+        ),
+        replaceLabel,
+      );
+      if (choice === replaceLabel) {
+        shimResult = installCliShim(binaryPath, paths, { extensionPath: context.extensionPath, force: true });
+      }
+    }
+
+    if (shimResult.status === "error" || shimResult.status === "rejected-unsafe-path") {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t("Failed to install CLI shim: {0}", shimResult.message ?? shimResult.status),
+      );
+      return;
+    }
+
+    applyEnvironmentBootstrap("installCliToPath");
+    const profile = detectShellProfilePath();
+    const profileTarget = profile.profilePath ?? "User PATH";
+    const addProfileLabel = vscode.l10n.t("Add to {0}", profileTarget);
+    const doneChoice = await vscode.window.showInformationMessage(
+      vscode.l10n.t(
+        "CodeVista CLI shim ready at {0} ({1}). Also add {2} to your external shell PATH?",
+        paths.shimPath,
+        shimResult.status,
+        paths.shimDir,
+      ),
+      addProfileLabel,
+    );
+    if (doneChoice !== addProfileLabel) {
+      return;
+    }
+
+    const appended = appendShimDirToShellProfile(paths.shimDir, { profilePath: profile.profilePath });
+    if (appended.status === "added") {
+      vscode.window.showInformationMessage(
+        vscode.l10n.t(
+          "Added {0} to {1}. Restart your external terminal to use `codevista`.",
+          paths.shimDir,
+          appended.profilePath ?? profileTarget,
+        ),
+      );
+      return;
+    }
+    if (appended.status === "already-configured") {
+      vscode.window.showInformationMessage(
+        vscode.l10n.t("{0} is already configured in {1}.", paths.shimDir, appended.profilePath ?? profileTarget),
+      );
+      return;
+    }
+    vscode.window.showErrorMessage(
+      vscode.l10n.t("Could not update shell profile: {0}", appended.message ?? "unknown"),
+    );
+  });
+
+  const verifyEnvironmentDisposable = vscode.commands.registerCommand("codevista.verifyEnvironment", async () => {
+    const config = getConfig();
+    const binaryPath = resolveBinaryPath(config, context.extensionPath);
+    const report = bootstrapEnvironment({
+      binaryPath,
+      extensionPath: context.extensionPath,
+      locale: resolveLocale(config.locale),
+      autoInstallShim: config.autoInstallCliShim !== false,
+    });
+    if (config.autoConfigureEnvironment !== false) {
+      applyEnvironmentBootstrap("verify");
+    }
+
+    let versionText = "not found";
+    if (report.binaryPath) {
+      try {
+        versionText = execFileSync(report.binaryPath, ["--version"], {
+          encoding: "utf8",
+          timeout: 5_000,
+          stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+      } catch (error) {
+        versionText = `error: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+
+    const source = getBinarySource(report.binaryPath, context.extensionPath, config.binaryPath);
+    outputChannel.appendLine("=== CodeVista Environment Verification ===");
+    outputChannel.appendLine(`CLI binary : ${report.binaryPath ?? "MISSING"} (source: ${source})`);
+    outputChannel.appendLine(`CLI version: ${versionText}`);
+    outputChannel.appendLine(`Bundled PTY: ${report.bundledPtyPath ?? "embedded/fallback"}`);
+    outputChannel.appendLine(`CLI shim   : ${report.paths.shimPath} (${report.shimStatus ?? "disabled"})`);
+    outputChannel.appendLine(`VS Code PATH: ${report.terminalPathDir ?? "not injected"}`);
+    outputChannel.appendLine(`Shell PATH : ${report.shimOnProcessPath ? "present" : "not on process PATH"}`);
+    outputChannel.appendLine(`Config file: ${report.paths.activeConfigFile}${report.createdConfig ? " (created)" : ""}`);
+    outputChannel.appendLine(`Data dir   : ${report.paths.dataDir}`);
+    outputChannel.appendLine(`State dir  : ${report.paths.stateDir}`);
+    outputChannel.appendLine(`Plan dir   : ${report.paths.planDir}`);
+    if (report.errors.length > 0) {
+      outputChannel.appendLine(`Warnings   : ${report.errors.join("; ")}`);
+    }
+
+    const openConfigLabel = vscode.l10n.t("Open Global Config");
+    const installPathLabel = vscode.l10n.t("Add to Shell PATH");
+    const viewLogLabel = vscode.l10n.t("View Output");
+    const buttons = report.shimOnProcessPath
+      ? [openConfigLabel, viewLogLabel]
+      : [openConfigLabel, installPathLabel, viewLogLabel];
+
+    const summary = report.binaryPath
+      ? vscode.l10n.t("CodeVista ready: {0} ({1}). Config: {2}", versionText, source, report.paths.activeConfigFile)
+      : vscode.l10n.t(
+          'CodeVista binary not found. Install the CodeVista CLI or set "codevista.binaryPath" in settings.',
+        );
+
+    const choice = report.binaryPath
+      ? await vscode.window.showInformationMessage(summary, ...buttons)
+      : await vscode.window.showWarningMessage(summary, ...buttons);
+
+    if (choice === openConfigLabel) {
+      await vscode.commands.executeCommand("codevista.openGlobalConfig");
+    } else if (choice === installPathLabel) {
+      await vscode.commands.executeCommand("codevista.installCliToPath");
+    } else if (choice === viewLogLabel) {
+      outputChannel.show(true);
+    }
+  });
+
   context.subscriptions.push(
     outputChannel,
     serverManager,
@@ -794,6 +1007,9 @@ export function activate(context: vscode.ExtensionContext) {
     openDiffDisposable,
     startAcpDisposable,
     runWorkflowDisposable,
+    openGlobalConfigDisposable,
+    installCliToPathDisposable,
+    verifyEnvironmentDisposable,
   );
 
   async function requireBinaryPath(): Promise<string | undefined> {
@@ -854,7 +1070,7 @@ export function activate(context: vscode.ExtensionContext) {
         dark: vscode.Uri.file(context.asAbsolutePath("images/button-light.svg")),
       },
       location,
-      env: buildTerminalEnv(config),
+      env: buildTerminalEnv(config, vscode.env.language, context.extensionPath),
     });
 
     terminal.show();
@@ -881,7 +1097,7 @@ export function activate(context: vscode.ExtensionContext) {
         dark: vscode.Uri.file(context.asAbsolutePath("images/button-light.svg")),
       },
       location: vscode.TerminalLocation.Panel,
-      env: buildTerminalEnv(config),
+      env: buildTerminalEnv(config, vscode.env.language, context.extensionPath),
     });
 
     terminal.show();

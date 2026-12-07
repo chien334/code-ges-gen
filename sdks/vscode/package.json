@@ -21,9 +21,29 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "codevista.json",
+        "url": "./resources/codevista.schema.json"
+      },
+      {
+        "fileMatch": "codevista.jsonc",
+        "url": "./resources/codevista.schema.json"
+      },
+      {
+        "fileMatch": ".codevista/codevista.json",
+        "url": "./resources/codevista.schema.json"
+      },
+      {
+        "fileMatch": ".codevista/codevista.jsonc",
+        "url": "./resources/codevista.schema.json"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -126,6 +146,21 @@
       {
         "command": "codevista.showQuickMenu",
         "title": "%cmd.showQuickMenu.title%"
+      },
+      {
+        "command": "codevista.installCliToPath",
+        "title": "%cmd.installCliToPath.title%",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "codevista.verifyEnvironment",
+        "title": "%cmd.verifyEnvironment.title%",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "codevista.openGlobalConfig",
+        "title": "%cmd.openGlobalConfig.title%",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -199,6 +234,21 @@
           "command": "codevista.restartServer",
           "when": "view == codevista.chatView",
           "group": "viewActions@4"
+        },
+        {
+          "command": "codevista.openGlobalConfig",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@5"
+        },
+        {
+          "command": "codevista.verifyEnvironment",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@6"
+        },
+        {
+          "command": "codevista.installCliToPath",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@7"
         }
       ]
     },
@@ -346,6 +396,16 @@
           "type": "boolean",
           "default": true,
           "description": "%config.enableInlineDiagnosticsActions.description%"
+        },
+        "codevista.autoConfigureEnvironment": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autoConfigureEnvironment.description%"
+        },
+        "codevista.autoInstallCliShim": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autoInstallCliShim.description%"
         }
       }
     }

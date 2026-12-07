@@ -16,6 +16,7 @@ type ReleaseOptions = {
   targets: string[]
   cli: boolean
   vsix: boolean
+  vsixBundled: boolean
   desktop: boolean
   skipWebUi: boolean
   skipRipgrep: boolean
@@ -33,7 +34,8 @@ Usage:
 Options:
   --targets=<list>   Comma-separated targets (default: darwin-arm64,darwin-x64,linux-x64,linux-arm64,win32-x64)
   --cli              Build standalone codevista CLI binaries via packages/cli/script/build.ts
-  --vsix             Package sdks/vscode offline .vsix extension
+  --vsix             Package lightweight universal sdks/vscode offline .vsix extension
+  --vsix-bundled     Package platform-specific self-contained .vsix embedding bin/codevista[.exe] for each --targets entry
   --desktop          Build and pack packages/desktop offline installers for the current host OS
   --skip-web-ui      Pass --skip-web-ui through to the CLI build
   --skip-ripgrep     Pass --skip-ripgrep through to the CLI build
@@ -45,6 +47,7 @@ Options:
 Notes:
   - Strictly offline: no npm publish, vsce publish, or GitHub release upload is performed.
   - Passes --skip-install to packages/cli/script/build.ts by default so private @codevista/* packages are never fetched from npm.
+  - --vsix-bundled embeds packages/cli/dist/cli-<target>/bin/codevista[.exe] (building it first if missing) and cleans sdks/vscode/bin afterward.
   - SHA256SUMS.txt is written in standard "<sha256>  <filename>" format (sha256sum -c / shasum -a 256 -c compatible).
 `
 
@@ -63,6 +66,7 @@ function parseOptions(argv: string[]): ReleaseOptions {
     targets,
     cli: argv.includes("--cli"),
     vsix: argv.includes("--vsix"),
+    vsixBundled: argv.includes("--vsix-bundled"),
     desktop: argv.includes("--desktop"),
     skipWebUi: argv.includes("--skip-web-ui"),
     skipRipgrep: argv.includes("--skip-ripgrep"),
@@ -71,6 +75,17 @@ function parseOptions(argv: string[]): ReleaseOptions {
     checksumsOnly: argv.includes("--checksums-only"),
     help: argv.includes("--help") || argv.includes("-h"),
   }
+}
+
+const VSCE_TARGETS: Readonly<Record<string, string>> = {
+  "darwin-arm64": "darwin-arm64",
+  "darwin-x64": "darwin-x64",
+  "linux-x64": "linux-x64",
+  "linux-arm64": "linux-arm64",
+  "win32-x64": "win32-x64",
+  "windows-x64": "win32-x64",
+  "win32-arm64": "win32-arm64",
+  "windows-arm64": "win32-arm64",
 }
 
 function toCliBuildTarget(target: string): string {
@@ -202,9 +217,21 @@ async function buildCliTargets(options: ReleaseOptions, outdir: string) {
   }
 }
 
+async function runVscePackage(vscodeDir: string, vsixPath: string, vsceTarget?: string) {
+  const targetFlags = vsceTarget ? ["--target", vsceTarget] : []
+  const vsceBin = Bun.which("vsce")
+  if (vsceBin) {
+    await $`${vsceBin} package --no-dependencies ${targetFlags} -o ${vsixPath}`.cwd(vscodeDir)
+    return
+  }
+
+  await $`bun x @vscode/vsce package --no-dependencies ${targetFlags} -o ${vsixPath}`.cwd(vscodeDir)
+}
+
 async function buildVsix(outdir: string) {
   const vscodeDir = path.join(rootDir, "sdks/vscode")
-  console.log("[vsix] Building VS Code extension...")
+  console.log("[vsix] Building universal VS Code extension...")
+  await rm(path.join(vscodeDir, "bin"), { recursive: true, force: true })
   await $`bun run package`.cwd(vscodeDir)
 
   const pkg = (await Bun.file(path.join(vscodeDir, "package.json")).json()) as { version?: string }
@@ -212,13 +239,68 @@ async function buildVsix(outdir: string) {
   const vsixName = `codevista-${version}.vsix`
   const vsixPath = path.join(outdir, vsixName)
 
-  const vsceBin = Bun.which("vsce")
-  if (vsceBin) {
-    await $`${vsceBin} package --no-dependencies -o ${vsixPath}`.cwd(vscodeDir)
-    return
-  }
+  await runVscePackage(vscodeDir, vsixPath)
+  console.log(`[vsix] Staged ${vsixName}`)
+}
 
-  await $`bun x @vscode/vsce package --no-dependencies -o ${vsixPath}`.cwd(vscodeDir)
+async function buildBundledVsixTargets(options: ReleaseOptions, outdir: string) {
+  const vscodeDir = path.join(rootDir, "sdks/vscode")
+  const cliDir = path.join(rootDir, "packages/cli")
+  const stageBinDir = path.join(vscodeDir, "bin")
+  const pkg = (await Bun.file(path.join(vscodeDir, "package.json")).json()) as { version?: string }
+  const version = process.env.CODEVISTA_VERSION?.trim() || pkg.version || "0.0.0"
+  const channel = resolveReleaseChannel()
+
+  for (const target of options.targets) {
+    const vsceTarget = VSCE_TARGETS[target]
+    if (!vsceTarget) {
+      throw new Error(`Unsupported VSIX target "${target}". Supported: ${Object.keys(VSCE_TARGETS).join(", ")}`)
+    }
+
+    const cliTarget = toCliBuildTarget(target)
+    const isWindows = target.startsWith("win32-") || target.startsWith("windows-")
+    const isDarwin = target.startsWith("darwin-")
+    const binName = isWindows ? "codevista.exe" : "codevista"
+    const builtBinPath = path.join(cliDir, "dist", `cli-${cliTarget}`, "bin", binName)
+
+    if (!(await Bun.file(builtBinPath).exists())) {
+      const extraFlags = [
+        ...(options.installNative ? [] : ["--skip-install"]),
+        ...(options.skipWebUi ? ["--skip-web-ui"] : []),
+        ...(options.skipRipgrep ? ["--skip-ripgrep"] : []),
+      ]
+      console.log(`[vsix-bundled] Building CLI binary for ${target} (${cliTarget}) first...`)
+      await $`bun run script/build.ts ${extraFlags}`
+        .cwd(cliDir)
+        .env({
+          ...process.env,
+          CODEVISTA_TARGET: cliTarget,
+          CODEVISTA_CHANNEL: channel,
+          CODEVISTA_VERSION: version,
+        })
+    }
+
+    await rm(stageBinDir, { recursive: true, force: true })
+    await mkdir(stageBinDir, { recursive: true })
+
+    try {
+      const stagedBin = path.join(stageBinDir, binName)
+      await copyFile(builtBinPath, stagedBin)
+      if (!isWindows) await chmod(stagedBin, 0o755)
+      if (isDarwin && process.platform === "darwin") {
+        await $`codesign --force --sign - ${stagedBin}`.quiet()
+      }
+
+      const vsixName = `codevista-${version}-${vsceTarget}.vsix`
+      const vsixPath = path.join(outdir, vsixName)
+      await rm(vsixPath, { force: true })
+      console.log(`[vsix-bundled] Packaging self-contained ${vsixName}...`)
+      await runVscePackage(vscodeDir, vsixPath, vsceTarget)
+      console.log(`[vsix-bundled] Staged ${vsixName}`)
+    } finally {
+      await rm(stageBinDir, { recursive: true, force: true })
+    }
+  }
 }
 
 async function buildDesktop(outdir: string) {
@@ -295,9 +377,11 @@ async function main() {
     return
   }
 
-  const hasAction = options.checksumsOnly || options.cli || options.vsix || options.desktop
+  const hasAction = options.checksumsOnly || options.cli || options.vsix || options.vsixBundled || options.desktop
   if (!hasAction) {
-    process.stderr.write("Error: specify at least one of --cli, --vsix, --desktop, or --checksums-only.\n\n")
+    process.stderr.write(
+      "Error: specify at least one of --cli, --vsix, --vsix-bundled, --desktop, or --checksums-only.\n\n",
+    )
     process.stderr.write(USAGE)
     process.exit(1)
   }
@@ -308,6 +392,7 @@ async function main() {
   if (!options.checksumsOnly) {
     if (options.cli) await buildCliTargets(options, outdir)
     if (options.vsix) await buildVsix(outdir)
+    if (options.vsixBundled) await buildBundledVsixTargets(options, outdir)
     if (options.desktop) await buildDesktop(outdir)
   }
 

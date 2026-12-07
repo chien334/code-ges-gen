@@ -1,32 +1,175 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
-import { CodeVistaConfig, resolveLocale } from "./config.js";
+import * as path from "node:path";
+import { ensureExecutable } from "./bootstrap.js";
+import type { CodeVistaConfig, CodeVistaLocale, ResolvedLocale } from "./config.js";
 
-const BINARY_NAME = process.platform === "win32" ? "codevista.exe" : "codevista";
+function resolveLocalePure(configured: CodeVistaLocale, uiLanguage = ""): ResolvedLocale {
+  if (configured === "en" || configured === "vi") {
+    return configured;
+  }
+  return uiLanguage.toLowerCase().startsWith("vi") ? "vi" : "en";
+}
+
+export type BinarySource = "configured" | "bundled" | "desktop" | "system" | "missing";
+
+export interface FallbackBinaryOptions {
+  readonly platform?: NodeJS.Platform;
+  readonly arch?: string;
+  readonly homeDir?: string;
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+function getPathApi(platform: NodeJS.Platform, sampleBase?: string): typeof path.posix | typeof path.win32 {
+  if (platform === "win32") {
+    if (process.platform !== "win32" && sampleBase?.startsWith("/")) {
+      return path.posix;
+    }
+    return path.win32;
+  }
+  return path.posix;
+}
+
+function joinForPlatform(platform: NodeJS.Platform, ...segments: string[]): string {
+  return getPathApi(platform, segments[0]).join(...segments);
+}
+
+function resolveForPlatform(platform: NodeJS.Platform, targetPath: string): string {
+  return getPathApi(platform, targetPath).resolve(targetPath);
+}
+
+function isBundledCandidate(candidate: string, extensionPath: string, platform: NodeJS.Platform): boolean {
+  const bundledRoot = resolveForPlatform(platform, joinForPlatform(platform, extensionPath, "bin"));
+  const resolvedCandidate = resolveForPlatform(platform, candidate);
+  const pathApi = getPathApi(platform, bundledRoot);
+  const relative = pathApi.relative(bundledRoot, resolvedCandidate);
+  return relative !== "" && relative !== ".." && !relative.startsWith(`..${pathApi.sep}`) && !pathApi.isAbsolute(relative);
+}
+
+export function resolveBundledPtyPath(
+  extensionPath: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (!extensionPath) {
+    return undefined;
+  }
+  const exeName = platform === "win32" ? "codevista-pty.exe" : "codevista-pty";
+  const candidate = joinForPlatform(platform, extensionPath, "bin", exeName);
+  if (!isFile(candidate)) {
+    return undefined;
+  }
+  return ensureExecutable(candidate, platform) ? candidate : undefined;
+}
+
+export function getFallbackBinaryCandidates(extensionPath: string, options?: FallbackBinaryOptions): string[] {
+  const platform = options?.platform ?? process.platform;
+  const arch = options?.arch ?? process.arch;
+  const home = options?.homeDir ?? homedir();
+  const env = options?.env ?? process.env;
+  const exeName = platform === "win32" ? "codevista.exe" : "codevista";
+
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (candidate: string): void => {
+    if (!candidate) {
+      return;
+    }
+    const key = platform === "win32" ? candidate.toLowerCase() : candidate;
+    if (!seen.has(key)) {
+      seen.add(key);
+      candidates.push(candidate);
+    }
+  };
+
+  if (extensionPath) {
+    pushUnique(joinForPlatform(platform, extensionPath, "bin", exeName));
+    pushUnique(joinForPlatform(platform, extensionPath, "bin", `${platform}-${arch}`, exeName));
+  }
+
+  if (platform === "darwin") {
+    pushUnique("/Applications/CodeVista.app/Contents/Resources/codevista-cli");
+    pushUnique(joinForPlatform(platform, home, "Applications", "CodeVista.app", "Contents", "Resources", "codevista-cli"));
+  } else if (platform === "linux") {
+    pushUnique("/opt/CodeVista/resources/codevista-cli");
+    pushUnique(joinForPlatform(platform, home, ".local", "share", "codevista", "codevista-cli"));
+  } else if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim() || joinForPlatform(platform, home, "AppData", "Local");
+    pushUnique(joinForPlatform(platform, localAppData, "Programs", "CodeVista", "resources", "codevista-cli.exe"));
+  }
+
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim() || joinForPlatform(platform, home, "AppData", "Local");
+    pushUnique(joinForPlatform(platform, localAppData, "CodeVista", "bin", "codevista.exe"));
+  } else {
+    pushUnique(joinForPlatform(platform, home, ".local", "bin", "codevista"));
+    pushUnique("/opt/homebrew/bin/codevista");
+    pushUnique("/usr/local/bin/codevista");
+    pushUnique("/usr/bin/codevista");
+  }
+
+  return candidates;
+}
+
+export function getBinarySource(
+  resolvedPath: string | undefined,
+  extensionPath: string,
+  configuredPath?: string,
+): BinarySource {
+  if (!resolvedPath) {
+    return "missing";
+  }
+  if (configuredPath && configuredPath.trim().length > 0) {
+    return "configured";
+  }
+  if (extensionPath && isBundledCandidate(resolvedPath, extensionPath, process.platform)) {
+    return "bundled";
+  }
+  const normalized = resolvedPath.replace(/\\/g, "/").toLowerCase();
+  if (
+    normalized.includes("/codevista.app/contents/resources/codevista-cli") ||
+    normalized.includes("/opt/codevista/resources/codevista-cli") ||
+    normalized.includes("/.local/share/codevista/codevista-cli") ||
+    normalized.includes("/programs/codevista/resources/codevista-cli.exe")
+  ) {
+    return "desktop";
+  }
+  return "system";
+}
 
 export function resolveBinaryPath(config: CodeVistaConfig, extensionPath: string): string | undefined {
   if (config.binaryPath) {
     const expanded = expandHome(config.binaryPath);
-    if (isAbsolute(expanded) || expanded.includes("/") || expanded.includes("\\")) {
+    if (path.isAbsolute(expanded) || expanded.includes("/") || expanded.includes("\\")) {
       return isFile(expanded) ? expanded : undefined;
     }
     return lookupInPath(expanded);
   }
 
-  const bundled = join(extensionPath, "bin", BINARY_NAME);
-  if (isFile(bundled)) {
-    return bundled;
+  const candidates = getFallbackBinaryCandidates(extensionPath);
+  for (const candidate of candidates) {
+    if (!isFile(candidate)) {
+      continue;
+    }
+    if (extensionPath && isBundledCandidate(candidate, extensionPath, process.platform)) {
+      if (!ensureExecutable(candidate, process.platform)) {
+        continue;
+      }
+    }
+    return candidate;
   }
 
   return lookupInPath("codevista");
 }
 
-export function buildTerminalEnv(config: CodeVistaConfig, uiLanguage?: string): Record<string, string> {
+export function buildTerminalEnv(
+  config: CodeVistaConfig,
+  uiLanguage?: string,
+  extensionPath?: string,
+): Record<string, string> {
   const env: Record<string, string> = {
     CODEVISTA_CALLER: "vscode",
-    CODEVISTA_LOCALE: resolveLocale(config.locale, uiLanguage),
+    CODEVISTA_LOCALE: resolveLocalePure(config.locale, uiLanguage),
   };
 
   if (config.configPath) {
@@ -35,6 +178,13 @@ export function buildTerminalEnv(config: CodeVistaConfig, uiLanguage?: string): 
 
   if (config.allowedHosts.length > 0) {
     env.CODEVISTA_ALLOWED_HOSTS = config.allowedHosts.join(",");
+  }
+
+  if (extensionPath && !process.env.CODEVISTA_PTY_BIN) {
+    const ptyPath = resolveBundledPtyPath(extensionPath);
+    if (ptyPath) {
+      env.CODEVISTA_PTY_BIN = ptyPath;
+    }
   }
 
   return env;
@@ -56,7 +206,7 @@ function expandHome(filePath: string): string {
     return homedir();
   }
   if (filePath.startsWith("~/") || filePath.startsWith("~\\")) {
-    return join(homedir(), filePath.slice(2));
+    return path.join(homedir(), filePath.slice(2));
   }
   return filePath;
 }

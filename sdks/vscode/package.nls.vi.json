@@ -11,6 +11,9 @@
   "cmd.runGate.title": "CodeVista: Chạy quét bảo mật offline (Secret Gate)",
   "cmd.toggleViewMode.title": "CodeVista: Chuyển giao diện Native / Web UI",
   "cmd.showQuickMenu.title": "CodeVista: Menu thao tác nhanh",
+  "cmd.installCliToPath.title": "CodeVista: Cài CLI vào PATH hệ thống (Shell)",
+  "cmd.verifyEnvironment.title": "CodeVista: Kiểm tra / Sửa chữa môi trường cục bộ",
+  "cmd.openGlobalConfig.title": "CodeVista: Mở cấu hình toàn cục (codevista.json)",
   "cmd.openTerminal.title": "CodeVista: Mở Terminal",
   "cmd.openNewTerminal.title": "CodeVista: Mở Terminal mới",
   "cmd.addFilepathToTerminal.title": "CodeVista: Gửi đường dẫn tệp / vùng chọn",
@@ -39,5 +42,7 @@
   "config.approvalPolicy.step": "Từng bước: yêu cầu rà soát tại mỗi điểm kiểm soát.",
   "config.approvalPolicy.auto": "Tự động: tiếp tục trừ khi bị chặn bởi quy tắc bảo mật.",
   "config.enableCodeLens.description": "Hiển thị thanh lệnh CodeLens (Giải thích, Tái cấu trúc, Viết test, Đánh giá) phía trên hàm và lớp.",
-  "config.enableInlineDiagnosticsActions.description": "Hiển thị hành động sửa nhanh (bóng đèn Quick-Fix) của CodeVista trên lỗi và cảnh báo."
+  "config.enableInlineDiagnosticsActions.description": "Hiển thị hành động sửa nhanh (bóng đèn Quick-Fix) của CodeVista trên lỗi và cảnh báo.",
+  "config.autoConfigureEnvironment.description": "Tự động thêm thư mục CodeVista CLI vào PATH của terminal tích hợp trong VS Code và khởi tạo các thư mục ~/.config/codevista cùng tệp codevista.json mẫu khi chưa có.",
+  "config.autoInstallCliShim.description": "Tự động tạo hoặc cập nhật shim CLI cục bộ (~/.local/bin/codevista hoặc %LOCALAPPDATA%\\CodeVista\\bin\\codevista.cmd) mà không ghi đè tệp nhị phân tùy chỉnh của người dùng."
 }

@@ -11,6 +11,9 @@
   "cmd.runGate.title": "CodeVista: Run Offline Secret Gate",
   "cmd.toggleViewMode.title": "CodeVista: Toggle Native / Web UI Mode",
   "cmd.showQuickMenu.title": "CodeVista: Quick Actions Menu",
+  "cmd.installCliToPath.title": "CodeVista: Install CLI to Shell PATH",
+  "cmd.verifyEnvironment.title": "CodeVista: Verify / Repair Local Environment",
+  "cmd.openGlobalConfig.title": "CodeVista: Open Global Config (codevista.json)",
   "cmd.openTerminal.title": "CodeVista: Open Terminal",
   "cmd.openNewTerminal.title": "CodeVista: Open New Terminal",
   "cmd.addFilepathToTerminal.title": "CodeVista: Send File / Selection Reference",
@@ -39,5 +42,7 @@
   "config.approvalPolicy.step": "Step-by-step: request review at each checkpoint.",
   "config.approvalPolicy.auto": "Autonomous: proceed automatically unless explicitly denied by security rules.",
   "config.enableCodeLens.description": "Show inline CodeVista action lenses (Explain, Refactor, Tests, Review) above functions and classes.",
-  "config.enableInlineDiagnosticsActions.description": "Show CodeVista Quick-Fix lightbulb actions on compiler and linter errors or warnings."
+  "config.enableInlineDiagnosticsActions.description": "Show CodeVista Quick-Fix lightbulb actions on compiler and linter errors or warnings.",
+  "config.autoConfigureEnvironment.description": "Automatically add CodeVista CLI to VS Code integrated terminal PATH and initialize missing ~/.config/codevista directories and default codevista.json on startup.",
+  "config.autoInstallCliShim.description": "Automatically create or update the user-local CLI shim (~/.local/bin/codevista or %LOCALAPPDATA%\\CodeVista\\bin\\codevista.cmd) without overwriting custom user binaries."
 }

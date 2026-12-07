@@ -185,6 +185,17 @@ jobs:
           fi
           bun script/release-codevista.ts $FLAGS
 
+      - name: Install VS Code SDK dependencies
+        working-directory: sdks/vscode
+        run: bun install --frozen-lockfile
+
+      - name: Package self-contained platform VSIX
+        shell: bash
+        env:
+          CODEVISTA_CHANNEL: ${{ inputs.channel || 'prod' }}
+          CODEVISTA_VERSION: ${{ inputs.version || '' }}
+        run: bun script/release-codevista.ts --vsix-bundled --targets=${{ matrix.target }} --outdir=dist/release
+
       - name: Build Electron Desktop app
         working-directory: packages/desktop
         env:

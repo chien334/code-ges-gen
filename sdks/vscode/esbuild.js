@@ -30,8 +30,8 @@ const esbuildProblemMatcherPlugin = {
 /**
  * @type {import('esbuild').Plugin}
  */
-const copyWebviewCssPlugin = {
-  name: "copy-webview-css",
+const copyOfflineAssetsPlugin = {
+  name: "copy-offline-assets",
   setup(build) {
     build.onEnd((result) => {
       if (result.errors.length > 0) {
@@ -39,11 +39,16 @@ const copyWebviewCssPlugin = {
       }
       const srcCss = path.resolve(__dirname, "src/webview/styles.css")
       const distCss = path.resolve(__dirname, "dist/webview.css")
-      if (!fs.existsSync(srcCss)) {
-        return
+      if (fs.existsSync(srcCss)) {
+        fs.mkdirSync(path.dirname(distCss), { recursive: true })
+        fs.copyFileSync(srcCss, distCss)
       }
-      fs.mkdirSync(path.dirname(distCss), { recursive: true })
-      fs.copyFileSync(srcCss, distCss)
+      const srcSchema = path.resolve(__dirname, "../../docs/codevista.schema.json")
+      const destSchema = path.resolve(__dirname, "resources/codevista.schema.json")
+      if (fs.existsSync(srcSchema)) {
+        fs.mkdirSync(path.dirname(destSchema), { recursive: true })
+        fs.copyFileSync(srcSchema, destSchema)
+      }
     })
   },
 }
@@ -74,7 +79,7 @@ async function main() {
     platform: "browser",
     outfile: "dist/webview.js",
     logLevel: "silent",
-    plugins: [esbuildProblemMatcherPlugin, copyWebviewCssPlugin],
+    plugins: [esbuildProblemMatcherPlugin, copyOfflineAssetsPlugin],
   })
 
   if (watch) {

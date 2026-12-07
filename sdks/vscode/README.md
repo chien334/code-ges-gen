@@ -8,8 +8,10 @@ A local-only, air-gapped Visual Studio Code extension integrating the **CodeVist
 
 ## English
 
-### Prerequisites
-- Install the `codevista` CLI on your `PATH`, place a bundled binary at `bin/codevista`, or configure `codevista.binaryPath` in VS Code settings.
+### Prerequisites & Package Variants
+- **Self-contained platform `.vsix` (recommended, zero separate CLI install):** `codevista-2.4.5-<target>.vsix` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`) embeds `bin/codevista[.exe]` (with Web UI, ripgrep, 26 offline skills, 12 agents, 29 slash commands, and native `codevista-pty` on CI builds) plus `resources/codevista.schema.json`.
+- **Lightweight universal `.vsix` (`codevista-2.4.5.vsix`, ~100 KB):** For hosts where `codevista` CLI or the CodeVista Desktop App is already installed.
+- **Smart Binary Discovery Order:** `codevista.binaryPath` → bundled `extension/bin/codevista[.exe]` → Desktop App (`/Applications/CodeVista.app/Contents/Resources/codevista-cli`, `/opt/CodeVista/resources/codevista-cli`, `%LOCALAPPDATA%\Programs\CodeVista\resources\codevista-cli.exe`) → `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` → `PATH`.
 
 ### Capabilities
 
@@ -33,6 +35,9 @@ A local-only, air-gapped Visual Studio Code extension integrating the **CodeVist
   - **Inline CodeLens (`codevista.enableCodeLens`):** Compact `Explain`, `Refactor`, `Tests`, and `Review` lenses above functions, methods, classes, interfaces, and structs via VS Code's `DocumentSymbolProvider`.
   - **Diagnostic Quick-Fix (`codevista.enableInlineDiagnosticsActions`):** Lightbulb Quick-Fix actions (`CodeVista: Fix with AI`, `CodeVista: Explain error`) on errors and warnings.
   - **Status Bar & Quick Menu (`codevista.showQuickMenu`):** Live server/model/context indicator with quick access to views, workflows, sessions, secret gate, terminal, server restart, and settings.
+- **First-Run Auto-Bootstrap & Offline Schema:**
+  - Automatically ensures `0755` executable permissions on Unix, injects the CLI directory into the VS Code integrated terminal `PATH` (`environmentVariableCollection`), creates/updates a stable user shim (`~/.local/bin/codevista` on macOS/Linux or `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd` on Windows — never overwriting custom user-installed binaries), initializes missing `~/.config/codevista/codevista.json` (zero idle probing — no providers auto-enabled), `~/.local/share/codevista`, `~/.local/state/codevista`, and `~/.codevista/plan`, and registers offline JSON Schema validation/autocomplete for `codevista.json` / `codevista.jsonc`.
+  - Never silently modifies `~/.zshrc`, `~/.bashrc`, or Windows User `PATH`; instead provides 1-click commands: `CodeVista: Install CLI to Shell PATH` (`codevista.installCliToPath`), `CodeVista: Verify / Repair Local Environment` (`codevista.verifyEnvironment`), and `CodeVista: Open Global Config (codevista.json)` (`codevista.openGlobalConfig`).
 - **Terminal, Bridge & ACP:** Quick Terminal (`Cmd+Esc` / `Ctrl+Esc`), New Terminal (`Cmd+Shift+Esc` / `Ctrl+Shift+Esc`), safe file/line navigation, diagnostics forwarding (`Cmd+Alt+D` / `Ctrl+Alt+D`), and `codevista acp`.
 
 ### Keybindings
@@ -61,13 +66,17 @@ A local-only, air-gapped Visual Studio Code extension integrating the **CodeVist
 | `codevista.approvalPolicy` | `"semi-auto"` | Default tool/workflow approval policy (`semi-auto`, `step`, or `auto`) |
 | `codevista.enableCodeLens` | `true` | Show inline `Explain` / `Refactor` / `Tests` / `Review` CodeLenses above symbols |
 | `codevista.enableInlineDiagnosticsActions` | `true` | Show lightbulb Quick-Fix AI actions for editor errors and warnings |
+| `codevista.autoConfigureEnvironment` | `true` | Auto-initialize `~/.config/codevista/codevista.json`, state dirs, terminal `PATH`, and offline JSON Schema on startup |
+| `codevista.autoInstallCliShim` | `true` | Create/update user shim (`~/.local/bin/codevista` or `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd`) without overwriting custom installs |
 
 ---
 
 ## Tiếng Việt
 
-### Yêu cầu
-- Cài đặt `codevista` CLI trong `PATH`, đặt tệp thực thi tại `bin/codevista`, hoặc cấu hình `codevista.binaryPath` trong phần cài đặt VS Code.
+### Yêu cầu & Các biến thể gói `.vsix`
+- **`.vsix` độc lập theo nền tảng (khuyên dùng, không cần cài CLI riêng):** `codevista-2.4.5-<target>.vsix` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`) tích hợp sẵn `bin/codevista[.exe]` (gồm Web UI, ripgrep, 26 skill ngoại tuyến, 12 agent, 29 lệnh slash và `codevista-pty` gốc trên bản build CI) cùng `resources/codevista.schema.json`.
+- **`.vsix` phổ thông gọn nhẹ (`codevista-2.4.5.vsix`, ~100 KB):** Dành cho máy đã cài sẵn `codevista` CLI hoặc ứng dụng Desktop.
+- **Thứ tự tự tìm tệp thực thi:** `codevista.binaryPath` → `extension/bin/codevista[.exe]` tích hợp → Desktop App (`/Applications/CodeVista.app/Contents/Resources/codevista-cli`, `/opt/CodeVista/resources/codevista-cli`, `%LOCALAPPDATA%\Programs\CodeVista\resources\codevista-cli.exe`) → `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` → `PATH`.
 
 ### Tính năng chính
 
@@ -91,6 +100,9 @@ A local-only, air-gapped Visual Studio Code extension integrating the **CodeVist
   - **CodeLens (`codevista.enableCodeLens`):** Các liên kết `Explain`, `Refactor`, `Tests`, `Review` trên hàm, phương thức, lớp và interface qua `DocumentSymbolProvider`.
   - **Sửa lỗi nhanh (`codevista.enableInlineDiagnosticsActions`):** Biểu tượng bóng đèn Quick-Fix (`CodeVista: Fix with AI`, `CodeVista: Explain error`) cho lỗi và cảnh báo.
   - **Thanh trạng thái & Menu nhanh (`codevista.showQuickMenu`):** Hiển thị trạng thái máy chủ, model, % ngữ cảnh và mở nhanh mọi chức năng.
+- **Tự động khởi tạo môi trường lần đầu & JSON Schema ngoại tuyến:**
+  - Tự động cấp quyền thực thi (`0755` trên Unix), đưa thư mục CLI vào `PATH` của terminal tích hợp VS Code (`environmentVariableCollection`), tạo/cập nhật shim người dùng (`~/.local/bin/codevista` trên macOS/Linux hoặc `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd` trên Windows — không bao giờ ghi đè bản cài tùy chỉnh), khởi tạo `~/.config/codevista/codevista.json` (không tự bật provider/dò cổng), `~/.local/share/codevista`, `~/.local/state/codevista`, `~/.codevista/plan` và bật kiểm tra JSON Schema ngoại tuyến cho `codevista.json` / `codevista.jsonc`.
+  - Không âm thầm chỉnh sửa `~/.zshrc`, `~/.bashrc` hay `PATH` hệ thống Windows; cung cấp sẵn các lệnh 1 chạm: `CodeVista: Install CLI to Shell PATH` (`codevista.installCliToPath`), `CodeVista: Verify / Repair Local Environment` (`codevista.verifyEnvironment`) và `CodeVista: Open Global Config (codevista.json)` (`codevista.openGlobalConfig`), cấu hình qua `codevista.autoConfigureEnvironment` và `codevista.autoInstallCliShim` (mặc định `true`).
 
 ### Phím tắt & Cài đặt
 

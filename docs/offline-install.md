@@ -172,29 +172,50 @@ Run the offline NSIS installer:
 
 ---
 
-### 4. VS Code Extension Offline Install (`codevista-2.4.5.vsix`)
+### 4. VS Code Extension Offline Install (`.vsix`)
 
-Install the packaged VSIX directly from local disk (no Marketplace access required):
+Two `.vsix` variants can be built offline (`bun script/release-codevista.ts --vsix` and `--vsix-bundled --targets=<target>`):
+
+- **Self-contained platform `.vsix` (recommended, zero separate CLI install):** `codevista-2.4.5-<target>.vsix` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`) bundles `bin/codevista[.exe]` (with embedded Web UI, ripgrep, 26 offline skills, 12 built-in agents, 29 slash commands, and native `codevista-pty` on CI builds) + `resources/codevista.schema.json`.
+- **Lightweight universal `.vsix` (`codevista-2.4.5.vsix`, ~100 KB):** For hosts that already have the `codevista` CLI or CodeVista Desktop App installed.
+
+Install either `.vsix` directly from local disk (no Marketplace access required):
 
 ```bash
+# Self-contained platform bundle (example for Apple Silicon macOS):
+code --install-extension codevista-2.4.5-darwin-arm64.vsix
+
+# Or lightweight universal bundle:
 code --install-extension codevista-2.4.5.vsix
 ```
+
+#### First-Run Auto-Bootstrap & Binary Discovery
+
+On VS Code startup, the extension automatically configures the local environment (`codevista.autoConfigureEnvironment`, `codevista.autoInstallCliShim`):
+
+- Sets `0755` executable permissions on Unix and injects the CLI directory into VS Code's integrated terminal `PATH` (`environmentVariableCollection`).
+- Creates/updates a stable user shim (`~/.local/bin/codevista` on macOS/Linux or `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd` on Windows) without ever overwriting custom user-installed binaries.
+- Initializes missing `~/.config/codevista/codevista.json` (zero idle probing — no providers auto-enabled), `~/.local/share/codevista`, `~/.local/state/codevista`, and `~/.codevista/plan`, and enables offline JSON Schema validation/autocomplete for `codevista.json` / `codevista.jsonc`.
+- Never silently edits `~/.zshrc`, `~/.bashrc`, or Windows User `PATH`; instead provides 1-click commands: `CodeVista: Install CLI to Shell PATH` (`codevista.installCliToPath`), `CodeVista: Verify / Repair Local Environment` (`codevista.verifyEnvironment`), and `CodeVista: Open Global Config (codevista.json)` (`codevista.openGlobalConfig`).
+- **Smart Binary Discovery Order:** `codevista.binaryPath` → bundled `extension/bin/codevista[.exe]` → Desktop App (`/Applications/CodeVista.app/Contents/Resources/codevista-cli`, `/opt/CodeVista/resources/codevista-cli`, `%LOCALAPPDATA%\Programs\CodeVista\resources\codevista-cli.exe`) → `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` → `PATH`.
 
 #### Operating Modes
 
 1. **Terminal Mode (Phase A):** Launches the interactive CodeVista TUI inside an integrated VS Code terminal connected to the local CLI binary.
-2. **Sidebar Chat Webview Mode (Phase B):** Opens a native VS Code sidebar chat panel backed by the local CodeVista server, with IDE Bridge support (active selection, diagnostics, file open, native diff view, and ACP).
+2. **Sidebar & Full Editor Tab Workbench (Phase B):** Opens a native CodeVista Agent Workbench in the sidebar or full editor tab backed by `codevista serve`, with IDE Bridge support (active selection, diagnostics, file open, native diff view, inline edit, CodeLens, Quick-Fix, and ACP).
 
 #### Extension Settings Reference
 
 | Setting | Type | Description |
 | --- | --- | --- |
-| `codevista.binaryPath` | `string` | Absolute path to the `codevista` / `codevista.exe` binary (defaults to `codevista` on `PATH`). |
+| `codevista.binaryPath` | `string` | Absolute path to the `codevista` / `codevista.exe` binary (defaults to smart discovery above). |
 | `codevista.serverUrl` | `string` | Optional URL of an already-running local `codevista serve` instance (e.g., `http://127.0.0.1:4096`). |
 | `codevista.configPath` | `string` | Explicit path to a `codevista.json` / `codevista.jsonc` file. |
 | `codevista.locale` | `"en" \| "vi"` | UI language for the extension and launched CodeVista sessions. |
 | `codevista.allowedHosts` | `string[]` | Additional internal LAN hostnames or CIDR ranges forwarded to the egress allowlist. |
 | `codevista.defaultMode` | `"terminal" \| "sidebar"` | Default launch mode when opening CodeVista (`terminal` for Phase A, `sidebar` for Phase B). |
+| `codevista.autoConfigureEnvironment` | `boolean` | Auto-initialize `~/.config/codevista/codevista.json`, state dirs, terminal `PATH`, and offline JSON Schema on startup (`true`). |
+| `codevista.autoInstallCliShim` | `boolean` | Create/update user shim (`~/.local/bin/codevista` or `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd`) without overwriting custom installs (`true`). |
 
 ---
 
@@ -369,27 +390,48 @@ Chạy tệp cài đặt NSIS offline:
 
 ---
 
-### 4. Cài đặt tiện ích VS Code offline (`codevista-2.4.5.vsix`)
+### 4. Cài đặt tiện ích VS Code offline (`.vsix`)
+
+Hai biến thể `.vsix` được đóng gói offline (`bun script/release-codevista.ts --vsix` và `--vsix-bundled --targets=<target>`):
+
+- **`.vsix` độc lập theo nền tảng (khuyên dùng, không cần cài CLI riêng):** `codevista-2.4.5-<target>.vsix` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`) tích hợp sẵn `bin/codevista[.exe]` (gồm Web UI, ripgrep, 26 skill ngoại tuyến, 12 agent, 29 lệnh slash và `codevista-pty` gốc trên bản build CI) + `resources/codevista.schema.json`.
+- **`.vsix` phổ thông gọn nhẹ (`codevista-2.4.5.vsix`, ~100 KB):** Dành cho máy đã cài sẵn `codevista` CLI hoặc ứng dụng CodeVista Desktop.
 
 ```bash
+# Cài gói độc lập theo nền tảng (ví dụ macOS Apple Silicon):
+code --install-extension codevista-2.4.5-darwin-arm64.vsix
+
+# Hoặc gói phổ thông gọn nhẹ:
 code --install-extension codevista-2.4.5.vsix
 ```
+
+#### Tự động khởi tạo môi trường & Tìm tệp thực thi
+
+Khi VS Code khởi động, tiện ích sẽ tự động thiết lập môi trường cục bộ (`codevista.autoConfigureEnvironment`, `codevista.autoInstallCliShim`):
+
+- Cấp quyền thực thi `0755` trên Unix và tự động thêm thư mục CLI vào `PATH` của terminal tích hợp trong VS Code (`environmentVariableCollection`).
+- Tạo/cập nhật shim người dùng (`~/.local/bin/codevista` trên macOS/Linux hoặc `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd` trên Windows) và không bao giờ ghi đè tệp cài đặt tùy chỉnh có sẵn.
+- Khởi tạo `~/.config/codevista/codevista.json` (không tự bật provider hay dò cổng), `~/.local/share/codevista`, `~/.local/state/codevista`, `~/.codevista/plan` và bật kiểm tra/gợi ý JSON Schema ngoại tuyến cho `codevista.json` / `codevista.jsonc`.
+- Không âm thầm sửa `~/.zshrc`, `~/.bashrc` hay Windows User `PATH`; cung cấp sẵn các lệnh 1 chạm: `CodeVista: Install CLI to Shell PATH` (`codevista.installCliToPath`), `CodeVista: Verify / Repair Local Environment` (`codevista.verifyEnvironment`) và `CodeVista: Open Global Config (codevista.json)` (`codevista.openGlobalConfig`).
+- **Thứ tự tự tìm tệp thực thi:** `codevista.binaryPath` → `extension/bin/codevista[.exe]` tích hợp → Desktop App (`/Applications/CodeVista.app/Contents/Resources/codevista-cli`, `/opt/CodeVista/resources/codevista-cli`, `%LOCALAPPDATA%\Programs\CodeVista\resources\codevista-cli.exe`) → `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` → `PATH`.
 
 #### Hai chế độ hoạt động
 
 1. **Chế độ Terminal (Phase A):** Mở giao diện TUI của CodeVista ngay trong terminal tích hợp của VS Code.
-2. **Chế độ Sidebar Chat Webview (Phase B):** Mở khung chat trực tiếp trên thanh bên VS Code kết nối tới máy chủ CodeVista cục bộ, hỗ trợ IDE Bridge (vùng chọn mã, diagnostics, mở tệp, xem diff gốc và ACP).
+2. **Chế độ Agent Workbench ở thanh bên & Tab đầy đủ (Phase B):** Mở CodeVista Agent Workbench gốc kết nối tới `codevista serve`, hỗ trợ IDE Bridge (vùng chọn mã, diagnostics, mở tệp, xem diff gốc, chỉnh sửa tại chỗ, CodeLens, Quick-Fix và ACP).
 
 #### Bảng tham chiếu cài đặt VS Code
 
 | Cài đặt | Kiểu | Mô tả |
 | --- | --- | --- |
-| `codevista.binaryPath` | `string` | Đường dẫn tuyệt đối tới tệp thực thi `codevista` / `codevista.exe`. |
+| `codevista.binaryPath` | `string` | Đường dẫn tuyệt đối tới tệp thực thi `codevista` / `codevista.exe` (mặc định tự dò theo thứ tự trên). |
 | `codevista.serverUrl` | `string` | URL của máy chủ `codevista serve` cục bộ đang chạy (tùy chọn). |
 | `codevista.configPath` | `string` | Đường dẫn tường minh tới tệp `codevista.json` / `codevista.jsonc`. |
 | `codevista.locale` | `"en" \| "vi"` | Ngôn ngữ giao diện cho tiện ích và các phiên CodeVista. |
 | `codevista.allowedHosts` | `string[]` | Danh sách tên miền hoặc dải CIDR nội bộ bổ sung cho egress allowlist. |
 | `codevista.defaultMode` | `"terminal" \| "sidebar"` | Chế độ mở mặc định (`terminal` cho Phase A, `sidebar` cho Phase B). |
+| `codevista.autoConfigureEnvironment` | `boolean` | Tự động khởi tạo `~/.config/codevista/codevista.json`, thư mục trạng thái, `PATH` terminal và JSON Schema ngoại tuyến khi mở VS Code (`true`). |
+| `codevista.autoInstallCliShim` | `boolean` | Tạo/cập nhật shim người dùng (`~/.local/bin/codevista` hoặc `%LOCALAPPDATA%\CodeVista\bin\codevista.cmd`) không ghi đè bản cài tùy chỉnh (`true`). |
 
 ---
 

@@ -1,10 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CodeVistaApiClient, parseSseChunk, SseStreamParser } from "../src/api-client.js";
+import { getBinarySource, getFallbackBinaryCandidates } from "../src/binary.js";
+import {
+  appendShimDirToShellProfile,
+  bootstrapEnvironment,
+  buildDefaultGlobalConfig,
+  ensureDefaultDirectoriesAndConfig,
+  getCodeVistaPaths,
+  installCliShim,
+  isDirOnPath,
+  MANAGED_WIN_SHIM_MARKER,
+  SHELL_PROFILE_MARKER,
+} from "../src/bootstrap.js";
 import {
   isWebviewToExtensionMessage,
   parseExtensionMessage,
@@ -579,5 +592,142 @@ describe("WorkbenchController helpers & XSS-safe markdown", () => {
 
     expect(parseWorkbenchMessage({ type: "runGate" })).toEqual({ type: "runGate" });
     expect(parseWorkbenchMessage({ type: "notARealMessage" })).toBeUndefined();
+  });
+});
+
+describe("auto-bootstrap, PATH shim, and fallback binary discovery", () => {
+  test("computes POSIX XDG and Windows paths and emits schema-valid default config without idle providers", () => {
+    const posixPaths = getCodeVistaPaths({ platform: "darwin", homeDir: "/Users/demo", env: {} });
+    expect(posixPaths.configDir).toBe("/Users/demo/.config/codevista");
+    expect(posixPaths.dataDir).toBe("/Users/demo/.local/share/codevista");
+    expect(posixPaths.stateDir).toBe("/Users/demo/.local/state/codevista");
+    expect(posixPaths.planDir).toBe("/Users/demo/.codevista/plan");
+    expect(posixPaths.shimPath).toBe("/Users/demo/.local/bin/codevista");
+
+    const winPaths = getCodeVistaPaths({
+      platform: "win32",
+      homeDir: "C:\\Users\\demo",
+      env: { APPDATA: "C:\\Users\\demo\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\demo\\AppData\\Local" },
+    });
+    expect(winPaths.configFile).toBe("C:\\Users\\demo\\AppData\\Roaming\\codevista\\codevista.json");
+    expect(winPaths.shimPath).toBe("C:\\Users\\demo\\AppData\\Local\\CodeVista\\bin\\codevista.cmd");
+
+    const parsed = JSON.parse(buildDefaultGlobalConfig("vi")) as Record<string, unknown>;
+    expect(parsed.locale).toBeUndefined();
+    expect(parsed.providers).toBeUndefined();
+    expect((parsed.workflows as Record<string, unknown>).profile).toBe("full");
+    expect((parsed.workflows as Record<string, unknown>).outputLocale).toBe("vi");
+  });
+
+  test("creates missing directories & config non-destructively and respects existing codevista.jsonc", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "cv-boot-cfg-"));
+    try {
+      const paths = getCodeVistaPaths({ platform: "linux", homeDir: root, env: {} });
+      const first = ensureDefaultDirectoriesAndConfig(paths, { locale: "en" });
+      expect(first.createdConfig).toBe(true);
+      expect(existsSync(paths.configFile)).toBe(true);
+      expect(existsSync(paths.dataDir)).toBe(true);
+      expect(existsSync(paths.stateDir)).toBe(true);
+      expect(existsSync(paths.planDir)).toBe(true);
+
+      writeFileSync(paths.configFile, "{\"custom\":true}\n", "utf8");
+      const second = ensureDefaultDirectoriesAndConfig(paths, { locale: "vi" });
+      expect(second.createdConfig).toBe(false);
+      expect(readFileSync(paths.configFile, "utf8")).toBe("{\"custom\":true}\n");
+
+      rmSync(paths.configFile);
+      writeFileSync(paths.configJsoncFile, "{ /* jsonc */ }\n", "utf8");
+      const jsoncPaths = getCodeVistaPaths({ platform: "linux", homeDir: root, env: {} });
+      expect(jsoncPaths.activeConfigFile).toBe(paths.configJsoncFile);
+      const third = ensureDefaultDirectoriesAndConfig(jsoncPaths, { locale: "en" });
+      expect(third.createdConfig).toBe(false);
+      expect(existsSync(paths.configFile)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("manages CLI symlink/cmd shim safely without overwriting custom user binaries or allowing injection", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "cv-boot-shim-"));
+    try {
+      const extDir = path.join(root, ".vscode", "extensions", "codevista.codevista-2.4.5");
+      const binPath = path.join(extDir, "bin", "codevista");
+      const nextBin = path.join(root, ".vscode", "extensions", "codevista.codevista-2.4.6", "bin", "codevista");
+      const paths = getCodeVistaPaths({ platform: "darwin", homeDir: root, env: {} });
+
+      const installed = installCliShim(binPath, paths, { platform: "darwin", extensionPath: extDir });
+      expect(installed.status).toBe("installed");
+      expect(lstatSync(paths.shimPath).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(paths.shimPath)).toBe(binPath);
+
+      expect(installCliShim(binPath, paths, { platform: "darwin" }).status).toBe("up-to-date");
+      expect(installCliShim(nextBin, paths, { platform: "darwin" }).status).toBe("updated");
+      expect(readlinkSync(paths.shimPath)).toBe(nextBin);
+
+      rmSync(paths.shimPath);
+      writeFileSync(paths.shimPath, "#!/bin/sh\necho custom\n", "utf8");
+      expect(installCliShim(binPath, paths, { platform: "darwin" }).status).toBe("skipped-existing-custom");
+      expect(readFileSync(paths.shimPath, "utf8")).toContain("custom");
+
+      expect(installCliShim("relative/codevista", paths, { platform: "darwin" }).status).toBe("rejected-unsafe-path");
+      expect(installCliShim("/bad/path\nwhoami", paths, { platform: "darwin" }).status).toBe("rejected-unsafe-path");
+
+      const winPaths = {
+        ...paths,
+        shimPath: path.join(paths.shimDir, "codevista.cmd"),
+      };
+      expect(installCliShim("C:\\safe\\&whoami.exe", winPaths, { platform: "win32" }).status).toBe(
+        "rejected-unsafe-path",
+      );
+      const winOk = installCliShim("/opt/codevista/codevista.exe", winPaths, { platform: "win32" });
+      expect(winOk.status).toBe("installed");
+      expect(readFileSync(winPaths.shimPath, "utf8")).toContain(MANAGED_WIN_SHIM_MARKER);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("appends shell PATH snippet idempotently and orders fallback binary candidates", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "cv-boot-rc-"));
+    try {
+      const shimDir = path.join(root, ".local", "bin");
+      const first = appendShimDirToShellProfile(shimDir, { platform: "darwin", homeDir: root, shell: "/bin/zsh" });
+      expect(first.status).toBe("added");
+      const rcText = readFileSync(path.join(root, ".zshrc"), "utf8");
+      expect(rcText).toContain(SHELL_PROFILE_MARKER);
+
+      const second = appendShimDirToShellProfile(shimDir, { platform: "darwin", homeDir: root, shell: "/bin/zsh" });
+      expect(second.status).toBe("already-configured");
+
+      expect(isDirOnPath("/Users/demo/.local/bin", "/usr/bin:/Users/demo/.local/bin/", "darwin")).toBe(true);
+      expect(isDirOnPath("/Users/demo/.local/bin", "/usr/bin:/bin", "darwin")).toBe(false);
+
+      const candidates = getFallbackBinaryCandidates("/ext/cv", {
+        platform: "darwin",
+        arch: "arm64",
+        homeDir: "/Users/demo",
+      });
+      expect(candidates[0]).toBe("/ext/cv/bin/codevista");
+      expect(candidates).toContain("/Applications/CodeVista.app/Contents/Resources/codevista-cli");
+      expect(candidates).toContain("/Users/demo/.local/bin/codevista");
+      expect(getBinarySource("/ext/cv/bin/codevista", "/ext/cv")).toBe("bundled");
+      expect(getBinarySource("/Applications/CodeVista.app/Contents/Resources/codevista-cli", "/ext/cv")).toBe(
+        "desktop",
+      );
+
+      const report = bootstrapEnvironment({
+        binaryPath: undefined,
+        extensionPath: "/ext/cv",
+        locale: "en",
+        autoInstallShim: true,
+        platform: "darwin",
+        homeDir: root,
+        env: { PATH: "/usr/bin" },
+      });
+      expect(report.createdConfig).toBe(true);
+      expect(report.shimOnProcessPath).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

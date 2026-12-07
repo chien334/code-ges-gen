@@ -17,6 +17,8 @@ export interface CodeVistaConfig {
   approvalPolicy?: CodeVistaApprovalPolicy;
   enableCodeLens?: boolean;
   enableInlineDiagnosticsActions?: boolean;
+  autoConfigureEnvironment?: boolean;
+  autoInstallCliShim?: boolean;
 }
 
 const VALID_LOCALES = new Set<CodeVistaLocale>(["auto", "en", "vi"]);
@@ -59,6 +61,8 @@ export function getConfig(): CodeVistaConfig {
     approvalPolicy,
     enableCodeLens: section.get<boolean>("enableCodeLens", true),
     enableInlineDiagnosticsActions: section.get<boolean>("enableInlineDiagnosticsActions", true),
+    autoConfigureEnvironment: section.get<boolean>("autoConfigureEnvironment", true),
+    autoInstallCliShim: section.get<boolean>("autoInstallCliShim", true),
   };
 }
 
