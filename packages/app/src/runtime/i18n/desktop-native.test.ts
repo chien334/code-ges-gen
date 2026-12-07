@@ -12,26 +12,19 @@ import {
 } from "./desktop-native"
 
 describe("desktop native translations", () => {
-  test.each([
-    ["hr", "Instaliraj CLI...", "Forum za podršku", "CLI je instaliran", "Zadani projekt"],
-    ["hu", "CLI telepítése...", "Támogatási fórum", "CLI telepítve", "Alapértelmezett projekt"],
-    ["is", "Setja upp CLI...", "Aðstoðarspjallborð", "CLI uppsett", "Sjálfgefið verkefni"],
-    ["lt", "Įdiegti CLI...", "Pagalbos forumas", "CLI įdiegtas", "Numatytasis projektas"],
-  ] as const)(
-    "keeps %s native labels attached to their actions",
-    async (locale, install, support, installed, project) => {
-      const { dict } = await import(`./${locale}`)
-      const bundle = createDesktopNativeBundle(locale, (key) => dict[key] ?? DESKTOP_NATIVE_ENGLISH[key])
+  test("keeps en and vi native labels attached to their actions", async () => {
+    expect(DESKTOP_NATIVE_ENGLISH["desktop.menu.app"]).toBe("CodeVista")
 
-      expect(bundle.messages["desktop.menu.app"]).toBe("OpenCode")
-      expect(bundle.messages["desktop.menu.installCli"]).toBe(install)
-      expect(bundle.messages["desktop.menu.supportForum"]).toBe(support)
-      expect(bundle.messages["desktop.cli.installed.title"]).toBe(installed)
-      expect(bundle.messages["desktop.onboarding.defaultProject"]).toBe(project)
-      expect(bundle.messages["desktop.picker.error.sizeLimit"]).toContain("{{limit}}")
-      expect(parseDesktopNativeBundle(bundle)).toEqual(bundle)
-    },
-  )
+    const { dict } = await import("./vi")
+    const bundle = createDesktopNativeBundle("vi", (key) => dict[key] ?? DESKTOP_NATIVE_ENGLISH[key])
+
+    expect(bundle.messages["desktop.menu.installCli"]).toBe("Cài đặt CLI...")
+    expect(bundle.messages["desktop.menu.supportForum"]).toBe("Diễn đàn hỗ trợ")
+    expect(bundle.messages["desktop.cli.installed.title"]).toBe("Đã cài đặt CLI")
+    expect(bundle.messages["desktop.onboarding.defaultProject"]).toBe("Dự án mặc định")
+    expect(bundle.messages["desktop.picker.error.sizeLimit"]).toContain("{{limit}}")
+    expect(parseDesktopNativeBundle(bundle)).toEqual(bundle)
+  })
 
   test("accepts the exact typed bundle", () => {
     const bundle = createDesktopNativeBundle("en", (key) => DESKTOP_NATIVE_ENGLISH[key])
@@ -66,24 +59,19 @@ describe("desktop native translations", () => {
 
 describe("desktop native locale detection", () => {
   test("follows preference order and skips invalid or unsupported tags", () => {
-    expect(detectDesktopNativeLocale(["not_a_locale", "fr-FR"])).toBe("fr")
-    expect(detectDesktopNativeLocale(["eo", "de-DE"])).toBe("de")
+    expect(detectDesktopNativeLocale(["not_a_locale", "vi-VN"])).toBe("vi")
+    expect(detectDesktopNativeLocale(["eo", "fr-FR", "vi"])).toBe("vi")
+    expect(detectDesktopNativeLocale(["fr-FR", "de-DE"])).toBe("en")
   })
 
   test.each([
-    [["zh-TW"], "zht"],
-    [["zh-SG"], "zh"],
-    [["pa-PK"], "pa"],
-    [["pa-IN", "fr"], "fr"],
-    [["az-Cyrl", "de"], "de"],
-    [["sr-Cyrl"], "sr"],
-    [["sr-Latn", "en"], "en"],
-    [["uz-Latn"], "uz"],
-    [["no"], "no"],
-    [["nb-NO"], "no"],
-    [["nn-NO"], "no"],
-    [["he"], "he"],
-    [["he-IL"], "he"],
+    [["vi"], "vi"],
+    [["vi-VN"], "vi"],
+    [["en"], "en"],
+    [["en-US"], "en"],
+    [["en-GB", "vi-VN"], "en"],
+    [["ja-JP", "vi-VN"], "vi"],
+    [["zh-TW"], "en"],
   ])("uses Unicode likely subtags to map %p to %p", (tags, locale) => {
     expect<string | undefined>(detectDesktopNativeLocale([...tags])).toBe(locale)
   })
