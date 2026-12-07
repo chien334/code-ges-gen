@@ -1,6 +1,5 @@
 import { defineConfig } from "electron-vite"
 import type { Plugin } from "vite"
-import { pickerPlugin } from "./script/picker"
 import { nodePtyPackage } from "./script/utils"
 
 function resolveChannel() {
@@ -112,7 +111,7 @@ export default defineConfig(({ command }) => {
           command === "serve" && process.env.OPENCODE_TEST_ONBOARDING === "1",
         ),
       },
-      plugins: [pickerPlugin(), appPlugin, initialChunk],
+      plugins: [appPlugin, initialChunk],
       publicDir: "../../../app/public",
       root: "src/renderer",
       build: {
