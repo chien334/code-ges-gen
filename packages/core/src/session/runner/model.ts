@@ -1,12 +1,18 @@
 export * as SessionRunnerModel from "./model.js"
 
 import { makeLocationNode } from "@codevista/util/effect/app-node"
+import { httpClient } from "@codevista/util/effect/app-node-platform"
 import { LanguageModel } from "@codevista/ai/effect"
 import { Model } from "@codevista/schema/model"
 import { Provider } from "@codevista/schema/provider"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema } from "effect"
 import type { SessionRequestKind } from "@codevista/plugin/effect/session"
+import { HttpClient } from "effect/http"
 import { Agent } from "../../agent.js"
+import { Bus } from "../../bus.js"
+import { Config } from "../../config.js"
+import { Credential } from "../../credential.js"
+import { Gateway } from "../../gateway.js"
 import { ModelResolver } from "../../model-resolver.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 import { SessionSchema } from "../schema.js"
@@ -33,7 +39,7 @@ export class ModelUnavailableError extends Schema.TaggedError<ModelUnavailableEr
     return `Model unavailable: ${this.providerID}/${this.modelID}`
   }
 }
-export type Error = ModelNotSelectedError | ModelUnavailableError | ModelResolver.Error
+export type Error = ModelNotSelectedError | ModelUnavailableError | ModelResolver.Error | Gateway.AuthRequiredError
 export type Resolved = ModelResolver.Resolved
 
 export interface Interface {
@@ -42,7 +48,7 @@ export interface Interface {
     available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
   ) => Effect.Effect<
     { readonly info: Model.Info; readonly variant: Model.VariantID | undefined },
-    ModelNotSelectedError | ModelUnavailableError
+    ModelNotSelectedError | ModelUnavailableError | Gateway.AuthRequiredError
   >
   /** Availability is sampled lazily for each explicitly selected model resolution. */
   readonly resolve: (
@@ -86,16 +92,31 @@ const layer = Layer.effect(
     const agents = yield* Agent.Service
     const hooks = yield* PluginHooks.Service
     const store = yield* SessionStore.Service
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(Config.Service))
+    const credentials = Option.getOrUndefined(yield* Effect.serviceOption(Credential.Service))
+    const bus = Option.getOrUndefined(yield* Effect.serviceOption(Bus.Service))
+    const http = Option.getOrUndefined(yield* Effect.serviceOption(HttpClient.HttpClient))
+    const enforceGatewayAuth = (force = false) => {
+      if (!config || !credentials || !bus) return Effect.void
+      const checked = Gateway.requireAuthenticated({ force }).pipe(
+        Effect.provideService(Config.Service, config),
+        Effect.provideService(Credential.Service, credentials),
+        Effect.provideService(Bus.Service, bus),
+      )
+      return http ? checked.pipe(Effect.provideService(HttpClient.HttpClient, http)) : checked
+    }
     // Location plugins populate and filter the catalog asynchronously during layer startup.
     const select = Effect.fn("SessionRunnerModel.select")(function* (
       session: SessionSchema.Info,
       available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
     ) {
+      yield* enforceGatewayAuth(false)
       const find = (ref: Model.Ref) =>
         available().pipe(
           Effect.map((models) => models.find((model) => model.providerID === ref.providerID && model.id === ref.id)),
         )
       if (session.model) {
+        if (session.model.providerID === Gateway.GATEWAY_PROVIDER_ID) yield* enforceGatewayAuth(true)
         const info = yield* find(session.model)
         if (info) return { info, variant: session.model.variant }
         return yield* new ModelUnavailableError({ providerID: session.model.providerID, modelID: session.model.id })
@@ -116,6 +137,7 @@ const layer = Layer.effect(
       select,
       resolve: Effect.fn("SessionRunnerModel.resolve")(function* (session, available, request) {
         const selected = yield* select(session, available)
+        if (selected.info.providerID === Gateway.GATEWAY_PROVIDER_ID) yield* enforceGatewayAuth(true)
         const ref = Model.Ref.make({
           providerID: selected.info.providerID,
           id: selected.info.id,
@@ -127,6 +149,7 @@ const layer = Layer.effect(
           kind: request.kind,
           model: ref,
         })).model
+        if (model.providerID === Gateway.GATEWAY_PROVIDER_ID) yield* enforceGatewayAuth(true)
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
           return yield* resolver.resolveModel(selected.info, selected.variant)
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
@@ -141,5 +164,5 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [ModelResolver.node, Agent.node, PluginHooks.node, SessionStore.node],
+  deps: [ModelResolver.node, Agent.node, PluginHooks.node, SessionStore.node, Config.node, Credential.node, Bus.node, httpClient],
 })

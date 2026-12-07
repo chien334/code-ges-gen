@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CodeVistaApiClient, parseSseChunk, SseStreamParser } from "../src/api-client.js";
-import { getBinarySource, getFallbackBinaryCandidates } from "../src/binary.js";
+import {
+  CodeVistaApiClient,
+  CodeVistaApiError,
+  isGatewayAuthRequiredError,
+  parseSseChunk,
+  SseStreamParser,
+} from "../src/api-client.js";
+import { buildTerminalEnv, getBinarySource, getFallbackBinaryCandidates } from "../src/binary.js";
 import {
   appendShimDirToShellProfile,
   bootstrapEnvironment,
@@ -35,8 +42,10 @@ import {
 import { WORKBENCH_STRINGS } from "../src/webview/i18n.js";
 import { parseFileReference, sanitizeLinkHref } from "../src/webview/markdown.js";
 import {
+  extractDeviceUserCode,
   extractProgressSteps,
   extractWorkflowGate,
+  isSafeExternalHttpUrl,
   MAINTENANCE_PRESETS,
   mergeSlashCommands,
   normalizeMessages,
@@ -44,6 +53,7 @@ import {
   parseWorkbenchMessage,
   reconstructDiffFromPatch,
   validateAttachmentDataUrl,
+  WorkbenchController,
 } from "../src/workbench-controller.js";
 import { formatWorkflowCommand, WORKFLOW_QUICK_ITEMS } from "../src/workflows.js";
 
@@ -381,6 +391,12 @@ describe("NLS and l10n key parity", () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(vi).sort());
     expect(en["command.runWorkflow.title"]).toBeDefined();
     expect(vi["command.runWorkflow.title"]).toBeDefined();
+    expect(en["cmd.signIn.title"]).toBe("CodeVista: Sign In");
+    expect(vi["cmd.signIn.title"]).toBe("CodeVista: Đăng nhập");
+    expect(en["cmd.signOut.title"]).toBe("CodeVista: Sign Out");
+    expect(vi["cmd.signOut.title"]).toBe("CodeVista: Đăng xuất");
+    expect(en["cmd.accountStatus.title"]).toBe("CodeVista: Account Status");
+    expect(vi["cmd.accountStatus.title"]).toBe("CodeVista: Trạng thái tài khoản");
   });
 
   test("l10n/bundle.l10n.json and l10n/bundle.l10n.vi.json have identical key sets and cover all workflow items", () => {
@@ -388,12 +404,22 @@ describe("NLS and l10n key parity", () => {
     const vi = readJsonRecord("l10n/bundle.l10n.vi.json");
     expect(Object.keys(en).sort()).toEqual(Object.keys(vi).sort());
 
-    const requiredKeys = WORKFLOW_QUICK_ITEMS.flatMap((item) => [
-      item.labelKey,
-      item.descriptionKey,
-      ...(item.inputPromptKey ? [item.inputPromptKey] : []),
-      ...(item.inputPlaceholderKey ? [item.inputPlaceholderKey] : []),
-    ]);
+    const requiredKeys = [
+      ...WORKFLOW_QUICK_ITEMS.flatMap((item) => [
+        item.labelKey,
+        item.descriptionKey,
+        ...(item.inputPromptKey ? [item.inputPromptKey] : []),
+        ...(item.inputPlaceholderKey ? [item.inputPlaceholderKey] : []),
+      ]),
+      "CodeVista: Sign In",
+      "Sign In",
+      "Sign Out",
+      "Account Status",
+      "Sign In via Browser",
+      "Sign In with Device Code",
+      "Sign in to CodeVista Gateway before running inline edits.",
+      "Sign in to CodeVista Gateway before running AI quick fixes.",
+    ];
     for (const key of requiredKeys) {
       expect(en[key]).toBeDefined();
       expect(vi[key]).toBeDefined();
@@ -405,9 +431,23 @@ describe("NLS and l10n key parity", () => {
     const viKeys = Object.keys(WORKBENCH_STRINGS.vi).sort();
     expect(enKeys).toEqual(viKeys);
     expect(enKeys.length).toBeGreaterThanOrEqual(100);
+    expect(WORKBENCH_STRINGS.en.gatewaySignInTitle).toBe("Sign in to CodeVista");
+    expect(WORKBENCH_STRINGS.vi.gatewaySignInTitle).toBe("Đăng nhập CodeVista");
     const combined = `${JSON.stringify(WORKBENCH_STRINGS.en)}${JSON.stringify(WORKBENCH_STRINGS.vi)}`.toLowerCase();
     expect(combined).not.toContain("opencode");
     expect(combined).not.toContain("antigravity");
+  });
+
+  test("src/webview contains zero innerHTML usage and zero legacy branding", () => {
+    const webviewDir = path.join(extensionRoot, "src", "webview");
+    const entries = readdirSync(webviewDir).filter((name) => name.endsWith(".ts") || name.endsWith(".css"));
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      const content = readFileSync(path.join(webviewDir, entry), "utf8");
+      expect(content).not.toContain("innerHTML");
+      expect(content.toLowerCase()).not.toContain("antigravity");
+      expect(content.toLowerCase()).not.toContain("opencode");
+    }
   });
 });
 
@@ -728,6 +768,534 @@ describe("auto-bootstrap, PATH shim, and fallback binary discovery", () => {
       expect(report.shimOnProcessPath).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Managed Gateway auth & environment integration", () => {
+  test("buildTerminalEnv injects CODEVISTA_CLIENT_TYPE=vscode by default and respects override", () => {
+    const baseConfig = {
+      binaryPath: "",
+      serverUrl: "",
+      configPath: "",
+      locale: "en" as const,
+      allowedHosts: [],
+      defaultMode: "sidebar" as const,
+    };
+
+    const defaultEnv = buildTerminalEnv(baseConfig, "en", undefined, {});
+    expect(defaultEnv.CODEVISTA_CALLER).toBe("vscode");
+    expect(defaultEnv.CODEVISTA_CLIENT_TYPE).toBe("vscode");
+    expect(defaultEnv.CODEVISTA_LOCALE).toBe("en");
+
+    const overriddenEnv = buildTerminalEnv(
+      { ...baseConfig, locale: "auto" as const },
+      "vi",
+      undefined,
+      {
+        CODEVISTA_CLIENT_TYPE: "vscode-insiders",
+      },
+    );
+    expect(overriddenEnv.CODEVISTA_CLIENT_TYPE).toBe("vscode-insiders");
+    expect(overriddenEnv.CODEVISTA_LOCALE).toBe("vi");
+  });
+
+  test("api-client handles getGatewayStatus, logoutGateway, integration OAuth routes, and 401 GatewayAuthRequiredError", async () => {
+    let seenVerifyParam: string | null = null;
+    let seenOAuthMethod: string | undefined;
+    let seenSubmittedCode: string | undefined;
+    let cancelledAttemptId: string | undefined;
+
+    const mockServer = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (reqUrl.pathname === "/api/gateway/status" && req.method === "GET") {
+        seenVerifyParam = reqUrl.searchParams.get("verify");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            configured: true,
+            authenticated: true,
+            requireAuth: true,
+            lockProviders: true,
+            allowDeviceFlow: true,
+            managed: true,
+            apiBaseUrl: "http://192.168.82.180:4100/v1",
+            brokerBaseUrl: "http://192.168.82.180:4100",
+            user: { email: "dev@company.com", team: "core", role: "engineer" },
+            models: ["claude-sonnet-4"],
+            maxBudgetUsd: 50,
+            spendUsd: 2.5,
+          }),
+        );
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/gateway/logout" && req.method === "POST") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ revoked: true, removed: 1 }));
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk: Buffer) => chunks.push(chunk));
+        req.on("end", () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { methodID?: string };
+          seenOAuthMethod = body.methodID;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              location: { directory: "/tmp/ws" },
+              data: {
+                attemptID: "con_gw_1",
+                url: "http://192.168.82.180:4100/oauth/authorize?state=abc",
+                instructions: "Open the browser to sign in.",
+                mode: "auto",
+                paste: true,
+                time: { created: 1_000, expires: 601_000 },
+              },
+            }),
+          );
+        });
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth/con_gw_1" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            location: { directory: "/tmp/ws" },
+            data: { status: "complete", time: { created: 1_000, expires: 601_000 } },
+          }),
+        );
+        return;
+      }
+
+      if (
+        reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth/con_gw_1/complete" &&
+        req.method === "POST"
+      ) {
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk: Buffer) => chunks.push(chunk));
+        req.on("end", () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { code?: string };
+          seenSubmittedCode = body.code;
+          res.writeHead(204);
+          res.end();
+        });
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth/con_gw_1" && req.method === "DELETE") {
+        cancelledAttemptId = "con_gw_1";
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/session/ses_1/prompt" && req.method === "POST") {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            _tag: "GatewayAuthRequiredError",
+            reason: "expired",
+            message: "CodeVista Gateway session expired.",
+            brokerUrl: "http://192.168.82.180:4100",
+          }),
+        );
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = mockServer.address() as AddressInfo;
+
+    try {
+      const client = new CodeVistaApiClient({
+        getBaseUrl: () => `http://127.0.0.1:${port}`,
+        getAllowedHosts: () => [],
+      });
+
+      const status = await client.getGatewayStatus("/tmp/ws", true);
+      expect(seenVerifyParam).toBe("true");
+      expect(status.authenticated).toBe(true);
+      expect(status.user?.email).toBe("dev@company.com");
+      expect(status.maxBudgetUsd).toBe(50);
+
+      const logout = await client.logoutGateway("/tmp/ws");
+      expect(logout).toEqual({ revoked: true, removed: 1 });
+
+      const attempt = await client.startIntegrationOAuth("/tmp/ws", "codevista-gateway", "browser");
+      expect(seenOAuthMethod).toBe("browser");
+      expect(attempt.attemptID).toBe("con_gw_1");
+      expect(attempt.paste).toBe(true);
+
+      await client.submitIntegrationRedirect("/tmp/ws", "con_gw_1", "http://127.0.0.1:9999/callback?code=ok&state=abc");
+      expect(seenSubmittedCode).toBe("http://127.0.0.1:9999/callback?code=ok&state=abc");
+
+      const attemptStatus = await client.getIntegrationAttempt("/tmp/ws", "con_gw_1");
+      expect(attemptStatus.status).toBe("complete");
+
+      await client.cancelIntegrationAttempt("/tmp/ws", "con_gw_1");
+      expect(cancelledAttemptId).toBe("con_gw_1");
+
+      let caughtError: unknown;
+      try {
+        await client.sendPrompt("ses_1", { text: "hello" });
+      } catch (err) {
+        caughtError = err;
+      }
+      expect(caughtError).toBeInstanceOf(CodeVistaApiError);
+      expect(isGatewayAuthRequiredError(caughtError)).toBe(true);
+      if (isGatewayAuthRequiredError(caughtError)) {
+        expect(caughtError.statusCode).toBe(401);
+        expect(caughtError.gatewayAuthRequired.reason).toBe("expired");
+        expect(caughtError.gatewayAuthRequired.brokerUrl).toBe("http://192.168.82.180:4100");
+      }
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  test("validates gateway webview messages, external URL schemes, device user codes, and controller 401 lock/unlock", async () => {
+    expect(parseWorkbenchMessage({ type: "gatewaySignInBrowser" })).toEqual({ type: "gatewaySignInBrowser" });
+    expect(parseWorkbenchMessage({ type: "gatewaySignInDevice" })).toEqual({ type: "gatewaySignInDevice" });
+    expect(parseWorkbenchMessage({ type: "gatewayCancelSignIn" })).toEqual({ type: "gatewayCancelSignIn" });
+    expect(parseWorkbenchMessage({ type: "gatewaySignOut" })).toEqual({ type: "gatewaySignOut" });
+    expect(parseWorkbenchMessage({ type: "gatewayOpenAuthUrl" })).toEqual({ type: "gatewayOpenAuthUrl" });
+    expect(parseWorkbenchMessage({ type: "gatewayRefreshStatus", verify: true })).toEqual({
+      type: "gatewayRefreshStatus",
+      verify: true,
+    });
+    expect(
+      parseWorkbenchMessage({ type: "gatewaySubmitRedirect", redirectUrl: "http://127.0.0.1:1234/callback?code=x" }),
+    ).toEqual({
+      type: "gatewaySubmitRedirect",
+      redirectUrl: "http://127.0.0.1:1234/callback?code=x",
+    });
+
+    expect(isSafeExternalHttpUrl("https://auth.internal/oauth/authorize")).toBe(true);
+    expect(isSafeExternalHttpUrl("http://192.168.82.180:4100/oauth/device")).toBe(true);
+    expect(isSafeExternalHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeExternalHttpUrl("file:///etc/passwd")).toBe(false);
+    expect(isSafeExternalHttpUrl("not a url")).toBe(false);
+
+    expect(
+      extractDeviceUserCode(
+        "http://192.168.82.180:4100/device?user_code=ABCD-EFGH",
+        "Open http://192.168.82.180:4100/device and enter code: ABCD-EFGH",
+      ),
+    ).toBe("ABCD-EFGH");
+    expect(
+      extractDeviceUserCode("http://192.168.82.180:4100/device", "Open page and enter code: WXYZ-1234"),
+    ).toBe("WXYZ-1234");
+
+    let authenticated = false;
+    let forcePrompt401 = false;
+    let promptCount = 0;
+    let openedAuthUrl: string | undefined;
+    let submittedRedirectCode: string | undefined;
+    let oauthAttemptComplete = false;
+    let sseRes: http.ServerResponse | undefined;
+
+    const mockServer = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (reqUrl.pathname === "/") {
+        res.writeHead(200);
+        res.end("ok");
+        return;
+      }
+      if (reqUrl.pathname === "/api/event") {
+        sseRes = res;
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+        res.write("data: {\"type\":\"server.connected\"}\n\n");
+        return;
+      }
+      if (reqUrl.pathname === "/api/gateway/status") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            configured: true,
+            authenticated,
+            requireAuth: true,
+            lockProviders: true,
+            allowDeviceFlow: true,
+            managed: true,
+            brokerBaseUrl: "http://192.168.82.180:4100",
+            user: authenticated ? { email: "alice@company.com" } : undefined,
+            models: authenticated ? ["claude-sonnet-4"] : [],
+            reason: authenticated ? undefined : forcePrompt401 ? "expired" : "not_signed_in",
+          }),
+        );
+        return;
+      }
+      if (reqUrl.pathname === "/api/gateway/logout" && req.method === "POST") {
+        authenticated = false;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ revoked: true, removed: 1 }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth" && req.method === "POST") {
+        oauthAttemptComplete = false;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            location: { directory: "/tmp" },
+            data: {
+              attemptID: "con_test_1",
+              url: "http://192.168.82.180:4100/oauth/authorize?state=s1",
+              instructions: "Open the browser to sign in.",
+              mode: "auto",
+              paste: true,
+              time: { created: Date.now(), expires: Date.now() + 60_000 },
+            },
+          }),
+        );
+        return;
+      }
+      if (reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth/con_test_1" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            location: { directory: "/tmp" },
+            data: {
+              status: oauthAttemptComplete ? "complete" : "pending",
+              time: { created: Date.now(), expires: Date.now() + 60_000 },
+            },
+          }),
+        );
+        return;
+      }
+      if (
+        reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth/con_test_1/complete" &&
+        req.method === "POST"
+      ) {
+        const chunks: Buffer[] = [];
+        req.on("data", (c: Buffer) => chunks.push(c));
+        req.on("end", () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { code?: string };
+          submittedRedirectCode = parsed.code;
+          authenticated = true;
+          oauthAttemptComplete = true;
+          res.writeHead(204);
+          res.end();
+        });
+        return;
+      }
+      if (reqUrl.pathname === "/api/integration/codevista-gateway/connect/oauth/con_test_1" && req.method === "DELETE") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (reqUrl.pathname === "/api/info") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ version: "1.0.0", pid: 1 }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/config") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify([]));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "ses_1", title: "Test", time: { created: 1, updated: 1 } }] }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/active") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: {} }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_1") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { id: "ses_1", title: "Test", time: { created: 1, updated: 1 } } }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_1/message") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [] }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_1/diff") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [] }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_1/permission" || reqUrl.pathname === "/api/session/ses_1/form") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [] }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/model") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: authenticated
+              ? [{ id: "codevista-gateway/claude-sonnet-4", modelID: "claude-sonnet-4", providerID: "codevista-gateway", name: "Claude Sonnet 4" }]
+              : [],
+          }),
+        );
+        return;
+      }
+      if (reqUrl.pathname === "/api/model/default") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: authenticated
+              ? { id: "codevista-gateway/claude-sonnet-4", modelID: "claude-sonnet-4", providerID: "codevista-gateway", name: "Claude Sonnet 4" }
+              : undefined,
+          }),
+        );
+        return;
+      }
+      if (
+        reqUrl.pathname === "/api/agent" ||
+        reqUrl.pathname === "/api/command" ||
+        reqUrl.pathname === "/api/skill" ||
+        reqUrl.pathname === "/api/mcp" ||
+        reqUrl.pathname === "/api/experimental/artifacts" ||
+        reqUrl.pathname === "/api/experimental/automation" ||
+        reqUrl.pathname === "/api/experimental/job" ||
+        reqUrl.pathname === "/api/vcs/diff" ||
+        reqUrl.pathname === "/api/permission/request" ||
+        reqUrl.pathname === "/api/form"
+      ) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [] }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/vcs") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { branch: { current: "main" } } }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/experimental/session/stats") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { sessions: 1, subagents: 0, prompts: 0, steps: 0, activeDays: 1 } }));
+        return;
+      }
+      if (reqUrl.pathname === "/api/session/ses_1/prompt" && req.method === "POST") {
+        promptCount += 1;
+        if (forcePrompt401) {
+          authenticated = false;
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              _tag: "GatewayAuthRequiredError",
+              reason: "expired",
+              message: "Session expired.",
+              brokerUrl: "http://192.168.82.180:4100",
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { ok: true } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = mockServer.address() as AddressInfo;
+    const serverUrl = `http://127.0.0.1:${port}`;
+
+    const manager = new LocalServerManager({
+      extensionPath: "/tmp",
+      getConfig: () => ({
+        binaryPath: "",
+        serverUrl,
+        configPath: "",
+        locale: "en",
+        allowedHosts: [],
+        defaultMode: "sidebar",
+      }),
+      resolveBinaryPath: () => undefined,
+      buildEnv: () => ({}),
+      readinessTimeoutMs: 3_000,
+      pollIntervalMs: 50,
+    });
+
+    const controller = new WorkbenchController({
+      extensionPath: "/tmp",
+      serverManager: manager,
+      getConfig: () => ({
+        binaryPath: "",
+        serverUrl,
+        configPath: "",
+        locale: "en",
+        allowedHosts: [],
+        defaultMode: "sidebar",
+      }),
+      openExternalUrl: async (url) => {
+        openedAuthUrl = url;
+        return true;
+      },
+      openDiff: async () => undefined,
+    });
+
+    const gatewayEvents: Array<boolean> = [];
+    const gwSub = controller.onDidChangeGatewayStatus((status) => {
+      gatewayEvents.push(Boolean(status?.authenticated));
+    });
+
+    try {
+      await manager.start();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      expect(controller.isGatewayLocked()).toBe(true);
+      expect(controller.getGatewayStatus()?.reason).toBe("not_signed_in");
+      expect(controller.getSnapshot().models.length).toBe(0);
+
+      // Prompt should be blocked locally when gateway requires auth
+      await controller.handleWebviewMessage({ type: "sendPrompt", text: "Blocked prompt" });
+      expect(promptCount).toBe(0);
+
+      // Start browser sign-in, verify external URL opened, submit pasted redirect, verify unlock
+      await controller.startGatewaySignIn("browser");
+      expect(openedAuthUrl).toBe("http://192.168.82.180:4100/oauth/authorize?state=s1");
+      expect(controller.getSnapshot().gatewayAuthFlow.status).toBe("pending-browser");
+      expect(controller.getSnapshot().gatewayAuthFlow.paste).toBe(true);
+
+      await controller.submitGatewayRedirect("http://127.0.0.1:1234/callback?code=c1&state=s1");
+      expect(submittedRedirectCode).toBe("http://127.0.0.1:1234/callback?code=c1&state=s1");
+      expect(controller.isGatewayLocked()).toBe(false);
+      expect(controller.getSnapshot().gatewayAuthFlow.status).toBe("idle");
+      expect(controller.getGatewayStatus()?.user?.email).toBe("alice@company.com");
+      expect(controller.getSnapshot().models.length).toBe(1);
+      expect(controller.getSnapshot().activeModel?.id).toBe("claude-sonnet-4");
+
+      // Prompt returning 401 GatewayAuthRequiredError should immediately lock UI
+      forcePrompt401 = true;
+      await controller.handleWebviewMessage({ type: "sendPrompt", text: "Trigger 401" });
+      expect(promptCount).toBe(1);
+      expect(controller.isGatewayLocked()).toBe(true);
+      expect(controller.getGatewayStatus()?.reason).toBe("expired");
+
+      // SSE gateway.status_changed unlocks and re-hydrates models
+      forcePrompt401 = false;
+      authenticated = true;
+      sseRes?.write("data: {\"type\":\"gateway.status_changed\",\"data\":{\"authenticated\":true}}\n\n");
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      expect(controller.isGatewayLocked()).toBe(false);
+      expect(controller.getSnapshot().models.length).toBe(1);
+
+      // Sign out locks again
+      await controller.signOutGateway();
+      expect(controller.isGatewayLocked()).toBe(true);
+      expect(gatewayEvents.length).toBeGreaterThanOrEqual(3);
+    } finally {
+      gwSub.dispose();
+      controller.dispose();
+      sseRes?.end();
+      await manager.stop();
+      manager.dispose();
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
     }
   });
 });

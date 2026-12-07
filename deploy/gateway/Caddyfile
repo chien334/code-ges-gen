@@ -1,0 +1,60 @@
+{
+	auto_https off
+	admin off
+}
+
+# Single-origin LAN HTTP reverse proxy for CodeVista AI Gateway.
+# For internal HTTPS with an enterprise CA or internal PKI, replace `:4100`
+# with your internal domain block, e.g.:
+#
+# gateway.internal.example.com {
+# 	tls /etc/caddy/certs/gateway.crt /etc/caddy/certs/gateway.key
+# 	# ...or `tls internal` for Caddy's local CA
+# 	# copy the header + handle blocks below inside this site block
+# }
+
+:4100 {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# OpenAI-compatible inference plane -> LiteLLM proxy (SSE streaming enabled).
+	# Strip spoofable identity headers so LiteLLM only relies on verified virtual keys.
+	handle /v1/* {
+		reverse_proxy litellm:4000 {
+			flush_interval -1
+			header_up -X-User-Id
+			header_up -X-Team-Id
+			header_up -X-LiteLLM-User-Id
+			header_up -X-Auth-User
+			transport http {
+				read_timeout 300s
+				write_timeout 300s
+			}
+		}
+	}
+
+	# Auth Broker control plane, OAuth/Device login flows, Admin UI, and healthz.
+	@broker {
+		path /
+		path /healthz
+		path /oauth/*
+		path /device
+		path /device/*
+		path /admin
+		path /admin/*
+	}
+	handle @broker {
+		reverse_proxy gateway-broker:4200
+	}
+
+	# Fail-closed default: explicitly deny LiteLLM management & diagnostic paths
+	# (/key/*, /user/*, /team/*, /model/*, /master/*, /ui/*, /global/*, /spend/*,
+	# /config/*, /health, /health/*) and any other unrecognized route.
+	handle {
+		respond "Not Found" 404
+	}
+}

@@ -63,7 +63,9 @@ const Handlers = Runtime.handlers(Commands, {
     export: () => import("./commands/handlers/auth/export"),
     import: () => import("./commands/handlers/auth/import"),
     switch: () => import("./commands/handlers/auth/switch"),
+    status: () => import("./commands/handlers/auth/status"),
   },
+  whoami: () => import("./commands/handlers/auth/status"),
   login: () => import("./commands/handlers/auth/login"),
   debug: {
     agents: () => import("./commands/handlers/debug/agents"),

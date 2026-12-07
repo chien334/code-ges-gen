@@ -47,6 +47,7 @@ export const groupNames = {
   "server.voice": "voice",
   "server.provider": "provider",
   "server.integration": "integration",
+  "server.gateway": "gateway",
   "server.websearch": "websearch",
   "server.usage": "usage",
   "server.flag": "flag",

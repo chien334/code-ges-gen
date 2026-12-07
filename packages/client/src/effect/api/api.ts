@@ -29,6 +29,7 @@ import type { Shell } from "@codevista/schema/shell"
 import type { Generate } from "@codevista/schema/generate"
 import type { Provider } from "@codevista/schema/provider"
 import type { Integration } from "@codevista/schema/integration"
+import type { Gateway } from "@codevista/schema/gateway"
 import type { Mcp } from "@codevista/schema/mcp"
 import type { PtyTicket } from "@codevista/schema/pty-ticket"
 import type { Credential } from "@codevista/schema/credential"
@@ -1795,6 +1796,22 @@ export interface ExperimentalIntegrationApi<E = never> {
   readonly wellknown: { readonly add: ExperimentalIntegrationWellknownAddOperation<E> }
 }
 
+export type GatewayStatusInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly verify?: boolean | undefined
+}
+export type GatewayStatusOutput = Gateway.Status
+export type GatewayStatusOperation<E = never> = (input?: GatewayStatusInput) => Effect.Effect<GatewayStatusOutput, E>
+
+export type GatewayLogoutInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
+export type GatewayLogoutOutput = Gateway.LogoutResult
+export type GatewayLogoutOperation<E = never> = (input?: GatewayLogoutInput) => Effect.Effect<GatewayLogoutOutput, E>
+
+export interface GatewayApi<E = never> {
+  readonly status: GatewayStatusOperation<E>
+  readonly logout: GatewayLogoutOperation<E>
+}
+
 export type McpListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 export type McpListOutput = { readonly location: Location.PublicRef; readonly data: ReadonlyArray<Mcp.Server> }
 export type McpListOperation<E = never> = (input?: McpListInput) => Effect.Effect<McpListOutput, E>
@@ -2119,6 +2136,8 @@ export type EventSubscribeInput = {
         | "credential.updated"
         | "credential.switched"
         | "integration.updated"
+        | "gateway.auth_required"
+        | "gateway.status_changed"
         | "provider.updated"
         | "model.updated"
         | "agent.updated"
@@ -3466,6 +3485,7 @@ export interface AppApi<E = never> {
   readonly model: ModelApi<E>
   readonly provider: ProviderApi<E>
   readonly integration: IntegrationApi<E>
+  readonly gateway: GatewayApi<E>
   readonly mcp: McpApi<E>
   readonly credential: CredentialApi<E>
   readonly project: ProjectApi<E>

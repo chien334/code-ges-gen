@@ -2105,11 +2105,18 @@
             }
           },
           "401": {
-            "description": "UnauthorizedError",
+            "description": "GatewayAuthRequiredError | UnauthorizedError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GatewayAuthRequiredErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -2257,11 +2264,18 @@
             }
           },
           "401": {
-            "description": "UnauthorizedError",
+            "description": "GatewayAuthRequiredError | UnauthorizedError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GatewayAuthRequiredErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7515,6 +7529,176 @@
         "summary": "Cancel command connection"
       }
     },
+    "/api/gateway/status": {
+      "get": {
+        "tags": ["gateway"],
+        "operationId": "gateway.status",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "directory": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Absolute path of the directory."
+                }
+              },
+              "additionalProperties": false
+            },
+            "required": false,
+            "style": "deepObject",
+            "explode": true,
+            "description": "Location to run the request in, sent as location[directory]. Omit to use the server's default location."
+          },
+          {
+            "name": "verify",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["true", "false"]
+                }
+              ]
+            },
+            "required": false,
+            "description": "When true, verifies the active token against the Auth Broker /oauth/userinfo endpoint and attempts refresh if needed."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Gateway.Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gateway.Status"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return effective CodeVista Gateway configuration flags, authentication state, user identity, and available gateway models.",
+        "summary": "Get gateway authentication status"
+      }
+    },
+    "/api/gateway/logout": {
+      "post": {
+        "tags": ["gateway"],
+        "operationId": "gateway.logout",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "directory": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Absolute path of the directory."
+                }
+              },
+              "additionalProperties": false
+            },
+            "required": false,
+            "style": "deepObject",
+            "explode": true,
+            "description": "Location to run the request in, sent as location[directory]. Omit to use the server's default location."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Gateway.LogoutResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gateway.LogoutResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Revoke active CodeVista Gateway refresh/access tokens on the Auth Broker when reachable and remove stored gateway credentials.",
+        "summary": "Sign out of gateway"
+      }
+    },
     "/api/mcp": {
       "get": {
         "tags": ["mcp"],
@@ -10580,6 +10764,8 @@
                     "credential.updated",
                     "credential.switched",
                     "integration.updated",
+                    "gateway.auth_required",
+                    "gateway.status_changed",
                     "provider.updated",
                     "model.updated",
                     "agent.updated",
@@ -10694,6 +10880,8 @@
                           "credential.updated",
                           "credential.switched",
                           "integration.updated",
+                          "gateway.auth_required",
+                          "gateway.status_changed",
                           "provider.updated",
                           "model.updated",
                           "agent.updated",
@@ -20371,6 +20559,36 @@
             },
             "additionalProperties": false
           },
+          "gateway": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "brokerUrl": {
+                "type": "string"
+              },
+              "requireAuth": {
+                "type": "boolean"
+              },
+              "lockProviders": {
+                "type": "boolean"
+              },
+              "allowDeviceFlow": {
+                "type": "boolean"
+              },
+              "clientName": {
+                "type": "string",
+                "enum": ["cli", "vscode", "desktop", "server"]
+              },
+              "modelRefreshSeconds": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
           "workflows": {
             "type": "object",
             "properties": {
@@ -22532,6 +22750,159 @@
           }
         },
         "required": ["_tag", "id", "message"],
+        "additionalProperties": false
+      },
+      "Gateway.LogoutResult": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "boolean"
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["revoked", "removed"],
+        "additionalProperties": false
+      },
+      "Gateway.Status": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "authenticated": {
+            "type": "boolean"
+          },
+          "requireAuth": {
+            "type": "boolean"
+          },
+          "lockProviders": {
+            "type": "boolean"
+          },
+          "allowDeviceFlow": {
+            "type": "boolean"
+          },
+          "managed": {
+            "type": "boolean"
+          },
+          "apiBaseUrl": {
+            "type": "string"
+          },
+          "brokerBaseUrl": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Gateway.User"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["not_signed_in", "expired", "revoked", "unreachable"]
+          },
+          "credentialID": {
+            "type": "string"
+          },
+          "maxBudgetUsd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spendUsd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "configured",
+          "authenticated",
+          "requireAuth",
+          "lockProviders",
+          "allowDeviceFlow",
+          "managed",
+          "models"
+        ],
+        "additionalProperties": false
+      },
+      "Gateway.User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": ["email"],
+        "additionalProperties": false
+      },
+      "GatewayAuthRequiredErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["GatewayAuthRequiredError"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["not_signed_in", "expired", "revoked", "unreachable"]
+          },
+          "message": {
+            "type": "string"
+          },
+          "brokerUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["_tag", "reason", "message"],
         "additionalProperties": false
       },
       "Generate.ChoiceAnswer": {
@@ -29778,6 +30149,12 @@
             "$ref": "#/components/schemas/integration.updated"
           },
           {
+            "$ref": "#/components/schemas/gateway.auth_required"
+          },
+          {
+            "$ref": "#/components/schemas/gateway.status_changed"
+          },
+          {
             "$ref": "#/components/schemas/provider.updated"
           },
           {
@@ -31201,6 +31578,83 @@
               }
             },
             "required": ["id", "sessionID", "answer"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "created", "type", "data"],
+        "additionalProperties": false
+      },
+      "gateway.auth_required": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Event.ID"
+          },
+          "created": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["gateway.auth_required"]
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location.Ref"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": ["not_signed_in", "expired", "revoked", "unreachable"]
+              },
+              "message": {
+                "type": "string"
+              },
+              "brokerUrl": {
+                "type": "string"
+              }
+            },
+            "required": ["reason", "message"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "created", "type", "data"],
+        "additionalProperties": false
+      },
+      "gateway.status_changed": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Event.ID"
+          },
+          "created": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["gateway.status_changed"]
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location.Ref"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "authenticated": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["not_signed_in", "expired", "revoked", "unreachable"]
+              }
+            },
+            "required": ["authenticated"],
             "additionalProperties": false
           }
         },
@@ -35619,6 +36073,10 @@
     {
       "name": "integration",
       "description": "Integration discovery and authentication routes."
+    },
+    {
+      "name": "gateway",
+      "description": "Managed CodeVista Gateway authentication routes."
     },
     {
       "name": "mcp",

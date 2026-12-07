@@ -24,6 +24,15 @@ export const loadIntegrations = Effect.fn("cli.auth.integrations")(function* (cl
   )
 })
 
+export const loadGatewayStatus = Effect.fn("cli.auth.gatewayStatus")(function* (
+  client: OpenCodeClient,
+  verify = false,
+) {
+  return yield* request((signal) =>
+    client.gateway.status({ location, ...(verify ? { verify: true } : {}) }, { signal }),
+  ).pipe(Effect.orElseSucceed(() => undefined))
+})
+
 export const resolveIntegration = Effect.fn("cli.auth.resolve-integration")(function* (
   integrations: IntegrationInfo[],
   target: string,

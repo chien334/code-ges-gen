@@ -76,6 +76,21 @@ const LoginParams = {
     Flag.withDescription("Provider form answer (key=value; repeat for multiple fields)"),
     Flag.atMost(100),
   ),
+  device: Flag.Boolean("device").pipe(
+    Flag.withDescription(t("cli.flag.auth.device.description")),
+    Flag.withDefault(false),
+  ),
+}
+
+const GatewayStatusParams = {
+  format: Flag.Literals("format", ["default", "json"]).pipe(
+    Flag.withDescription(t("cli.flag.format.description")),
+    Flag.withDefault("default"),
+  ),
+  verify: Flag.Boolean("verify").pipe(
+    Flag.withDescription(t("cli.flag.auth.verify.description")),
+    Flag.withDefault(false),
+  ),
 }
 
 const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NAME : "codevista", {
@@ -259,7 +274,16 @@ const Root = Spec.make(typeof CODEVISTA_CLI_NAME === "string" ? CODEVISTA_CLI_NA
             ),
           },
         }),
+        Spec.make("status", {
+          description: t("cli.cmd.auth.status.description"),
+          params: GatewayStatusParams,
+        }),
       ],
+    }),
+    Spec.make("whoami", {
+      description: t("cli.cmd.whoami.description"),
+      globalFlags: ServerFlags,
+      params: GatewayStatusParams,
     }),
     Spec.make("login", {
       description: "Connect an integration (alias for auth login)",

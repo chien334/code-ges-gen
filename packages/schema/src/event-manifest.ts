@@ -11,6 +11,7 @@ import { Event } from "./event.js"
 import { FileSystem } from "./filesystem.js"
 import { FileSystemV1 } from "./filesystem-v1.js"
 import { Form } from "./form.js"
+import { Gateway } from "./gateway.js"
 import { InstallationEvent } from "./installation-event.js"
 import { Job } from "./job.js"
 import { Integration } from "./integration.js"
@@ -47,6 +48,7 @@ const foundationDefinitions = Event.inventory(
   ...ModelsDev.Event.Definitions,
   ...Credential.Event.Definitions,
   ...Integration.Event.Definitions,
+  ...Gateway.Event.Definitions,
   ...Provider.Event.Definitions,
   ...Model.Event.Definitions,
   ...Agent.Event.Definitions,

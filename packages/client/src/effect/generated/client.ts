@@ -156,6 +156,10 @@ import type {
   IntegrationCommandCancelOutput,
   ExperimentalIntegrationWellknownAddInput,
   ExperimentalIntegrationWellknownAddOutput,
+  GatewayStatusInput,
+  GatewayStatusOutput,
+  GatewayLogoutInput,
+  GatewayLogoutOutput,
   McpListInput,
   McpListOutput,
   McpResourceCatalogInput,
@@ -1223,6 +1227,23 @@ const EndpointExperimentalIntegrationWellknownAdd =
 
 const adaptGroupExperimentalIntegration = (raw: RawClient["server.integration"]) => ({
   wellknown: { add: EndpointExperimentalIntegrationWellknownAdd(raw) },
+})
+
+const EndpointGatewayStatus = (raw: RawClient["server.gateway"]) => (input?: GatewayStatusInput) =>
+  preserveEffect<GatewayStatusOutput>()(
+    raw["gateway.status"]({ query: { location: input?.["location"], verify: input?.["verify"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const EndpointGatewayLogout = (raw: RawClient["server.gateway"]) => (input?: GatewayLogoutInput) =>
+  preserveEffect<GatewayLogoutOutput>()(
+    raw["gateway.logout"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const adaptGroupGateway = (raw: RawClient["server.gateway"]) => ({
+  status: EndpointGatewayStatus(raw),
+  logout: EndpointGatewayLogout(raw),
 })
 
 const EndpointMcpList = (raw: RawClient["server.mcp"]) => (input?: McpListInput) =>
@@ -2389,6 +2410,7 @@ const adaptClient = (raw: RawClient) => {
     model: adaptGroupModel(raw["server.model"]),
     provider: adaptGroupProvider(raw["server.provider"]),
     integration: adaptGroupIntegration(raw["server.integration"]),
+    gateway: adaptGroupGateway(raw["server.gateway"]),
     mcp: adaptGroupMcp(raw["server.mcp"]),
     credential: adaptGroupCredential(raw["server.credential"]),
     project: adaptGroupProject(raw["server.project"]),

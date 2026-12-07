@@ -32,7 +32,10 @@ import { toSessionError } from "../to-session-error.js"
 import { DrainResult, reach, Service, type Interface, type Position } from "./index.js"
 import { Snapshot } from "../../snapshot.js"
 import { makeLocationNode } from "@codevista/util/effect/app-node"
+import { httpClient } from "@codevista/util/effect/app-node-platform"
 import { aiClient } from "../../effect/app-node-platform.js"
+import { Config } from "../../config.js"
+import { Credential } from "../../credential.js"
 import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
@@ -517,5 +520,8 @@ export const node = makeLocationNode({
     ServerHandoff.node,
     ToolOutput.node,
     Database.node,
+    Config.node,
+    Credential.node,
+    httpClient,
   ],
 })

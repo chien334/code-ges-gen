@@ -420,6 +420,42 @@
       "additionalProperties": false,
       "description": "Outbound network egress guard configuration"
     },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "brokerUrl": {
+          "type": "string"
+        },
+        "requireAuth": {
+          "type": "boolean"
+        },
+        "lockProviders": {
+          "type": "boolean"
+        },
+        "allowDeviceFlow": {
+          "type": "boolean"
+        },
+        "clientName": {
+          "type": "string",
+          "enum": [
+            "cli",
+            "vscode",
+            "desktop",
+            "server"
+          ]
+        },
+        "modelRefreshSeconds": {
+          "type": "integer",
+          "maximum": 9007199254740991,
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "Managed enterprise gateway authentication and lockdown configuration"
+    },
     "workflows": {
       "type": "object",
       "properties": {

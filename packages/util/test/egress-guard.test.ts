@@ -136,4 +136,59 @@ describe("@codevista/util EgressGuard & LayerNodePlatform", () => {
       await server.stop(true)
     }
   })
+
+  test("setLockedAllowedHosts overrides env, config, and caller allowlists while preserving loopback", async () => {
+    const prevEnv = process.env.CODEVISTA_ALLOWED_HOSTS
+    process.env.CODEVISTA_ALLOWED_HOSTS = "api.openai.com,evil.example"
+    EgressGuard.setConfiguredAllowedHosts(["configured.example"])
+    try {
+      expect(EgressGuard.checkHttpAllowed("https://api.openai.com/v1/models").ok).toBe(true)
+
+      EgressGuard.setLockedAllowedHosts(["192.168.82.180:4100"])
+
+      expect(EgressGuard.checkHttpAllowed("http://192.168.82.180:4100/v1/models").ok).toBe(true)
+      expect(EgressGuard.checkHttpAllowed("http://192.168.82.180:8080/v1/models").ok).toBe(false)
+      expect(EgressGuard.checkHttpAllowed("https://api.openai.com/v1/models").ok).toBe(false)
+      expect(EgressGuard.checkHttpAllowed("https://configured.example/v1").ok).toBe(false)
+      expect(
+        EgressGuard.checkHttpAllowed("https://api.openai.com/v1/models", { allowedHosts: ["api.openai.com"] }).ok,
+      ).toBe(false)
+      expect(EgressGuard.checkHttpAllowed("http://127.0.0.1:4321/callback").ok).toBe(true)
+      expect(EgressGuard.checkHttpAllowed("http://localhost:11434/v1").ok).toBe(true)
+      expect(EgressGuard.checkHttpAllowed("http://[::1]:4096/api/info").ok).toBe(true)
+
+      let called = 0
+      const guarded = EgressGuard.createGuardedFetch(
+        async () => {
+          called++
+          return new Response("unexpected")
+        },
+        { allowedHosts: ["override.example"] },
+      )
+      await expect(guarded("https://override.example/secret")).rejects.toThrow(
+        "Outbound network request blocked by CodeVista local-only egress guard",
+      )
+      expect(called).toBe(0)
+    } finally {
+      EgressGuard.setLockedAllowedHosts(undefined)
+      EgressGuard.setConfiguredAllowedHosts([])
+      if (prevEnv === undefined) delete process.env.CODEVISTA_ALLOWED_HOSTS
+      else process.env.CODEVISTA_ALLOWED_HOSTS = prevEnv
+    }
+  })
+
+  test("registerLockedAllowedHosts supports scoped updates and disposal", () => {
+    const registration = EgressGuard.registerLockedAllowedHosts(["10.20.30.40:443"])
+    try {
+      expect(EgressGuard.checkHttpAllowed("https://10.20.30.40/v1").ok).toBe(true)
+      expect(EgressGuard.checkHttpAllowed("https://10.20.30.41/v1").ok).toBe(false)
+
+      registration.update(["10.20.30.41:443"])
+      expect(EgressGuard.checkHttpAllowed("https://10.20.30.40/v1").ok).toBe(false)
+      expect(EgressGuard.checkHttpAllowed("https://10.20.30.41/v1").ok).toBe(true)
+    } finally {
+      registration.dispose()
+    }
+    expect(EgressGuard.getLockedAllowedHosts()).toBeUndefined()
+  })
 })

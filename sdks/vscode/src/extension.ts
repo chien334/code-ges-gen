@@ -18,7 +18,7 @@ import {
   DiagnosticQuickFixArgs,
   EXPLAIN_DIAGNOSTIC_COMMAND,
   FIX_DIAGNOSTIC_COMMAND,
-  formatDiagnosticPrompt,
+  runDiagnosticQuickFix,
 } from "./code-actions.js";
 import {
   CodeVistaCodeLensProvider,
@@ -325,6 +325,17 @@ export function activate(context: vscode.ExtensionContext) {
     openModelPicker: async () => {
       await pickAgentOrModel("model");
     },
+    openExternalUrl: async (url) => {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return false;
+        }
+        return await vscode.env.openExternal(vscode.Uri.parse(parsed.toString()));
+      } catch {
+        return false;
+      }
+    },
     onViewModeChange: async (mode: SidebarViewMode) => {
       const section = vscode.workspace.getConfiguration("codevista");
       await section.update("sidebarViewMode", mode, vscode.ConfigurationTarget.Global);
@@ -418,6 +429,9 @@ export function activate(context: vscode.ExtensionContext) {
   const statusBarSub = workbenchController.onSnapshotChange((snapshot) => {
     statusBar.update(snapshot);
   });
+  const gatewayStatusSub = workbenchController.onDidChangeGatewayStatus(() => {
+    statusBar.update(workbenchController.getSnapshot());
+  });
 
   const codeLensProvider = new CodeVistaCodeLensProvider({
     isEnabled: () => getConfig().enableCodeLens !== false,
@@ -504,6 +518,10 @@ export function activate(context: vscode.ExtensionContext) {
         runInlinePrompt: (prompt, signal) => workbenchController.generateInlineEdit(prompt, signal),
         openDiff: (request) => diffProvider.openDiff(request),
         releaseDiffUri: (uri) => diffProvider.release(uri),
+        isGatewayLocked: () => workbenchController.isGatewayLocked(),
+        onSignInRequired: async () => {
+          await vscode.commands.executeCommand("codevista.signIn");
+        },
         sendToChat: async (prompt) => {
           await revealActiveWorkbench();
           await workbenchController.sendToChat(prompt, { submit: true, focus: true });
@@ -660,6 +678,15 @@ export function activate(context: vscode.ExtensionContext) {
       openSettings: async () => {
         await vscode.commands.executeCommand("workbench.action.openSettings", "codevista");
       },
+      signIn: async () => {
+        await vscode.commands.executeCommand("codevista.signIn");
+      },
+      signOut: async () => {
+        await vscode.commands.executeCommand("codevista.signOut");
+      },
+      accountStatus: async () => {
+        await vscode.commands.executeCommand("codevista.accountStatus");
+      },
     });
   });
 
@@ -702,17 +729,21 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   const handleDiagnosticAction = async (kind: "fix" | "explain", args?: DiagnosticQuickFixArgs): Promise<void> => {
-    if (!args || args.diagnostics.length === 0) {
-      return;
-    }
-    const uri = vscode.Uri.parse(args.uri);
-    const relative = vscode.workspace.asRelativePath(uri, false);
-    const lines = args.diagnostics.map((item) =>
-      formatDiagnosticPrompt(kind, relative, item.line, item.message, item.code),
+    await runDiagnosticQuickFix(
+      kind,
+      args,
+      (uri) => vscode.workspace.asRelativePath(uri, false),
+      {
+        isGatewayLocked: () => workbenchController.isGatewayLocked(),
+        onSignInRequired: async () => {
+          await vscode.commands.executeCommand("codevista.signIn");
+        },
+        sendPrompt: async (prompt) => {
+          await revealActiveWorkbench();
+          await workbenchController.sendToChat(prompt, { submit: true, focus: true });
+        },
+      },
     );
-    const prompt = lines.join("\n");
-    await revealActiveWorkbench();
-    await workbenchController.sendToChat(prompt, { submit: true, focus: true });
   };
 
   const fixDiagDisposable = vscode.commands.registerCommand(
@@ -971,6 +1002,167 @@ export function activate(context: vscode.ExtensionContext) {
     }
   });
 
+  const signInDisposable = vscode.commands.registerCommand("codevista.signIn", async () => {
+    const serverStatus = await serverManager.ensureStarted();
+    if (serverStatus.status !== "ready") {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t(
+          "CodeVista server is not ready: {0}",
+          serverStatus.message ?? serverStatus.errorCode ?? serverStatus.status,
+        ),
+      );
+      return;
+    }
+
+    const gateway = await workbenchController.refreshGatewayStatus(false);
+    if (!gateway?.configured) {
+      const openConfigLabel = vscode.l10n.t("Open Global Config");
+      const choice = await vscode.window.showInformationMessage(
+        vscode.l10n.t("CodeVista Gateway is not configured in codevista.json."),
+        openConfigLabel,
+      );
+      if (choice === openConfigLabel) {
+        await vscode.commands.executeCommand("codevista.openGlobalConfig");
+      }
+      return;
+    }
+
+    if (gateway.authenticated) {
+      const statusLabel = vscode.l10n.t("Account Status");
+      const choice = await vscode.window.showInformationMessage(
+        vscode.l10n.t(
+          "Already signed in to CodeVista Gateway as {0}.",
+          gateway.user?.email ?? vscode.l10n.t("Signed in"),
+        ),
+        statusLabel,
+      );
+      if (choice === statusLabel) {
+        await vscode.commands.executeCommand("codevista.accountStatus");
+      }
+      return;
+    }
+
+    let mode: "browser" | "device" = "browser";
+    if (gateway.allowDeviceFlow !== false) {
+      interface AuthMethodPick extends vscode.QuickPickItem {
+        readonly mode: "browser" | "device";
+      }
+      const picked = await vscode.window.showQuickPick<AuthMethodPick>(
+        [
+          {
+            label: `$(globe) ${vscode.l10n.t("Sign In via Browser")}`,
+            description: vscode.l10n.t("Open your browser to sign in with OAuth (PKCE)"),
+            mode: "browser",
+          },
+          {
+            label: `$(key) ${vscode.l10n.t("Sign In with Device Code")}`,
+            description: vscode.l10n.t("Get a one-time code for headless or remote environments"),
+            mode: "device",
+          },
+        ],
+        {
+          title: vscode.l10n.t("CodeVista: Sign In"),
+          placeHolder: vscode.l10n.t("Choose how to sign in to CodeVista Gateway"),
+        },
+      );
+      if (!picked) {
+        return;
+      }
+      mode = picked.mode;
+    }
+
+    await revealActiveWorkbench();
+    await workbenchController.startGatewaySignIn(mode);
+  });
+
+  const signOutDisposable = vscode.commands.registerCommand("codevista.signOut", async () => {
+    const serverStatus = await serverManager.ensureStarted();
+    if (serverStatus.status !== "ready") {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t(
+          "CodeVista server is not ready: {0}",
+          serverStatus.message ?? serverStatus.errorCode ?? serverStatus.status,
+        ),
+      );
+      return;
+    }
+
+    const gateway = await workbenchController.refreshGatewayStatus(false);
+    if (!gateway?.configured || !gateway.authenticated) {
+      vscode.window.showInformationMessage(vscode.l10n.t("Not currently signed in to CodeVista Gateway."));
+      return;
+    }
+
+    await workbenchController.signOutGateway();
+    vscode.window.showInformationMessage(vscode.l10n.t("Signed out of CodeVista Gateway."));
+  });
+
+  const accountStatusDisposable = vscode.commands.registerCommand("codevista.accountStatus", async () => {
+    const serverStatus = await serverManager.ensureStarted();
+    if (serverStatus.status !== "ready") {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t(
+          "CodeVista server is not ready: {0}",
+          serverStatus.message ?? serverStatus.errorCode ?? serverStatus.status,
+        ),
+      );
+      return;
+    }
+
+    const gateway = await workbenchController.refreshGatewayStatus(true);
+    if (!gateway || !gateway.configured) {
+      vscode.window.showInformationMessage(vscode.l10n.t("CodeVista Gateway is not configured in codevista.json."));
+      return;
+    }
+
+    const endpoint = gateway.brokerBaseUrl ?? gateway.apiBaseUrl ?? "-";
+    const detailLines: string[] = [];
+    if (gateway.user?.email) {
+      detailLines.push(vscode.l10n.t("Email: {0}", gateway.user.email));
+    }
+    if (gateway.user?.name) {
+      detailLines.push(vscode.l10n.t("Name: {0}", gateway.user.name));
+    }
+    if (gateway.user?.team) {
+      detailLines.push(vscode.l10n.t("Team: {0}", gateway.user.team));
+    }
+    if (gateway.user?.role) {
+      detailLines.push(vscode.l10n.t("Role: {0}", gateway.user.role));
+    }
+    detailLines.push(vscode.l10n.t("Gateway: {0}", endpoint));
+    if (gateway.expiresAt && gateway.expiresAt > 0) {
+      detailLines.push(vscode.l10n.t("Expires: {0}", new Date(gateway.expiresAt).toLocaleString()));
+    }
+    if (gateway.spendUsd !== undefined && gateway.spendUsd !== null) {
+      const spendText = `$${gateway.spendUsd.toFixed(2)}`;
+      const budgetText =
+        gateway.maxBudgetUsd !== undefined && gateway.maxBudgetUsd !== null
+          ? `$${gateway.maxBudgetUsd.toFixed(2)}`
+          : vscode.l10n.t("Unlimited");
+      detailLines.push(vscode.l10n.t("Spend / Budget: {0} / {1}", spendText, budgetText));
+    } else if (gateway.maxBudgetUsd !== undefined && gateway.maxBudgetUsd !== null) {
+      detailLines.push(vscode.l10n.t("Budget: {0}", `$${gateway.maxBudgetUsd.toFixed(2)}`));
+    }
+    const modelsText = gateway.models.length > 0 ? gateway.models.join(", ") : vscode.l10n.t("None");
+    detailLines.push(vscode.l10n.t("Models: {0}", modelsText));
+    if (!gateway.authenticated && gateway.reason) {
+      detailLines.push(vscode.l10n.t("Status: {0}", gateway.reason));
+    }
+
+    const headline = gateway.authenticated
+      ? vscode.l10n.t("CodeVista Account: {0}", gateway.user?.email ?? vscode.l10n.t("Signed in"))
+      : vscode.l10n.t("CodeVista Gateway: Sign In Required");
+    const actionLabel = gateway.authenticated ? vscode.l10n.t("Sign Out") : vscode.l10n.t("Sign In");
+    const choice = await vscode.window.showInformationMessage(
+      headline,
+      { modal: true, detail: detailLines.join("\n") },
+      actionLabel,
+    );
+    if (choice === actionLabel) {
+      await vscode.commands.executeCommand(gateway.authenticated ? "codevista.signOut" : "codevista.signIn");
+    }
+  });
+
   context.subscriptions.push(
     outputChannel,
     serverManager,
@@ -982,6 +1174,7 @@ export function activate(context: vscode.ExtensionContext) {
     editorPanel,
     statusBar,
     { dispose: () => statusBarSub.dispose() },
+    { dispose: () => gatewayStatusSub.dispose() },
     codeLensProvider,
     codeLensRegistration,
     codeActionRegistration,
@@ -1010,6 +1203,9 @@ export function activate(context: vscode.ExtensionContext) {
     openGlobalConfigDisposable,
     installCliToPathDisposable,
     verifyEnvironmentDisposable,
+    signInDisposable,
+    signOutDisposable,
+    accountStatusDisposable,
   );
 
   async function requireBinaryPath(): Promise<string | undefined> {

@@ -5,7 +5,7 @@ import {
   redactSecretsFromText,
   validateServerUrl,
 } from "./server.js";
-import type { SseConnectionState } from "./workbench-types.js";
+import type { GatewayAuthReason, GatewayStatus, SseConnectionState } from "./workbench-types.js";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_SSE_MIN_BACKOFF_MS = 500;
@@ -24,18 +24,87 @@ export interface CodeVistaApiClientOptions {
   readonly sseReconnectMaxMs?: number;
 }
 
+export interface GatewayAuthRequiredDetail {
+  readonly _tag: "GatewayAuthRequiredError";
+  readonly reason: GatewayAuthReason;
+  readonly message: string;
+  readonly brokerUrl?: string;
+}
+
+export interface GatewayLogoutResult {
+  readonly revoked: boolean;
+  readonly removed: number;
+}
+
 export class CodeVistaApiError extends Error {
   public readonly statusCode: number;
   public readonly path: string;
   public readonly detail?: string;
+  public readonly gatewayAuthRequired?: GatewayAuthRequiredDetail;
 
-  constructor(statusCode: number, path: string, message: string, detail?: string) {
+  constructor(
+    statusCode: number,
+    path: string,
+    message: string,
+    detail?: string,
+    gatewayAuthRequired?: GatewayAuthRequiredDetail,
+  ) {
     super(message);
     this.name = "CodeVistaApiError";
     this.statusCode = statusCode;
     this.path = path;
     this.detail = detail;
+    this.gatewayAuthRequired = gatewayAuthRequired;
   }
+}
+
+export function parseGatewayAuthRequiredPayload(rawText: string): GatewayAuthRequiredDetail | undefined {
+  if (!rawText.trim()) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(rawText) as unknown;
+    if (!isRecord(parsed) || parsed._tag !== "GatewayAuthRequiredError") {
+      return undefined;
+    }
+    const reason = parsed.reason;
+    if (
+      reason !== "not_signed_in" &&
+      reason !== "expired" &&
+      reason !== "revoked" &&
+      reason !== "unreachable"
+    ) {
+      return undefined;
+    }
+    const message =
+      typeof parsed.message === "string" && parsed.message.trim()
+        ? parsed.message
+        : "CodeVista Gateway authentication required.";
+    const brokerUrl = typeof parsed.brokerUrl === "string" && parsed.brokerUrl.trim() ? parsed.brokerUrl : undefined;
+    return {
+      _tag: "GatewayAuthRequiredError",
+      reason,
+      message,
+      ...(brokerUrl ? { brokerUrl } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function isGatewayAuthRequiredError(
+  error: unknown,
+): error is CodeVistaApiError & { readonly gatewayAuthRequired: GatewayAuthRequiredDetail } {
+  if (!(error instanceof CodeVistaApiError)) {
+    return false;
+  }
+  if (error.gatewayAuthRequired) {
+    return true;
+  }
+  if (error.statusCode === 401 && error.detail) {
+    return parseGatewayAuthRequiredPayload(error.detail) !== undefined;
+  }
+  return false;
 }
 
 export interface RawServerInfo {
@@ -306,6 +375,41 @@ export interface RawConfigEntry {
   readonly type: "document" | "directory";
   readonly path?: string;
   readonly info?: Record<string, unknown>;
+}
+
+export interface RawIntegrationMethod {
+  readonly id?: string;
+  readonly type: "oauth" | "command" | "key" | "external" | "env" | string;
+  readonly label?: string;
+}
+
+export interface RawIntegrationInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+  readonly methods: readonly RawIntegrationMethod[];
+  readonly connections: readonly Readonly<Record<string, unknown>>[];
+}
+
+export interface RawIntegrationAttempt {
+  readonly attemptID: string;
+  readonly url: string;
+  readonly instructions: string;
+  readonly mode: "auto" | "code";
+  readonly paste?: true;
+  readonly time: {
+    readonly created: number;
+    readonly expires: number;
+  };
+}
+
+export interface RawIntegrationAttemptStatus {
+  readonly status: "pending" | "complete" | "failed" | "expired";
+  readonly message?: string;
+  readonly time: {
+    readonly created: number;
+    readonly expires: number;
+  };
 }
 
 export interface PromptFileAttachmentInput {
@@ -590,6 +694,105 @@ export class CodeVistaApiClient {
     signal?: AbortSignal,
   ): Promise<void> {
     await this.requestNoContent("PATCH", "/api/experimental/config", patch, signal);
+  }
+
+  public async getGatewayStatus(directory?: string, verify?: boolean, signal?: AbortSignal): Promise<GatewayStatus> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    if (verify !== undefined) {
+      params.set("verify", verify ? "true" : "false");
+    }
+    return this.requestJson<GatewayStatus>("GET", `/api/gateway/status${buildQueryString(params)}`, undefined, signal);
+  }
+
+  public async logoutGateway(directory?: string, signal?: AbortSignal): Promise<GatewayLogoutResult> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    return this.requestJson<GatewayLogoutResult>(
+      "POST",
+      `/api/gateway/logout${buildQueryString(params)}`,
+      undefined,
+      signal,
+    );
+  }
+
+  public async listIntegrations(directory?: string, signal?: AbortSignal): Promise<readonly RawIntegrationInfo[]> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    const res = await this.requestJson<{ readonly data: readonly RawIntegrationInfo[] }>(
+      "GET",
+      `/api/integration${buildQueryString(params)}`,
+      undefined,
+      signal,
+    );
+    return res.data;
+  }
+
+  public async startIntegrationOAuth(
+    directory: string | undefined,
+    integrationID: string,
+    methodID: string,
+    signal?: AbortSignal,
+  ): Promise<RawIntegrationAttempt> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    const res = await this.requestJson<{ readonly data: RawIntegrationAttempt }>(
+      "POST",
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth${buildQueryString(params)}`,
+      { methodID },
+      signal,
+    );
+    return res.data;
+  }
+
+  public async getIntegrationAttempt(
+    directory: string | undefined,
+    attemptID: string,
+    integrationID: string = "codevista-gateway",
+    signal?: AbortSignal,
+  ): Promise<RawIntegrationAttemptStatus> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    const res = await this.requestJson<{ readonly data: RawIntegrationAttemptStatus }>(
+      "GET",
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/${encodeURIComponent(attemptID)}${buildQueryString(params)}`,
+      undefined,
+      signal,
+    );
+    return res.data;
+  }
+
+  public async submitIntegrationRedirect(
+    directory: string | undefined,
+    attemptID: string,
+    redirectUrl: string,
+    integrationID: string = "codevista-gateway",
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    await this.requestNoContent(
+      "POST",
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/${encodeURIComponent(attemptID)}/complete${buildQueryString(params)}`,
+      { code: redirectUrl },
+      signal,
+    );
+  }
+
+  public async cancelIntegrationAttempt(
+    directory: string | undefined,
+    attemptID: string,
+    integrationID: string = "codevista-gateway",
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const params = new URLSearchParams();
+    appendLocationQuery(params, directory);
+    await this.requestNoContent(
+      "DELETE",
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/${encodeURIComponent(attemptID)}${buildQueryString(params)}`,
+      undefined,
+      signal,
+    );
   }
 
   public async listAgents(directory?: string, signal?: AbortSignal): Promise<readonly RawAgentInfo[]> {
@@ -1867,11 +2070,23 @@ export class CodeVistaApiClient {
               return;
             }
             const safeBody = this.redactText(text.slice(0, MAX_ERROR_BODY_BYTES).trim(), resolved.authHeader);
-            const message = this.redactText(
-              `${method} ${apiPath} failed with HTTP ${status}${safeBody ? `: ${safeBody}` : ""}`,
-              resolved.authHeader,
-            );
-            reject(new CodeVistaApiError(status, apiPath, message, safeBody || undefined));
+            const rawGatewayAuth = status === 401 ? parseGatewayAuthRequiredPayload(text) : undefined;
+            const gatewayAuthRequired = rawGatewayAuth
+              ? {
+                  ...rawGatewayAuth,
+                  message: this.redactText(rawGatewayAuth.message, resolved.authHeader),
+                  ...(rawGatewayAuth.brokerUrl
+                    ? { brokerUrl: this.redactText(rawGatewayAuth.brokerUrl, resolved.authHeader) }
+                    : {}),
+                }
+              : undefined;
+            const message = gatewayAuthRequired
+              ? gatewayAuthRequired.message
+              : this.redactText(
+                  `${method} ${apiPath} failed with HTTP ${status}${safeBody ? `: ${safeBody}` : ""}`,
+                  resolved.authHeader,
+                );
+            reject(new CodeVistaApiError(status, apiPath, message, safeBody || undefined, gatewayAuthRequired));
           });
 
           res.on("error", (err) => {

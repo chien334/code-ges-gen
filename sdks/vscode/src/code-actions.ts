@@ -52,12 +52,50 @@ function normalizeDiagnosticCode(code: vscode.Diagnostic["code"]): string | unde
   return undefined;
 }
 
+export interface DiagnosticQuickFixDeps {
+  readonly isGatewayLocked?: () => boolean;
+  readonly onSignInRequired?: () => Promise<void> | void;
+  readonly sendPrompt: (prompt: string) => Promise<void>;
+}
+
+export async function runDiagnosticQuickFix(
+  kind: DiagnosticActionKind,
+  args: DiagnosticQuickFixArgs | undefined,
+  resolveRelativePath: (uri: vscode.Uri) => string,
+  deps: DiagnosticQuickFixDeps,
+): Promise<void> {
+  if (!args || args.diagnostics.length === 0) {
+    return;
+  }
+  if (deps.isGatewayLocked?.()) {
+    const signInLabel = vscode.l10n.t("Sign In");
+    const choice = await vscode.window.showWarningMessage(
+      vscode.l10n.t("Sign in to CodeVista Gateway before running AI quick fixes."),
+      signInLabel,
+    );
+    if (choice === signInLabel) {
+      if (deps.onSignInRequired) {
+        await deps.onSignInRequired();
+      } else {
+        await vscode.commands.executeCommand("codevista.signIn");
+      }
+    }
+    return;
+  }
+  const uri = vscode.Uri.parse(args.uri);
+  const relative = resolveRelativePath(uri);
+  const lines = args.diagnostics.map((item) =>
+    formatDiagnosticPrompt(kind, relative, item.line, item.message, item.code),
+  );
+  await deps.sendPrompt(lines.join("\n"));
+}
+
 export class CodeVistaCodeActionProvider implements vscode.CodeActionProvider {
   public static readonly providedCodeActionKinds = vscode.CodeActionKind ? [vscode.CodeActionKind.QuickFix] : [];
 
   private readonly isEnabled: () => boolean;
 
-  constructor(options: { readonly isEnabled: () => boolean }) {
+  constructor(options: { readonly isEnabled: () => boolean; readonly isGatewayLocked?: () => boolean }) {
     this.isEnabled = options.isEnabled;
   }
 

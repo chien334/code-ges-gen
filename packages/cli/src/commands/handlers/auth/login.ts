@@ -1,8 +1,9 @@
 import { intro, log, outro, select, spinner, text } from "@clack/prompts"
 import { Effect, Option } from "effect"
 import type { FormAnswer, IntegrationInfo, OpenCodeClient } from "@codevista/client"
-import { Commands } from "../../commands"
+import { Commands, Server } from "../../commands"
 import { Runtime } from "../../../framework/runtime"
+import { t } from "../../../i18n"
 import { selectIntegration, type IntegrationChoice } from "../../../ui/integration-picker"
 import { handlePromptErrors, openUrl, prompt, requireInteractive } from "../../../ui/prompt"
 import { errorMessage } from "../../../util/error"
@@ -10,6 +11,7 @@ import { answerForm, secret } from "./form"
 import {
   createClient,
   connectMethods,
+  loadGatewayStatus,
   loadIntegrations,
   location,
   request,
@@ -18,14 +20,23 @@ import {
   type ConnectMethod,
 } from "./shared"
 
+declare const CODEVISTA_MANAGED_GATEWAY: string | undefined
+
+const GATEWAY_INTEGRATION_ID = "codevista-gateway"
+
 const integrationPriority = new Map([
-  ["ollama", 0],
-  ["vllm", 1],
-  ["lmstudio", 2],
-  ["openai-compatible", 3],
-  ["openai-compatible-responses", 4],
-  ["anthropic-compatible", 5],
+  [GATEWAY_INTEGRATION_ID, 0],
+  ["ollama", 1],
+  ["vllm", 2],
+  ["lmstudio", 3],
+  ["openai-compatible", 4],
+  ["openai-compatible-responses", 5],
+  ["anthropic-compatible", 6],
 ])
+
+function hasBuildManagedGateway(): boolean {
+  return typeof CODEVISTA_MANAGED_GATEWAY === "string" && CODEVISTA_MANAGED_GATEWAY.length > 0
+}
 
 export default Runtime.handler(
   Commands.commands.auth.commands.login,
@@ -34,6 +45,7 @@ export default Runtime.handler(
       target: Option.getOrUndefined(input.target),
       method: Option.getOrUndefined(input.method),
       answer: input.answer,
+      device: input.device,
     }).pipe(handlePromptErrors),
   ),
 )
@@ -42,15 +54,24 @@ const login = Effect.fn("cli.auth.login.run")(function* (input: {
   target?: string
   method?: string
   answer?: ReadonlyArray<string>
+  device?: boolean
 }) {
-  if (!input.target)
+  const serverFlag = Option.flatten(yield* Effect.serviceOption(Server))
+  if (!input.target && !input.device && Option.isNone(serverFlag) && !hasBuildManagedGateway())
     yield* requireInteractive("Pass an integration ID or name when running without an interactive terminal")
-  intro("Connect an integration")
+  intro(t("cli.cmd.auth.login.description"))
   const client = yield* createClient()
-  const integration = yield* findIntegration(client, input.target)
+  const gatewayStatus = yield* loadGatewayStatus(client)
+  const target = input.target ?? (gatewayStatus?.configured ? GATEWAY_INTEGRATION_ID : undefined)
+  if (!target && !input.device)
+    yield* requireInteractive("Pass an integration ID or name when running without an interactive terminal")
+  if (input.device && !target && !gatewayStatus?.configured)
+    yield* requireInteractive("Pass an integration ID or name when running without an interactive terminal")
+  const integration = yield* findIntegration(client, target)
   const methods = connectMethods(integration)
   if (methods.length === 0) yield* Effect.fail(new Error(`${integration.name} has no interactive login methods`))
-  const method = yield* chooseMethod(methods, input.method)
+  const requestedMethod = input.method ?? (input.device ? "device" : undefined)
+  const method = yield* chooseMethod(methods, requestedMethod)
   const answer = yield* answerForm(method.type === "command" ? undefined : method.form, input.answer)
   yield* authenticate(client, integration, method, answer)
   outro("Done")

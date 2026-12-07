@@ -150,6 +150,10 @@ import type {
   IntegrationCommandCancelOutput,
   ExperimentalIntegrationWellknownAddInput,
   ExperimentalIntegrationWellknownAddOutput,
+  GatewayStatusInput,
+  GatewayStatusOutput,
+  GatewayLogoutInput,
+  GatewayLogoutOutput,
   McpListInput,
   McpListOutput,
   McpResourceCatalogInput,
@@ -2466,6 +2470,32 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+    },
+    gateway: {
+      status: (input?: GatewayStatusInput, requestOptions?: RequestOptions) =>
+        request<GatewayStatusOutput>(
+          {
+            method: "GET",
+            path: `/api/gateway/status`,
+            query: { location: input?.["location"], verify: input?.["verify"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      logout: (input?: GatewayLogoutInput, requestOptions?: RequestOptions) =>
+        request<GatewayLogoutOutput>(
+          {
+            method: "POST",
+            path: `/api/gateway/logout`,
+            query: { location: input?.["location"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
     },
     mcp: {
       list: (input?: McpListInput, requestOptions?: RequestOptions) =>

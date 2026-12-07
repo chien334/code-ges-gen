@@ -10,6 +10,7 @@ import { ConfigCompaction } from "./config/compaction.js"
 import { ConfigCommand } from "./config/command.js"
 import { ConfigExperimental } from "./config/experimental.js"
 import { ConfigFormatter } from "./config/formatter.js"
+import { ConfigGateway } from "./config/gateway.js"
 import { ConfigLSP } from "./config/lsp.js"
 import { ConfigMCP } from "./config/mcp.js"
 import { ConfigModel } from "./config/model.js"
@@ -120,6 +121,9 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   }),
   network: ConfigNetwork.Info.pipe(optional).annotate({
     description: "Outbound network egress guard configuration",
+  }),
+  gateway: ConfigGateway.Info.pipe(optional).annotate({
+    description: "Managed enterprise gateway authentication and lockdown configuration",
   }),
   workflows: ConfigWorkflows.Info.pipe(optional).annotate({
     description: "Built-in offline SDLC workflows and agent-skills configuration",

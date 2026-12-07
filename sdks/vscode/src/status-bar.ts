@@ -2,11 +2,13 @@ import * as vscode from "vscode";
 import type { WorkbenchSnapshot } from "./workbench-types.js";
 
 export const SHOW_QUICK_MENU_COMMAND = "codevista.showQuickMenu";
+export const SIGN_IN_COMMAND = "codevista.signIn";
 
 export interface FormattedStatusBar {
   readonly text: string;
   readonly tooltip: string;
   readonly severity: "normal" | "warning" | "error";
+  readonly command: string;
 }
 
 export interface QuickMenuHandlers {
@@ -21,6 +23,9 @@ export interface QuickMenuHandlers {
   readonly openCliTerminal: () => Promise<void> | void;
   readonly restartLocalServer: () => Promise<void> | void;
   readonly openSettings: () => Promise<void> | void;
+  readonly signIn?: () => Promise<void> | void;
+  readonly signOut?: () => Promise<void> | void;
+  readonly accountStatus?: () => Promise<void> | void;
 }
 
 function getShortModelName(snapshot: WorkbenchSnapshot): string | undefined {
@@ -80,6 +85,33 @@ export function formatContextPercent(snapshot: WorkbenchSnapshot): number | unde
 }
 
 export function formatStatusBarText(snapshot: WorkbenchSnapshot): FormattedStatusBar {
+  if (snapshot.server.status === "ready" && snapshot.gateway?.requireAuth && !snapshot.gateway.authenticated) {
+    const endpoint = snapshot.gateway.brokerBaseUrl ?? snapshot.gateway.apiBaseUrl;
+    const reason = snapshot.gateway.reason;
+    const reasonText =
+      reason === "expired"
+        ? vscode.l10n.t("Session expired. Sign in again.")
+        : reason === "revoked"
+          ? vscode.l10n.t("Session revoked. Sign in again.")
+          : reason === "unreachable"
+            ? vscode.l10n.t("CodeVista Gateway is unreachable.")
+            : vscode.l10n.t("Sign in required to use CodeVista Gateway.");
+    const lockedTooltip: string[] = [
+      vscode.l10n.t("CodeVista Server: {0}", snapshot.server.status),
+      reasonText,
+    ];
+    if (endpoint) {
+      lockedTooltip.push(vscode.l10n.t("Gateway: {0}", endpoint));
+    }
+    lockedTooltip.push(vscode.l10n.t("Click to sign in to CodeVista Gateway"));
+    return {
+      text: `$(lock) ${vscode.l10n.t("CodeVista: Sign In")}`,
+      tooltip: lockedTooltip.join("\n"),
+      severity: "warning",
+      command: SIGN_IN_COMMAND,
+    };
+  }
+
   const shortModel = getShortModelName(snapshot);
   const totalTokens = getActiveSessionTokens(snapshot);
   const pct = formatContextPercent(snapshot);
@@ -109,6 +141,10 @@ export function formatStatusBarText(snapshot: WorkbenchSnapshot): FormattedStatu
     vscode.l10n.t("CodeVista Server: {0}", snapshot.server.status),
     vscode.l10n.t("Agent: {0}", snapshot.activeAgent),
   ];
+  if (snapshot.gateway?.configured && snapshot.gateway.authenticated) {
+    const accountLabel = snapshot.gateway.user?.email ?? vscode.l10n.t("Signed in");
+    tooltipLines.push(vscode.l10n.t("Account: {0}", accountLabel));
+  }
   if (shortModel) {
     tooltipLines.push(vscode.l10n.t("Model: {0}", `${snapshot.activeModel?.providerID}/${snapshot.activeModel?.id}`));
   }
@@ -127,6 +163,7 @@ export function formatStatusBarText(snapshot: WorkbenchSnapshot): FormattedStatu
     text,
     tooltip: tooltipLines.join("\n"),
     severity,
+    command: SHOW_QUICK_MENU_COMMAND,
   };
 }
 
@@ -149,6 +186,7 @@ export class CodeVistaStatusBar implements vscode.Disposable {
     const formatted = formatStatusBarText(snapshot);
     this.item.text = formatted.text;
     this.item.tooltip = formatted.tooltip;
+    this.item.command = formatted.command;
     if (formatted.severity === "error") {
       this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
       return;
@@ -235,6 +273,31 @@ export async function showQuickMenu(snapshot: WorkbenchSnapshot, handlers: Quick
       run: handlers.openSettings,
     },
   ];
+
+  if (snapshot.gateway?.configured) {
+    items.push({ kind: vscode.QuickPickItemKind.Separator, label: vscode.l10n.t("Account") });
+    if (snapshot.gateway.authenticated) {
+      items.push({
+        label: `$(account) ${vscode.l10n.t("Account Status")}`,
+        description: snapshot.gateway.user?.email ?? vscode.l10n.t("Signed in"),
+        run: handlers.accountStatus,
+      });
+      items.push({
+        label: `$(sign-out) ${vscode.l10n.t("Sign Out")}`,
+        description: vscode.l10n.t("Sign out of CodeVista Gateway"),
+        run: handlers.signOut,
+      });
+    } else {
+      items.push({
+        label: `$(sign-in) ${vscode.l10n.t("Sign In")}`,
+        description:
+          snapshot.gateway.brokerBaseUrl ??
+          snapshot.gateway.apiBaseUrl ??
+          vscode.l10n.t("Sign in to CodeVista Gateway"),
+        run: handlers.signIn,
+      });
+    }
+  }
 
   const picked = await vscode.window.showQuickPick(items, {
     title: vscode.l10n.t("CodeVista Quick Menu"),

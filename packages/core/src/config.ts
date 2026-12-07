@@ -22,6 +22,7 @@ import { ConfigDiscovery } from "./config/discovery.js"
 import { ConfigWatch } from "./config/watch.js"
 import { ConfigIntegration } from "./config/integration.js"
 import { EgressGuard } from "./effect/egress-guard.js"
+import { Gateway } from "./gateway.js"
 import { ManagedPolicy } from "./managed-policy.js"
 import { Connection } from "@codevista/schema/connection"
 import { WellKnown } from "./wellknown.js"
@@ -345,18 +346,22 @@ export const layer = (options?: Options) =>
           .flatMap((entry) =>
             entry.type === "document" && entry.info.policies
               ? [
-                  new Document({
-                    type: "document",
-                    path: entry.path,
-                    info: new Info({ policies: entry.info.policies }),
-                  }),
+                  Gateway.markManagedDocument(
+                    new Document({
+                      type: "document",
+                      path: entry.path,
+                      info: new Info({ policies: entry.info.policies }),
+                    }),
+                  ),
                 ]
               : [],
           )
           .toReversed()
         const managedSettings = managed.map((entry) =>
           entry.type === "document"
-            ? new Document({ ...entry, info: new Info({ ...entry.info, policies: undefined }) })
+            ? Gateway.markManagedDocument(
+                new Document({ ...entry, info: new Info({ ...entry.info, policies: undefined }) }),
+              )
             : entry,
         )
         // Integration documents load right after managed policies: every remote, user, and project layer overrides
@@ -372,7 +377,7 @@ export const layer = (options?: Options) =>
           Effect.orDie,
           Effect.map((entries) => entries.flat()),
         )
-        const lockdown = ManagedPolicy.statements(managedPolicies)
+        const lockdown = ManagedPolicy.statements([...managedPolicies, ...managedSettings])
         const integrated = yield* Effect.forEach(integrations.values(), (document) =>
           supplies(lockdown, document.integrationID, document.connection).pipe(
             Effect.map((allowed) => ConfigIntegration.result(document, allowed)),
@@ -425,7 +430,11 @@ export const layer = (options?: Options) =>
       const initial = yield* ConfigDiscovery.discover(options)
       let { configs, isInput, sources, integrationResults } = yield* load(initial)
       const egressAllowlist = yield* Effect.acquireRelease(
-        Effect.sync(() => EgressGuard.registerConfiguredAllowedHosts(configuredAllowedHosts(configs))),
+        Effect.sync(() => EgressGuard.registerConfiguredAllowedHosts(Gateway.configuredAllowedHosts(configs))),
+        (registration) => Effect.sync(() => registration.dispose()),
+      )
+      const lockedEgressAllowlist = yield* Effect.acquireRelease(
+        Effect.sync(() => EgressGuard.registerLockedAllowedHosts(Gateway.lockedAllowedHosts(configs))),
         (registration) => Effect.sync(() => registration.dispose()),
       )
       const updates = yield* PubSub.unbounded<Watcher.Update>()
@@ -470,7 +479,8 @@ export const layer = (options?: Options) =>
         if (isDeepStrictEqual(configs, next.configs) && !compatibilityChanged) return
         sources = next.sources
         configs = next.configs
-        egressAllowlist.update(configuredAllowedHosts(configs))
+        egressAllowlist.update(Gateway.configuredAllowedHosts(configs))
+        lockedEgressAllowlist.update(Gateway.lockedAllowedHosts(configs))
         yield* bus.publish(Event.Updated, {})
       })
 
@@ -646,13 +656,6 @@ function pruneEmptyObjectPath(text: string, [rootKey, childKey]: readonly [strin
   const withoutChild = emptyChild ? editConfigJson(text, [rootKey, childKey], undefined) : text
   const remaining = Object.keys(root).filter((key) => key !== childKey || !emptyChild)
   return remaining.length === 0 ? editConfigJson(withoutChild, [rootKey], undefined) : withoutChild
-}
-
-function configuredAllowedHosts(entries: readonly Entry[]): readonly string[] {
-  const configured = entries.findLast(
-    (entry): entry is Document => entry.type === "document" && entry.info.network?.allowedHosts !== undefined,
-  )
-  return configured?.info.network?.allowedHosts ?? []
 }
 
 function editConfigJson(text: string, jsonPath: string[], value: unknown) {

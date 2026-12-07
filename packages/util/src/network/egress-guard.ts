@@ -62,6 +62,8 @@ type TaggedFetchLike = FetchLike & {
 
 let configuredAllowedHosts: readonly string[] = []
 const scopedAllowedHosts = new Map<symbol, readonly string[]>()
+let lockedAllowedHosts: readonly string[] | undefined = undefined
+const scopedLockedAllowedHosts = new Map<symbol, readonly string[]>()
 
 export function setConfiguredAllowedHosts(hosts: readonly string[]): void {
   configuredAllowedHosts = [...hosts]
@@ -81,6 +83,35 @@ export function registerConfiguredAllowedHosts(initial: readonly string[] = []) 
     },
     dispose: () => {
       scopedAllowedHosts.delete(token)
+    },
+  }
+}
+
+export function setLockedAllowedHosts(hosts: readonly string[] | undefined): void {
+  lockedAllowedHosts = hosts === undefined ? undefined : [...hosts]
+}
+
+export function getLockedAllowedHosts(): readonly string[] | undefined {
+  if (lockedAllowedHosts === undefined && scopedLockedAllowedHosts.size === 0) return undefined
+  return [...(lockedAllowedHosts ?? []), ...Array.from(scopedLockedAllowedHosts.values()).flat()]
+}
+
+export function registerLockedAllowedHosts(initial?: readonly string[]) {
+  const token = Symbol("egress-guard-locked")
+  let disposed = false
+  if (initial !== undefined) scopedLockedAllowedHosts.set(token, [...initial])
+  return {
+    update: (hosts: readonly string[] | undefined) => {
+      if (disposed) return
+      if (hosts === undefined) {
+        scopedLockedAllowedHosts.delete(token)
+        return
+      }
+      scopedLockedAllowedHosts.set(token, [...hosts])
+    },
+    dispose: () => {
+      disposed = true
+      scopedLockedAllowedHosts.delete(token)
     },
   }
 }
@@ -352,6 +383,8 @@ function readAllowedHostsEnv(): string | undefined {
 }
 
 function resolveRules(options?: EgressCheckOptions): readonly AllowlistRule[] {
+  const locked = getLockedAllowedHosts()
+  if (locked !== undefined) return parseAllowlist(locked)
   if (options?.allowedHosts !== undefined) return parseAllowlist(options.allowedHosts)
   return parseAllowlist([...parseEnvAllowedHosts(), ...getConfiguredAllowedHosts()])
 }

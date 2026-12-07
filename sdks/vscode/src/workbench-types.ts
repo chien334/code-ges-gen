@@ -265,6 +265,48 @@ export interface MentionSearchItem {
   readonly text?: string;
 }
 
+export type GatewayAuthReason = "not_signed_in" | "expired" | "revoked" | "unreachable";
+
+export interface GatewayUserInfo {
+  readonly id?: string;
+  readonly email: string;
+  readonly name?: string;
+  readonly team?: string;
+  readonly role?: string;
+}
+
+export interface GatewayStatus {
+  readonly configured: boolean;
+  readonly authenticated: boolean;
+  readonly requireAuth: boolean;
+  readonly lockProviders: boolean;
+  readonly allowDeviceFlow: boolean;
+  readonly managed: boolean;
+  readonly apiBaseUrl?: string;
+  readonly brokerBaseUrl?: string;
+  readonly user?: GatewayUserInfo;
+  readonly models: readonly string[];
+  readonly expiresAt?: number;
+  readonly reason?: GatewayAuthReason;
+  readonly credentialID?: string;
+  readonly maxBudgetUsd?: number | null;
+  readonly spendUsd?: number | null;
+}
+
+export type GatewayAuthFlowStatus = "idle" | "pending-browser" | "pending-device" | "error";
+
+export interface GatewayAuthFlowState {
+  readonly status: GatewayAuthFlowStatus;
+  readonly url?: string;
+  readonly instructions?: string;
+  readonly userCode?: string;
+  readonly attemptID?: string;
+  readonly paste?: boolean;
+  readonly expiresAt?: number;
+  readonly error?: string;
+  readonly busy?: boolean;
+}
+
 export interface WorkbenchServerState {
   readonly status: ServerStatus;
   readonly url?: string;
@@ -313,6 +355,8 @@ export interface WorkbenchSnapshot {
   readonly stats?: SessionStatsSummary;
   readonly activeDiagnosticsCount: number;
   readonly openEditorsCount: number;
+  readonly gateway: GatewayStatus | null;
+  readonly gatewayAuthFlow: GatewayAuthFlowState;
 }
 
 export type HostToWorkbenchMessage =
@@ -397,4 +441,11 @@ export type WorkbenchToHostMessage =
   | { readonly type: "automationAction"; readonly automationID: string; readonly action: "pause" | "resume" | "run" | "delete" }
   | { readonly type: "installPreset"; readonly presetID: string }
   | { readonly type: "runGate" }
-  | { readonly type: "openSkillFile"; readonly path: string };
+  | { readonly type: "openSkillFile"; readonly path: string }
+  | { readonly type: "gatewaySignInBrowser" }
+  | { readonly type: "gatewaySignInDevice" }
+  | { readonly type: "gatewaySubmitRedirect"; readonly redirectUrl: string }
+  | { readonly type: "gatewayCancelSignIn" }
+  | { readonly type: "gatewaySignOut" }
+  | { readonly type: "gatewayRefreshStatus"; readonly verify?: boolean }
+  | { readonly type: "gatewayOpenAuthUrl" };

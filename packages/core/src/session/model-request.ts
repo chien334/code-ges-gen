@@ -31,10 +31,12 @@ import type {
 import type { Agent } from "@codevista/schema/agent"
 import type { Model } from "@codevista/schema/model"
 import type { Content } from "@codevista/schema/tool"
-import { Cause, Context, Effect, Layer, Result, Stream } from "effect"
+import { Cause, Context, Effect, Layer, Option, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@codevista/util/effect/app-node"
 import { App } from "../app.js"
+import { Config } from "../config.js"
+import { Gateway } from "../gateway.js"
 import { Instructions } from "../instructions/index.js"
 import { Permission } from "../permission.js"
 import { PluginHooks } from "../plugin/hooks.js"
@@ -269,6 +271,7 @@ export const layer = Layer.effect(
     const hooks = yield* PluginHooks.Service
     const transport = yield* SessionModelTransport.Service
     const app = yield* App.Service
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(Config.Service))
     const prepare = Effect.fn("SessionModelRequest.prepare")(function* <
       S extends SessionRequest & { tools?: Definitions },
     >(kind: SessionRequestKind, input: Input, shape: (draft: SessionRequest, tools: Definitions) => Effect.Effect<S>) {
@@ -320,6 +323,10 @@ export const layer = Layer.effect(
       ) as GenerationOptionsFields
       const native = Object.fromEntries(entries.filter(([k]) => !Object.hasOwn(GenerationOptions.fields, k)))
       const affinity = SessionAffinity.get(session)
+      const isGateway = model.ref.providerID === Gateway.GATEWAY_PROVIDER_ID
+      const effectiveGateway =
+        isGateway && config ? Gateway.resolveEffectiveGateway(yield* config.entries()) : undefined
+      const gatewayClient = Gateway.resolveClientType(effectiveGateway)
       const base = ai.request({
         model: model.model,
         http: {
@@ -331,8 +338,15 @@ export const layer = Layer.effect(
             ...(session.parentID ? { "x-parent-session-id": session.parentID } : {}),
             "User-Agent": App.useragent(app),
             "x-codevista-project": session.projectID,
-            "x-codevista-session": affinity,
-            "x-codevista-client": app.name,
+            ...(isGateway
+              ? {
+                  "X-CodeVista-Session": session.id,
+                  "X-CodeVista-Client": gatewayClient,
+                }
+              : {
+                  "x-codevista-session": affinity,
+                  "x-codevista-client": app.name,
+                }),
           },
         },
         // TODO: Persist cache lineage so nested forks reuse the root session's cache key.
@@ -475,5 +489,5 @@ export const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [PluginHooks.node, SessionModelTransport.node, App.node],
+  deps: [PluginHooks.node, SessionModelTransport.node, App.node, Config.node],
 })

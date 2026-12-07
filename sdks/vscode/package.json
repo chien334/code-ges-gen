@@ -161,6 +161,21 @@
         "command": "codevista.openGlobalConfig",
         "title": "%cmd.openGlobalConfig.title%",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "codevista.signIn",
+        "title": "%cmd.signIn.title%",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "codevista.signOut",
+        "title": "%cmd.signOut.title%",
+        "icon": "$(sign-out)"
+      },
+      {
+        "command": "codevista.accountStatus",
+        "title": "%cmd.accountStatus.title%",
+        "icon": "$(account)"
       }
     ],
     "menus": {
@@ -249,6 +264,11 @@
           "command": "codevista.installCliToPath",
           "when": "view == codevista.chatView",
           "group": "viewActions@7"
+        },
+        {
+          "command": "codevista.accountStatus",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@8"
         }
       ]
     },

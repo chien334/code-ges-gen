@@ -23,6 +23,7 @@ import { createShellOptions } from "./behavior"
 import { createOptimisticSetting, type ShellSettingsController } from "./controllers"
 import { NavigationSettingsSection } from "@/shell/navigation/settings-page"
 import { InterfaceModeSetting } from "./interface-mode"
+import { GatewayAccountSection } from "@/gateway/gate"
 import "@/settings/settings.css"
 
 const AutoApprovePermissionsSetting: Component = () => {
@@ -420,6 +421,7 @@ export const SettingsGeneral: Component = () => {
         </div>
       </div>
       <div class="settings-tab-body settings-tab-body--sectioned">
+        <GatewayAccountSection />
         <GeneralSection />
 
         <Show when={settings.general.newNavigation()}>

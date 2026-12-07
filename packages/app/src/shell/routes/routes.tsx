@@ -15,6 +15,7 @@ import Shell from "@/shell/shell"
 import { useTabs } from "@/shell/tabs/tabs"
 import { requireServerKey } from "./session"
 import { PluginAttachment } from "@/runtime/plugin/root"
+import { GatewayAuthGate } from "@/gateway/gate"
 
 export const File = lazy(() => import("@codevista/session-ui/file").then((module) => ({ default: module.File })))
 
@@ -140,7 +141,9 @@ function AppLayout(props: ParentProps) {
         <SettingsSurfaceProvider>
           <PluginAttachment>
             <AutomationSourceProvider>
-              <Shell>{props.children}</Shell>
+              <GatewayAuthGate>
+                <Shell>{props.children}</Shell>
+              </GatewayAuthGate>
             </AutomationSourceProvider>
           </PluginAttachment>
         </SettingsSurfaceProvider>

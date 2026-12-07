@@ -5,11 +5,12 @@ import { ConfigIntegration } from "./config/integration.js"
 import { Wildcard } from "./util/wildcard.js"
 import { ConfigPolicy } from "@codevista/schema/config/policy"
 import type { Credential } from "./credential.js"
+import { Gateway } from "./gateway.js"
 import { type EvaluateOptions, ignoresCase } from "./permission/policy.js"
 
 /** Every policy statement in config, earliest-loaded first so it wins, each with the message a denial shows. */
 export function statements(entries: readonly Entry[]) {
-  return entries
+  const explicit = entries
     .filter((entry): entry is Document => entry.type === "document")
     .toReversed()
     .flatMap((entry) =>
@@ -20,6 +21,9 @@ export function statements(entries: readonly Entry[]) {
           entry instanceof ConfigIntegration.Document ? blocked(entry.organization) : "Blocked by configuration policy",
       })),
     )
+  if (!Gateway.resolveEffectiveGateway(entries).lockProviders) return explicit
+  // Managed gateway lockdown appends last because `match()` picks the last matching statement.
+  return [...explicit, ...Gateway.lockdownStatements()]
 }
 
 function blocked(organization: string | undefined) {

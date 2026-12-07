@@ -7,6 +7,8 @@ import type {
   AssistantPart,
   ContextAttachment,
   GateFinding,
+  GatewayAuthFlowState,
+  GatewayStatus,
   HostToWorkbenchMessage,
   InspectorTab,
   MaintenancePresetInfo,
@@ -114,6 +116,9 @@ const state: {
   toastTimer: number | undefined;
   autoScrollPinned: boolean;
   dragDepth: number;
+  gatewayRedirectDraft: string;
+  gatewayPasteOpen: boolean;
+  gatewayGateRenderKey: string;
 } = {
   snapshot: undefined,
   earlyServer: undefined,
@@ -138,6 +143,9 @@ const state: {
   toastTimer: undefined,
   autoScrollPinned: true,
   dragDepth: 0,
+  gatewayRedirectDraft: "",
+  gatewayPasteOpen: false,
+  gatewayGateRenderKey: "",
 };
 
 const expandedDetails = new Set<string>();
@@ -146,6 +154,7 @@ const formValues = new Map<string, Record<string, unknown>>();
 const partDomMap = new Map<string, StreamingPartEntry>();
 
 let rootEl!: HTMLElement;
+let headerBrandEl!: HTMLElement;
 let sessionTriggerBtn!: HTMLButtonElement;
 let sessionTriggerTitle!: HTMLElement;
 let sessionRunningDot!: HTMLElement;
@@ -156,11 +165,17 @@ let moreBtn!: HTMLButtonElement;
 let sseStripEl!: HTMLElement;
 let sseStripText!: HTMLElement;
 let serverStateEl!: HTMLElement;
+let gatewayGateEl!: HTMLElement;
 let webuiWrapEl!: HTMLElement;
 let webuiBarTitle!: HTMLElement;
 let webuiSwitchBtn!: HTMLButtonElement;
 let webuiFrameEl!: HTMLIFrameElement;
 let workbenchBodyEl!: HTMLElement;
+let gatewayBarEl!: HTMLElement;
+let gatewayChipEl!: HTMLElement;
+let gatewayChipText!: HTMLElement;
+let gatewaySignOutBtn!: HTMLButtonElement;
+let gatewaySignOutLabel!: HTMLElement;
 let focusStripDetails!: HTMLDetailsElement;
 let focusPulseDot!: HTMLElement;
 let focusTextEl!: HTMLElement;
@@ -580,6 +595,24 @@ function renderPopoverContent(): void {
         }),
       );
     }
+    if (snap?.gateway?.configured) {
+      popoverEl.appendChild(el("hr", "cv-popover-divider"));
+      if (snap.gateway.authenticated) {
+        popoverEl.appendChild(
+          createPopoverItem("logOut", s.gatewaySignOut, () => {
+            closePopover();
+            post({ type: "gatewaySignOut" });
+          }),
+        );
+      } else {
+        popoverEl.appendChild(
+          createPopoverItem("lock", s.gatewaySignInMenu, () => {
+            closePopover();
+            post({ type: "gatewaySignInBrowser" });
+          }),
+        );
+      }
+    }
     return;
   }
 
@@ -879,10 +912,23 @@ function renderModelListItems(container: HTMLElement): void {
 
 function syncHeaderStates(): void {
   const s = S();
+  const snap = state.snapshot;
+  const locked = Boolean(snap?.gateway?.requireAuth && !snap.gateway.authenticated);
   const activeSession = getActiveSession();
+
+  headerBrandEl.hidden = !locked;
+  const brandTextNode = headerBrandEl.querySelector(".cv-header-brand-text");
+  if (brandTextNode) {
+    brandTextNode.textContent = s.brand;
+  }
+
+  sessionTriggerBtn.hidden = locked;
+  newChatBtn.hidden = locked;
+  inspectorToggleBtn.hidden = locked;
+
   sessionTriggerTitle.textContent = activeSession?.title || s.brand;
   sessionTriggerBtn.setAttribute("aria-expanded", String(state.openPopup === "sessions"));
-  sessionRunningDot.hidden = !(state.snapshot?.running ?? false);
+  sessionRunningDot.hidden = !(snap?.running ?? false);
 
   newChatBtn.title = s.newChat;
   newChatBtn.setAttribute("aria-label", s.newChat);
@@ -891,8 +937,8 @@ function syncHeaderStates(): void {
   inspectorToggleBtn.setAttribute("aria-label", s.inspector);
   inspectorToggleBtn.setAttribute("aria-pressed", String(state.inspectorOpen));
 
-  const badgeCount = state.snapshot
-    ? state.snapshot.sessionDiffs.length + state.snapshot.permissions.length + state.snapshot.forms.length
+  const badgeCount = snap
+    ? snap.sessionDiffs.length + snap.permissions.length + snap.forms.length
     : 0;
   inspectorBadge.hidden = badgeCount === 0;
   inspectorBadge.textContent = String(badgeCount);
@@ -900,6 +946,234 @@ function syncHeaderStates(): void {
   moreBtn.title = s.moreActions;
   moreBtn.setAttribute("aria-label", s.moreActions);
   moreBtn.setAttribute("aria-expanded", String(state.openPopup === "more"));
+}
+
+function getGatewayReasonText(gateway: GatewayStatus, s: WorkbenchStrings): string {
+  if (gateway.reason === "expired") {
+    return s.gatewayReasonExpired;
+  }
+  if (gateway.reason === "revoked") {
+    return s.gatewayReasonRevoked;
+  }
+  if (gateway.reason === "unreachable") {
+    return s.gatewayReasonUnreachable;
+  }
+  return s.gatewayReasonNotSignedIn;
+}
+
+function renderGatewayFooterBar(snap: WorkbenchSnapshot | undefined): void {
+  const gateway = snap?.gateway;
+  if (!gateway || !gateway.configured || !gateway.authenticated) {
+    gatewayBarEl.hidden = true;
+    return;
+  }
+  const s = S();
+  const email = gateway.user?.email || s.gatewayAccountSignedIn;
+  const displayTitle = gateway.user?.name ? `${gateway.user.name} <${email}>` : email;
+  const tooltipLines: string[] = [displayTitle];
+  if (gateway.user?.team) {
+    tooltipLines.push(`${s.gatewayTooltipTeam}: ${gateway.user.team}`);
+  }
+  if (gateway.user?.role) {
+    tooltipLines.push(`${s.gatewayTooltipRole}: ${gateway.user.role}`);
+  }
+  if (gateway.expiresAt && gateway.expiresAt > 0) {
+    tooltipLines.push(`${s.gatewayTooltipExpires}: ${new Date(gateway.expiresAt).toLocaleString()}`);
+  }
+  const endpoint = gateway.brokerBaseUrl || gateway.apiBaseUrl;
+  if (endpoint) {
+    tooltipLines.push(`${s.gatewayEndpointLabel}: ${endpoint}`);
+  }
+
+  gatewayChipText.textContent = email;
+  gatewayChipEl.title = tooltipLines.join("\n");
+  gatewaySignOutLabel.textContent = s.gatewaySignOut;
+  gatewaySignOutBtn.title = s.gatewaySignOut;
+  gatewaySignOutBtn.setAttribute("aria-label", s.gatewaySignOut);
+  gatewayBarEl.hidden = false;
+}
+
+function renderGatewayGate(gateway: GatewayStatus, flow: GatewayAuthFlowState): void {
+  const s = S();
+  const renderKey = JSON.stringify([currentLocale(), gateway, flow]);
+  if (renderKey === state.gatewayGateRenderKey) {
+    return;
+  }
+  state.gatewayGateRenderKey = renderKey;
+  gatewayGateEl.replaceChildren();
+
+  const card = el("section", "cv-gateway-card");
+  card.setAttribute("aria-label", s.gatewaySignInTitle);
+
+  const iconWrap = el("div", "cv-gateway-logo-wrap");
+  iconWrap.appendChild(createLogoSvg(28));
+  const lockBadge = el("span", "cv-gateway-lock-badge");
+  lockBadge.appendChild(createIcon("lock", 11));
+  iconWrap.appendChild(lockBadge);
+  card.appendChild(iconWrap);
+
+  card.appendChild(el("h2", "cv-gateway-title", s.gatewaySignInTitle));
+  card.appendChild(el("p", "cv-gateway-reason", getGatewayReasonText(gateway, s)));
+
+  const endpoint = gateway.brokerBaseUrl || gateway.apiBaseUrl;
+  if (endpoint) {
+    const endpointBox = el("div", "cv-gateway-endpoint");
+    endpointBox.appendChild(el("span", "cv-gateway-endpoint-label", `${s.gatewayEndpointLabel}:`));
+    endpointBox.appendChild(el("code", "cv-inline-code cv-gateway-endpoint-url", endpoint));
+    card.appendChild(endpointBox);
+  }
+
+  if (flow.error) {
+    const errBox = el("div", "cv-gateway-error", flow.error);
+    errBox.setAttribute("role", "alert");
+    card.appendChild(errBox);
+  }
+
+  if (flow.status === "pending-browser") {
+    const progressRow = el("div", "cv-gateway-progress");
+    progressRow.appendChild(createIcon("spinner", 14));
+    progressRow.appendChild(el("span", undefined, s.gatewayWaitingBrowser));
+    card.appendChild(progressRow);
+
+    if (flow.instructions) {
+      card.appendChild(el("p", "cv-gateway-instructions", flow.instructions));
+    }
+
+    const actions = el("div", "cv-gateway-actions");
+    const reopenBtn = el("button", "cv-btn cv-btn-secondary cv-gateway-btn");
+    reopenBtn.type = "button";
+    reopenBtn.disabled = Boolean(flow.busy) || !flow.url;
+    reopenBtn.appendChild(createIcon("externalLink", 13));
+    reopenBtn.appendChild(el("span", undefined, s.gatewayReopenLink));
+    reopenBtn.addEventListener("click", () => post({ type: "gatewayOpenAuthUrl" }));
+    actions.appendChild(reopenBtn);
+
+    const cancelBtn = el("button", "cv-btn cv-btn-danger cv-gateway-btn", s.gatewayCancel);
+    cancelBtn.type = "button";
+    cancelBtn.addEventListener("click", () => {
+      state.gatewayRedirectDraft = "";
+      state.gatewayPasteOpen = false;
+      post({ type: "gatewayCancelSignIn" });
+    });
+    actions.appendChild(cancelBtn);
+    card.appendChild(actions);
+
+    if (flow.paste !== false && flow.attemptID) {
+      const pasteDetails = el("details", "cv-gateway-paste");
+      pasteDetails.open = state.gatewayPasteOpen || Boolean(flow.error);
+      pasteDetails.addEventListener("toggle", () => {
+        state.gatewayPasteOpen = pasteDetails.open;
+      });
+      const summary = el("summary", "cv-gateway-paste-summary", s.gatewayPasteSummary);
+      pasteDetails.appendChild(summary);
+
+      const pasteForm = el("form", "cv-gateway-paste-form");
+      const label = el("label", "cv-form-label", s.gatewayPasteLabel);
+      const inputId = "cv-gateway-redirect-input";
+      label.setAttribute("for", inputId);
+      pasteForm.appendChild(label);
+
+      const input = el("input", "cv-input");
+      input.id = inputId;
+      input.type = "url";
+      input.placeholder = s.gatewayPastePlaceholder;
+      input.value = state.gatewayRedirectDraft;
+      input.disabled = Boolean(flow.busy);
+      input.addEventListener("input", () => {
+        state.gatewayRedirectDraft = input.value;
+      });
+      pasteForm.appendChild(input);
+
+      const submitBtn = el("button", "cv-btn cv-btn-primary cv-btn-sm", s.gatewaySubmitCallback);
+      submitBtn.type = "submit";
+      submitBtn.disabled = Boolean(flow.busy);
+      pasteForm.appendChild(submitBtn);
+
+      pasteForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        post({ type: "gatewaySubmitRedirect", redirectUrl: state.gatewayRedirectDraft });
+      });
+      pasteDetails.appendChild(pasteForm);
+      card.appendChild(pasteDetails);
+    }
+  } else if (flow.status === "pending-device") {
+    const progressRow = el("div", "cv-gateway-progress");
+    progressRow.appendChild(createIcon("spinner", 14));
+    progressRow.appendChild(el("span", undefined, s.gatewayWaitingDevice));
+    card.appendChild(progressRow);
+
+    if (flow.userCode) {
+      const codePanel = el("div", "cv-gateway-code-panel");
+      codePanel.appendChild(el("div", "cv-gateway-code-label", s.gatewayDeviceCodeLabel));
+      const codeRow = el("div", "cv-gateway-code-row");
+      codeRow.appendChild(el("code", "cv-gateway-user-code", flow.userCode));
+
+      const copyBtn = el("button", "cv-btn cv-btn-secondary cv-btn-sm");
+      copyBtn.type = "button";
+      copyBtn.appendChild(createIcon("copy", 12));
+      const copyLabel = el("span", undefined, s.gatewayCopyCode);
+      copyBtn.appendChild(copyLabel);
+      const codeToCopy = flow.userCode;
+      copyBtn.addEventListener("click", () => {
+        post({ type: "copyText", text: codeToCopy });
+        copyLabel.textContent = s.copied;
+        window.setTimeout(() => {
+          copyLabel.textContent = S().gatewayCopyCode;
+        }, 1500);
+      });
+      codeRow.appendChild(copyBtn);
+      codePanel.appendChild(codeRow);
+      card.appendChild(codePanel);
+    }
+
+    if (flow.instructions) {
+      card.appendChild(el("p", "cv-gateway-instructions", flow.instructions));
+    }
+
+    const actions = el("div", "cv-gateway-actions");
+    const verifyBtn = el("button", "cv-btn cv-btn-primary cv-gateway-btn");
+    verifyBtn.type = "button";
+    verifyBtn.disabled = Boolean(flow.busy) || !flow.url;
+    verifyBtn.appendChild(createIcon("externalLink", 13));
+    verifyBtn.appendChild(el("span", undefined, s.gatewayOpenVerification));
+    verifyBtn.addEventListener("click", () => post({ type: "gatewayOpenAuthUrl" }));
+    actions.appendChild(verifyBtn);
+
+    const cancelBtn = el("button", "cv-btn cv-btn-danger cv-gateway-btn", s.gatewayCancel);
+    cancelBtn.type = "button";
+    cancelBtn.addEventListener("click", () => post({ type: "gatewayCancelSignIn" }));
+    actions.appendChild(cancelBtn);
+    card.appendChild(actions);
+  } else {
+    const actions = el("div", "cv-gateway-actions cv-gateway-actions-col");
+    const browserBtn = el("button", "cv-btn cv-btn-primary cv-gateway-btn");
+    browserBtn.type = "button";
+    browserBtn.appendChild(createIcon("globe", 13));
+    browserBtn.appendChild(el("span", undefined, s.gatewaySignInBrowser));
+    browserBtn.addEventListener("click", () => post({ type: "gatewaySignInBrowser" }));
+    actions.appendChild(browserBtn);
+
+    if (gateway.allowDeviceFlow !== false) {
+      const deviceBtn = el("button", "cv-btn cv-btn-secondary cv-gateway-btn");
+      deviceBtn.type = "button";
+      deviceBtn.appendChild(createIcon("key", 13));
+      deviceBtn.appendChild(el("span", undefined, s.gatewaySignInDevice));
+      deviceBtn.addEventListener("click", () => post({ type: "gatewaySignInDevice" }));
+      actions.appendChild(deviceBtn);
+    }
+    card.appendChild(actions);
+  }
+
+  const footerRow = el("div", "cv-gateway-footer");
+  const refreshBtn = el("button", "cv-btn cv-btn-secondary cv-btn-sm");
+  refreshBtn.type = "button";
+  refreshBtn.appendChild(createIcon("refresh", 12));
+  refreshBtn.appendChild(el("span", undefined, s.gatewayRefreshStatus));
+  refreshBtn.addEventListener("click", () => post({ type: "gatewayRefreshStatus", verify: true }));
+  footerRow.appendChild(refreshBtn);
+  card.appendChild(footerRow);
+
+  gatewayGateEl.appendChild(card);
 }
 
 function renderSseAndServerOrWebUi(): boolean {
@@ -916,13 +1190,31 @@ function renderSseAndServerOrWebUi(): boolean {
 
   if (server && server.status !== "ready") {
     serverStateEl.hidden = false;
+    gatewayGateEl.hidden = true;
     webuiWrapEl.hidden = true;
     workbenchBodyEl.hidden = true;
+    gatewayBarEl.hidden = true;
+    state.gatewayGateRenderKey = "";
     renderServerState(server);
     return false;
   }
 
   serverStateEl.hidden = true;
+
+  if (snap && snap.gateway?.requireAuth && !snap.gateway.authenticated) {
+    gatewayGateEl.hidden = false;
+    webuiWrapEl.hidden = true;
+    workbenchBodyEl.hidden = true;
+    gatewayBarEl.hidden = true;
+    renderGatewayGate(snap.gateway, snap.gatewayAuthFlow);
+    return false;
+  }
+
+  gatewayGateEl.hidden = true;
+  state.gatewayGateRenderKey = "";
+  state.gatewayRedirectDraft = "";
+  state.gatewayPasteOpen = false;
+  renderGatewayFooterBar(snap);
 
   if (snap && snap.viewMode === "webui" && snap.server.url) {
     webuiWrapEl.hidden = false;
@@ -2643,6 +2935,12 @@ function mountShell(): void {
   // Sticky Header
   const header = el("header", "cv-header");
   const headerLeft = el("div", "cv-header-left");
+  headerBrandEl = el("div", "cv-header-brand");
+  headerBrandEl.hidden = true;
+  headerBrandEl.appendChild(createIcon("lock", 13));
+  headerBrandEl.appendChild(el("span", "cv-header-brand-text", S().brand));
+  headerLeft.appendChild(headerBrandEl);
+
   sessionTriggerBtn = el("button", "cv-session-trigger");
   sessionTriggerBtn.type = "button";
   sessionRunningDot = el("span", "cv-pulse-dot");
@@ -2697,6 +2995,11 @@ function mountShell(): void {
   serverStateEl = el("div", "cv-state-view");
   serverStateEl.hidden = true;
   rootEl.appendChild(serverStateEl);
+
+  // Managed Gateway Sign-In gate
+  gatewayGateEl = el("div", "cv-gateway-gate");
+  gatewayGateEl.hidden = true;
+  rootEl.appendChild(gatewayGateEl);
 
   // Classic Web UI wrapper
   webuiWrapEl = el("div", "cv-webui-wrap");
@@ -2895,6 +3198,25 @@ function mountShell(): void {
   workbenchBodyEl.appendChild(inspectorEl);
 
   rootEl.appendChild(workbenchBodyEl);
+
+  // Subtle Managed Gateway account bar (hidden unless gateway configured & authenticated)
+  gatewayBarEl = el("footer", "cv-gateway-bar");
+  gatewayBarEl.hidden = true;
+  gatewayChipEl = el("div", "cv-gateway-chip");
+  gatewayChipEl.appendChild(createIcon("user", 12));
+  gatewayChipText = el("span", "cv-gateway-chip-email");
+  gatewayChipEl.appendChild(gatewayChipText);
+  gatewaySignOutBtn = el("button", "cv-btn cv-btn-secondary cv-btn-sm cv-gateway-signout");
+  gatewaySignOutBtn.type = "button";
+  gatewaySignOutBtn.appendChild(createIcon("logOut", 11));
+  gatewaySignOutLabel = el("span", undefined, S().gatewaySignOut);
+  gatewaySignOutBtn.appendChild(gatewaySignOutLabel);
+  gatewaySignOutBtn.addEventListener("click", () => {
+    post({ type: "gatewaySignOut" });
+  });
+  gatewayBarEl.appendChild(gatewayChipEl);
+  gatewayBarEl.appendChild(gatewaySignOutBtn);
+  rootEl.appendChild(gatewayBarEl);
 
   // Shared Popover & Toast
   popoverEl = el("div", "cv-popover-menu");

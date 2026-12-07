@@ -9,6 +9,7 @@ import { Machine } from "../machine/index.js"
 import { Machines } from "../machine/machines.js"
 import { Permission } from "../permission.js"
 import { Integration } from "../integration.js"
+import { Gateway } from "../gateway.js"
 import { AgentNotFoundError, StepFailedError } from "./error.js"
 import { ModelResolver } from "../model-resolver.js"
 import { ModelRetry } from "../model-retry.js"
@@ -106,6 +107,7 @@ export function toSessionError(cause: unknown): SessionError.Error {
     cause instanceof ModelResolver.UnresolvedProviderVariablesError
   )
     return { type: "provider.no-route", message: cause.message }
+  if (cause instanceof Gateway.AuthRequiredError) return { type: "provider.auth", message: cause.message }
   if (cause instanceof Integration.AuthorizationError) return { type: "provider.auth", message: cause.message }
   return { type: "unknown", message: cause instanceof Error ? cause.message : String(cause) }
 }

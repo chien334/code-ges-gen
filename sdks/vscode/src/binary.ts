@@ -166,9 +166,12 @@ export function buildTerminalEnv(
   config: CodeVistaConfig,
   uiLanguage?: string,
   extensionPath?: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
+  const clientType = baseEnv.CODEVISTA_CLIENT_TYPE?.trim();
   const env: Record<string, string> = {
     CODEVISTA_CALLER: "vscode",
+    CODEVISTA_CLIENT_TYPE: clientType || "vscode",
     CODEVISTA_LOCALE: resolveLocalePure(config.locale, uiLanguage),
   };
 
@@ -180,7 +183,7 @@ export function buildTerminalEnv(
     env.CODEVISTA_ALLOWED_HOSTS = config.allowedHosts.join(",");
   }
 
-  if (extensionPath && !process.env.CODEVISTA_PTY_BIN) {
+  if (extensionPath && !baseEnv.CODEVISTA_PTY_BIN) {
     const ptyPath = resolveBundledPtyPath(extensionPath);
     if (ptyPath) {
       env.CODEVISTA_PTY_BIN = ptyPath;

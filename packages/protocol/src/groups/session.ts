@@ -20,6 +20,7 @@ import {
   FormAlreadySettledError,
   FormInvalidAnswerError,
   FormNotFoundError,
+  GatewayAuthRequiredError,
   InvalidCursorError,
   InvalidRequestError,
   MessageNotFoundError,
@@ -399,7 +400,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           }),
         }),
         success: Schema.Struct({ data: SessionInbox.User }),
-        error: [ConflictError, InvalidRequestError, SessionNotFoundError, SkillLoadError],
+        error: [ConflictError, InvalidRequestError, SessionNotFoundError, SkillLoadError, GatewayAuthRequiredError],
       })
         .middleware(sessionLocationMiddleware)
         .annotateMerge(
@@ -423,7 +424,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           delivery: SessionInbox.Delivery.pipe(Schema.optional),
         }),
         success: HttpApiSchema.NoContent,
-        error: [SessionNotFoundError, CommandNotFoundError, CommandExecutionError],
+        error: [SessionNotFoundError, CommandNotFoundError, CommandExecutionError, GatewayAuthRequiredError],
       })
         .middleware(sessionLocationMiddleware)
         .annotateMerge(

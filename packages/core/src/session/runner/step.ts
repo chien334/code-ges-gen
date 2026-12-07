@@ -11,8 +11,12 @@ import {
 import { Api } from "@codevista/ai/internal"
 import type { Agent } from "@codevista/schema/agent"
 import { Cause, Clock, Data, Deferred, Effect, Exit, Fiber, Option, Stream } from "effect"
+import { HttpClient } from "effect/http"
 import { SessionError } from "@codevista/schema/session-error"
 import { Bus } from "../../bus.js"
+import { Config } from "../../config.js"
+import { Credential } from "../../credential.js"
+import { Gateway } from "../../gateway.js"
 import { Permission } from "../../permission.js"
 import { Snapshot } from "../../snapshot.js"
 import { Tool } from "../../tool.js"
@@ -84,6 +88,9 @@ export const make = Effect.gen(function* () {
   const llm = yield* AI.Service
   const snapshots = yield* Snapshot.Service
   const toolOutput = yield* ToolOutput.Service
+  const config = Option.getOrUndefined(yield* Effect.serviceOption(Config.Service))
+  const credentials = Option.getOrUndefined(yield* Effect.serviceOption(Credential.Service))
+  const http = Option.getOrUndefined(yield* Effect.serviceOption(HttpClient.HttpClient))
 
   const attempt = Effect.fn("SessionStep.attempt")(function* (input: Input) {
     // The start snapshot only has to exist before local tools run, which cannot happen before Step.Started,
@@ -280,12 +287,41 @@ export const make = Effect.gen(function* () {
           : undefined
         const llmFailure =
           (streamFailure instanceof AIError ? streamFailure : undefined) ?? unknownFinish ?? contentFilterFailure
-        const llmError =
+        let llmError =
           contentFiltered ??
           (llmFailure && !recorded.providerFailed ? toSessionError(llmFailure) : undefined) ??
           // The publisher dies on an invariant violation in provider data, such as a repeated tool call id.
           // Settle the assistant and its tools with that defect before the cause leaves the step.
           (streamDefect !== undefined && recorded.outputStarted ? toSessionError(streamDefect) : undefined)
+
+        const gatewayUnauthorized =
+          !recorded.outputStarted &&
+          input.model.ref.providerID === Gateway.GATEWAY_PROVIDER_ID &&
+          llmFailure !== undefined &&
+          (llmFailure.reason._tag === "Authentication" || llmFailure.reason.http?.status === 401)
+
+        let skipRetry = false
+        if (gatewayUnauthorized && config && credentials) {
+          const base = Gateway.handleUnauthorized({
+            allowRefreshRetry: input.retryAttempt === undefined,
+          }).pipe(
+            Effect.provideService(Config.Service, config),
+            Effect.provideService(Credential.Service, credentials),
+            Effect.provideService(Bus.Service, bus),
+          )
+          const resolution = yield* (http ? base.pipe(Effect.provideService(HttpClient.HttpClient, http)) : base)
+          if (resolution.recovered) {
+            yield* publisher.startAssistant()
+            return Outcome.Retry({
+              error: llmError ?? { type: "provider.auth", message: "Refreshing CodeVista Gateway session" },
+              decision: { retry: true, attempt: (input.retryAttempt ?? 0) + 1, delay: 0 },
+            })
+          }
+          if (resolution.error) {
+            llmError = toSessionError(resolution.error)
+          }
+          skipRetry = true
+        }
         const tokens = recorded.finish?.usage
         yield* Effect.annotateCurrentSpan({
           ...(firstOutputAt === undefined ? {} : { "opencode.llm.first_output_ms": firstOutputAt - started }),
@@ -308,7 +344,7 @@ export const make = Effect.gen(function* () {
         )
           return Outcome.RecoverFull()
         const retry =
-          llmFailure && llmError && llmFailure.details.kind !== "context-overflow"
+          !skipRetry && llmFailure && llmError && llmFailure.details.kind !== "context-overflow"
             ? yield* restore(
                 input.retry(
                   llmFailure,

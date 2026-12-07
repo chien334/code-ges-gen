@@ -1,3 +1,5 @@
+import { Bus } from "@codevista/core/bus"
+import { Credential } from "@codevista/core/credential"
 import { Instance } from "@codevista/core/instance/service"
 import { Session } from "@codevista/core/session"
 import { SessionStats } from "@codevista/core/session/stats"
@@ -5,8 +7,9 @@ import { SessionTitle } from "@codevista/core/session/title"
 import { SessionTransfer } from "@codevista/core/session/transfer"
 import { InstructionEntry } from "@codevista/core/session/instruction-entry"
 import { Form } from "@codevista/core/form"
-import { DateTime, Effect, Stream } from "effect"
-import { HttpServerResponse } from "effect/http"
+import { Gateway } from "@codevista/core/gateway"
+import { DateTime, Effect, Option, Stream } from "effect"
+import { HttpClient, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
 import { SessionMediaMessageResponse } from "@codevista/protocol/groups/message"
 import { SessionMediaInboxResponse } from "@codevista/protocol/groups/session"
@@ -19,6 +22,7 @@ import {
   FormAlreadySettledError,
   FormInvalidAnswerError,
   FormNotFoundError,
+  GatewayAuthRequiredError,
   InvalidRequestError,
   InvalidCursorError,
   MessageNotFoundError,
@@ -40,6 +44,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
     const transfer = yield* SessionTransfer.Service
     const instructions = yield* InstructionEntry.Service
     const instances = yield* Instance.Service
+    const bus = yield* Bus.Service
+    const credentials = yield* Credential.Service
+    const http = Option.getOrUndefined(yield* Effect.serviceOption(HttpClient.HttpClient))
     const requireSession = (sessionID: Session.ID) =>
       session.get(sessionID).pipe(Effect.catchTag("Session.NotFoundError", missingSession))
     const requireOwnedForm = Effect.fnUntraced(function* (sessionID: Form.Info["sessionID"], formID: Form.ID) {
@@ -58,6 +65,25 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         resource: error.sessionID,
         message: error.message,
       })
+    const requireGatewayPromptAuth = Effect.fnUntraced(function* (sessionID: Session.ID) {
+      const current = Option.getOrUndefined(yield* session.get(sessionID).pipe(Effect.option))
+      const force = current?.model?.providerID === Gateway.GATEWAY_PROVIDER_ID
+      const check = Gateway.requireAuthenticated({ force }).pipe(
+        Effect.provideService(Bus.Service, bus),
+        Effect.provideService(Credential.Service, credentials),
+      )
+      yield* (http ? check.pipe(Effect.provideService(HttpClient.HttpClient, http)) : check).pipe(
+        Effect.catchTag("Gateway.AuthRequiredError", (error) =>
+          Effect.fail(
+            new GatewayAuthRequiredError({
+              reason: error.reason,
+              message: error.message,
+              ...(error.brokerUrl ? { brokerUrl: error.brokerUrl } : {}),
+            }),
+          ),
+        ),
+      )
+    })
     const pendingMutation = (effect: ReturnType<typeof session.cancelInbox>, conflict: string) =>
       effect.pipe(
         Effect.catchTag("Session.NotFoundError", missingSession),
@@ -303,6 +329,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.prompt",
         Effect.fnUntraced(function* (ctx) {
+          yield* requireGatewayPromptAuth(ctx.params.sessionID)
           return {
             data: yield* session
               .prompt({
@@ -342,6 +369,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.command",
         Effect.fnUntraced(function* (ctx) {
+          yield* requireGatewayPromptAuth(ctx.params.sessionID)
           yield* session
             .command({
               sessionID: ctx.params.sessionID,

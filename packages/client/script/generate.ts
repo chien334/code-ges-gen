@@ -20,6 +20,7 @@ import { EventLog } from "@codevista/schema/event-log"
 import { FileDiff } from "@codevista/schema/file-diff"
 import { FileSystem } from "@codevista/schema/filesystem"
 import { Form } from "@codevista/schema/form"
+import { Gateway } from "@codevista/schema/gateway"
 import { Generate } from "@codevista/schema/generate"
 import { Instruction } from "@codevista/schema/instruction"
 import { InstructionEntry } from "@codevista/schema/instruction-entry"
@@ -81,6 +82,7 @@ const effectTypeReferences = [
   ...namespaceTypes("FileDiff", "@codevista/schema/file-diff", FileDiff),
   ...namespaceTypes("FileSystem", "@codevista/schema/filesystem", FileSystem),
   ...namespaceTypes("Form", "@codevista/schema/form", Form),
+  ...namespaceTypes("Gateway", "@codevista/schema/gateway", Gateway),
   ...namespaceTypes("Generate", "@codevista/schema/generate", Generate),
   ...namespaceTypes("Instruction", "@codevista/schema/instruction", Instruction),
   ...namespaceTypes("InstructionEntry", "@codevista/schema/instruction-entry", InstructionEntry),

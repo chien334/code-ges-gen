@@ -21,6 +21,10 @@ type ReleaseOptions = {
   skipWebUi: boolean
   skipRipgrep: boolean
   installNative: boolean
+  managedGatewayUrl?: string
+  managedBrokerUrl?: string
+  requireAuth: boolean
+  lockProviders: boolean
   outdir: string
   checksumsOnly: boolean
   help: boolean
@@ -32,26 +36,53 @@ Usage:
   bun script/release-codevista.ts [options]
 
 Options:
-  --targets=<list>   Comma-separated targets (default: darwin-arm64,darwin-x64,linux-x64,linux-arm64,win32-x64)
-  --cli              Build standalone codevista CLI binaries via packages/cli/script/build.ts
-  --vsix             Package lightweight universal sdks/vscode offline .vsix extension
-  --vsix-bundled     Package platform-specific self-contained .vsix embedding bin/codevista[.exe] for each --targets entry
-  --desktop          Build and pack packages/desktop offline installers for the current host OS
-  --skip-web-ui      Pass --skip-web-ui through to the CLI build
-  --skip-ripgrep     Pass --skip-ripgrep through to the CLI build
-  --install-native   Allow packages/cli/script/build.ts to install cross-platform native packages
-  --outdir=<dir>     Output directory for staged release artifacts (default: dist/release)
-  --checksums-only   Only regenerate SHA256SUMS.txt for files already in --outdir
-  --help, -h         Show this help message
+  --targets=<list>              Comma-separated targets (default: darwin-arm64,darwin-x64,linux-x64,linux-arm64,win32-x64)
+  --cli                         Build standalone codevista CLI binaries via packages/cli/script/build.ts
+  --vsix                        Package lightweight universal sdks/vscode offline .vsix extension
+  --vsix-bundled                Package platform-specific self-contained .vsix embedding bin/codevista[.exe] for each --targets entry
+  --desktop                     Build and pack packages/desktop offline installers for the current host OS
+  --skip-web-ui                 Pass --skip-web-ui through to the CLI build
+  --skip-ripgrep                Pass --skip-ripgrep through to the CLI build
+  --install-native              Allow packages/cli/script/build.ts to install cross-platform native packages
+  --managed-gateway-url=<url>   Embed compile-time managed CodeVista Gateway URL (http:// or https://; local-only when omitted)
+  --managed-broker-url=<url>    Optional separate compile-time Auth Broker URL (http:// or https://)
+  --require-auth                Set compile-time gateway requireAuth=true (requires --managed-gateway-url)
+  --lock-providers              Set compile-time gateway lockProviders=true (requires --managed-gateway-url)
+  --outdir=<dir>                Output directory for staged release artifacts (default: dist/release)
+  --checksums-only              Only regenerate SHA256SUMS.txt for files already in --outdir
+  --help, -h                    Show this help message
 
 Notes:
   - Strictly offline: no npm publish, vsce publish, or GitHub release upload is performed.
   - Passes --skip-install to packages/cli/script/build.ts by default so private @codevista/* packages are never fetched from npm.
+  - Managed gateway flags are optional and omitted by default so builds remain 100% local-only unless explicitly configured.
   - --vsix-bundled embeds packages/cli/dist/cli-<target>/bin/codevista[.exe] (building it first if missing) and cleans sdks/vscode/bin afterward.
   - SHA256SUMS.txt is written in standard "<sha256>  <filename>" format (sha256sum -c / shasum -a 256 -c compatible).
 `
 
+function validateHttpUrl(raw: string, flagName: string): string {
+  const trimmed = raw.trim()
+  const parsed = trimmed ? URL.parse(trimmed) : null
+  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+    throw new Error(`Invalid ${flagName} "${raw}": expected an http:// or https:// URL`)
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Invalid ${flagName} "${raw}": URL must not embed credentials`)
+  }
+  return trimmed
+}
+
+function parseOptionalUrlFlag(argv: string[], flagName: string): string | undefined {
+  if (argv.includes(flagName)) {
+    throw new Error(`${flagName} requires a value (${flagName}=<url>)`)
+  }
+  const arg = argv.find((item) => item.startsWith(`${flagName}=`))
+  if (!arg) return undefined
+  return validateHttpUrl(arg.slice(flagName.length + 1), flagName)
+}
+
 function parseOptions(argv: string[]): ReleaseOptions {
+  const help = argv.includes("--help") || argv.includes("-h")
   const targetsArg = argv.find((arg) => arg.startsWith("--targets="))
   const outdirArg = argv.find((arg) => arg.startsWith("--outdir="))
   const targets = targetsArg
@@ -62,6 +93,15 @@ function parseOptions(argv: string[]): ReleaseOptions {
         .filter((item) => item.length > 0)
     : [...DEFAULT_TARGETS]
 
+  const managedGatewayUrl = help ? undefined : parseOptionalUrlFlag(argv, "--managed-gateway-url")
+  const managedBrokerUrl = help ? undefined : parseOptionalUrlFlag(argv, "--managed-broker-url")
+  const requireAuth = argv.includes("--require-auth")
+  const lockProviders = argv.includes("--lock-providers")
+
+  if (!help && (managedBrokerUrl || requireAuth || lockProviders) && !managedGatewayUrl && !process.env.CODEVISTA_MANAGED_GATEWAY_URL?.trim()) {
+    throw new Error("--managed-broker-url, --require-auth, and --lock-providers require --managed-gateway-url=<url>")
+  }
+
   return {
     targets,
     cli: argv.includes("--cli"),
@@ -71,9 +111,13 @@ function parseOptions(argv: string[]): ReleaseOptions {
     skipWebUi: argv.includes("--skip-web-ui"),
     skipRipgrep: argv.includes("--skip-ripgrep"),
     installNative: argv.includes("--install-native"),
+    managedGatewayUrl,
+    managedBrokerUrl,
+    requireAuth,
+    lockProviders,
     outdir: outdirArg ? outdirArg.slice("--outdir=".length) : DEFAULT_OUTDIR,
     checksumsOnly: argv.includes("--checksums-only"),
-    help: argv.includes("--help") || argv.includes("-h"),
+    help,
   }
 }
 
@@ -189,6 +233,35 @@ async function archiveCliPackage(
   }
 }
 
+function buildCliEnv(
+  options: ReleaseOptions,
+  cliTarget: string,
+  channel: string,
+  version: string,
+): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    CODEVISTA_TARGET: cliTarget,
+    CODEVISTA_CHANNEL: channel,
+    CODEVISTA_VERSION: version,
+  }
+  if (options.managedGatewayUrl !== undefined) {
+    env.CODEVISTA_MANAGED_GATEWAY_URL = options.managedGatewayUrl
+    env.CODEVISTA_MANAGED_GATEWAY_REQUIRE_AUTH = options.requireAuth ? "true" : "false"
+    env.CODEVISTA_MANAGED_GATEWAY_LOCK_PROVIDERS = options.lockProviders ? "true" : "false"
+  }
+  if (options.managedBrokerUrl !== undefined) {
+    env.CODEVISTA_MANAGED_GATEWAY_BROKER_URL = options.managedBrokerUrl
+  }
+  if (options.requireAuth) {
+    env.CODEVISTA_MANAGED_GATEWAY_REQUIRE_AUTH = "true"
+  }
+  if (options.lockProviders) {
+    env.CODEVISTA_MANAGED_GATEWAY_LOCK_PROVIDERS = "true"
+  }
+  return env
+}
+
 async function buildCliTargets(options: ReleaseOptions, outdir: string) {
   const cliDir = path.join(rootDir, "packages/cli")
   const version = await resolveReleaseVersion()
@@ -204,12 +277,7 @@ async function buildCliTargets(options: ReleaseOptions, outdir: string) {
     console.log(`[cli] Building target ${target} (CODEVISTA_TARGET=${cliTarget}, channel=${channel}, version=${version})...`)
     await $`bun run script/build.ts ${extraFlags}`
       .cwd(cliDir)
-      .env({
-        ...process.env,
-        CODEVISTA_TARGET: cliTarget,
-        CODEVISTA_CHANNEL: channel,
-        CODEVISTA_VERSION: version,
-      })
+      .env(buildCliEnv(options, cliTarget, channel, version))
 
     const pkgDir = path.join(cliDir, "dist", `cli-${cliTarget}`)
     const archiveName = await archiveCliPackage(pkgDir, target, version, outdir)
@@ -272,12 +340,7 @@ async function buildBundledVsixTargets(options: ReleaseOptions, outdir: string) 
       console.log(`[vsix-bundled] Building CLI binary for ${target} (${cliTarget}) first...`)
       await $`bun run script/build.ts ${extraFlags}`
         .cwd(cliDir)
-        .env({
-          ...process.env,
-          CODEVISTA_TARGET: cliTarget,
-          CODEVISTA_CHANNEL: channel,
-          CODEVISTA_VERSION: version,
-        })
+        .env(buildCliEnv(options, cliTarget, channel, version))
     }
 
     await rm(stageBinDir, { recursive: true, force: true })

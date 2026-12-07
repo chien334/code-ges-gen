@@ -22,6 +22,7 @@ import { ShellHandler } from "./handlers/shell"
 import { ReferenceHandler } from "./handlers/reference"
 import { LocationHandler } from "./handlers/location"
 import { IntegrationHandler } from "./handlers/integration"
+import { GatewayHandler } from "./handlers/gateway"
 import { WebSearchHandler } from "./handlers/websearch"
 import { UsageHandler } from "./handlers/usage"
 import { FlagHandler } from "./handlers/flag"
@@ -49,6 +50,7 @@ export const handlers = Layer.mergeAll(
   VoiceHandler,
   ProviderHandler,
   IntegrationHandler,
+  GatewayHandler,
   WebSearchHandler,
   UsageHandler,
   FlagHandler,

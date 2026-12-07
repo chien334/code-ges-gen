@@ -21,6 +21,8 @@ export const CLI_VI: Record<CliMessageKey, string> = {
   "cli.cmd.auth.list.description": "Liệt kê tích hợp và thông tin xác thực",
   "cli.cmd.auth.login.description": "Kết nối tích hợp",
   "cli.cmd.auth.logout.description": "Đăng xuất khỏi tài khoản đã lưu",
+  "cli.cmd.auth.status.description": "Hiển thị trạng thái xác thực CodeVista Gateway",
+  "cli.cmd.whoami.description": "Hiển thị thông tin tài khoản CodeVista Gateway hiện tại",
   "cli.cmd.config.description": "Xem hoặc chỉnh sửa cấu hình CodeVista",
   "cli.cmd.session.description": "Quản lý các phiên làm việc",
   "cli.cmd.session.list.description": "Liệt kê các phiên trong dự án hiện tại, mới nhất trước",
@@ -66,6 +68,16 @@ export const CLI_VI: Record<CliMessageKey, string> = {
   "cli.flag.standalone.description": "Chạy với máy chủ riêng thay vì dịch vụ nền",
   "cli.flag.server.description": "Kết nối tới URL máy chủ thay vì dịch vụ nền",
   "cli.flag.printLogs.description": "In nhật ký ra stderr (nhật ký máy chủ yêu cầu --standalone)",
+  "cli.flag.auth.device.description": "Dùng luồng đăng nhập mã thiết bị RFC 8628 (headless / SSH)",
+  "cli.flag.auth.verify.description": "Xác minh phiên hiện tại với Auth Broker",
+
+  // Gateway authentication status
+  "cli.auth.status.unconfigured":
+    "CodeVista Gateway chưa được cấu hình (chế độ chỉ cục bộ). Chạy 'codevista auth list' để xem tích hợp.",
+  "cli.auth.status.unauthenticated": "CodeVista Gateway: chưa đăng nhập ({{reason}}).",
+  "cli.auth.status.authenticated": "CodeVista Gateway: đã đăng nhập",
+  "cli.auth.gateway.requiredPrompt":
+    "Cần xác thực. Chạy 'codevista login' (hoặc 'codevista login --device') để đăng nhập. / Authentication required. Run 'codevista login' (or 'codevista login --device') to sign in.",
 
   // Errors
   "cli.error.generic": "Lỗi: {{message}}",

@@ -4,7 +4,9 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CodeVistaApiClient,
+  CodeVistaApiError,
   CodeVistaServerEvent,
+  isGatewayAuthRequiredError,
   PromptAgentAttachmentInput,
   PromptFileAttachmentInput,
   PromptSkillAttachmentInput,
@@ -42,6 +44,9 @@ import type {
   FocusStepItem,
   GateFinding,
   GateRunResult,
+  GatewayAuthFlowState,
+  GatewayAuthReason,
+  GatewayStatus,
   HostToWorkbenchMessage,
   InspectorTab,
   MaintenancePresetInfo,
@@ -78,6 +83,51 @@ const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const SNAPSHOT_DEBOUNCE_MS = 80;
 const REFRESH_COALESCE_MS = 120;
 const GATE_TIMEOUT_MS = 30_000;
+const GATEWAY_INTEGRATION_ID = "codevista-gateway";
+const GATEWAY_POLL_INTERVAL_MS = 1_500;
+const GATEWAY_POLL_MAX_DURATION_MS = 10 * 60 * 1_000;
+
+export function isSafeExternalHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function extractDeviceUserCode(url: string, instructions?: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    const paramCode = parsed.searchParams.get("user_code")?.trim();
+    if (paramCode) {
+      return paramCode;
+    }
+  } catch {
+    // Ignore malformed URL and fall back to instructions regex.
+  }
+  if (instructions) {
+    const match = /(?:code|mã)\s*:\s*([A-Z0-9][A-Z0-9-]{3,})/i.exec(instructions);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+  return undefined;
+}
+
+function isValidGatewayReason(value: unknown): value is GatewayAuthReason {
+  return value === "not_signed_in" || value === "expired" || value === "revoked" || value === "unreachable";
+}
+
+function areGatewayStatusesEqual(a: GatewayStatus | null, b: GatewayStatus | null): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b) {
+    return false;
+  }
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 export const MAINTENANCE_PRESETS: readonly MaintenancePresetInfo[] = [
   {
@@ -217,6 +267,7 @@ export interface WorkbenchControllerOptions {
   readonly saveExportFile?: (suggestedFileName: string, content: string) => Promise<boolean>;
   readonly promptRenameSession?: (sessionID: string, currentTitle?: string) => Promise<string | undefined>;
   readonly openModelPicker?: () => Promise<void>;
+  readonly openExternalUrl?: (url: string) => Promise<boolean>;
   readonly onViewModeChange?: (mode: SidebarViewMode) => Promise<void> | void;
   readonly runGateCommand?: (binaryPath: string, workspaceRoot: string) => Promise<GateRunResult>;
   readonly log?: (message: string) => void;
@@ -1501,7 +1552,24 @@ export function parseWorkbenchMessage(raw: unknown): WorkbenchToHostMessage | un
     case "requestGitDiffAttachment":
     case "pickFilesToAttach":
     case "runGate":
+    case "gatewaySignInBrowser":
+    case "gatewaySignInDevice":
+    case "gatewayCancelSignIn":
+    case "gatewaySignOut":
+    case "gatewayOpenAuthUrl":
       return { type: raw.type };
+
+    case "gatewaySubmitRedirect":
+      if (typeof raw.redirectUrl === "string") {
+        return { type: "gatewaySubmitRedirect", redirectUrl: raw.redirectUrl };
+      }
+      return undefined;
+
+    case "gatewayRefreshStatus":
+      return {
+        type: "gatewayRefreshStatus",
+        verify: typeof raw.verify === "boolean" ? raw.verify : undefined,
+      };
 
     case "refreshInspector":
       if (
@@ -1871,6 +1939,7 @@ export class WorkbenchController implements DisposableLike {
   private readonly api: CodeVistaApiClient;
   private readonly sinks = new Set<(message: HostToWorkbenchMessage) => Thenable<boolean> | Promise<boolean> | boolean>();
   private readonly snapshotListeners = new Set<(snapshot: WorkbenchSnapshot) => void>();
+  private readonly gatewayStatusListeners = new Set<(status: GatewayStatus | null) => void>();
   private readonly serverStatusSub: DisposableLike;
   private readonly ephemeralSessionIds = new Set<string>();
   private readonly inlineEditWaiters = new Map<string, InlineEditWaiter>();
@@ -1878,6 +1947,8 @@ export class WorkbenchController implements DisposableLike {
   private sseSub: DisposableLike | undefined;
   private snapshotDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   private refreshCoalesceTimer: ReturnType<typeof setTimeout> | undefined;
+  private gatewayPollTimer: ReturnType<typeof setInterval> | undefined;
+  private activeGatewayAttemptId: string | undefined;
   private pendingRefreshFlags: RefreshScopeFlags = {};
   private disposed = false;
 
@@ -1941,6 +2012,8 @@ export class WorkbenchController implements DisposableLike {
       stats: undefined,
       activeDiagnosticsCount: options.getActiveDiagnosticsCount?.() ?? 0,
       openEditorsCount: options.getOpenEditorsCount?.() ?? 0,
+      gateway: null,
+      gatewayAuthFlow: { status: "idle" },
     };
 
     this.serverStatusSub = serverManager.onStatusChange((event) => {
@@ -1975,6 +2048,242 @@ export class WorkbenchController implements DisposableLike {
         this.snapshotListeners.delete(listener);
       },
     };
+  }
+
+  public onDidChangeGatewayStatus(listener: (status: GatewayStatus | null) => void): DisposableLike {
+    this.gatewayStatusListeners.add(listener);
+    return {
+      dispose: () => {
+        this.gatewayStatusListeners.delete(listener);
+      },
+    };
+  }
+
+  public isGatewayLocked(): boolean {
+    return Boolean(this.snapshot.gateway?.requireAuth && !this.snapshot.gateway.authenticated);
+  }
+
+  public getGatewayStatus(): GatewayStatus | null {
+    return this.snapshot.gateway;
+  }
+
+  public async refreshGatewayStatus(verify: boolean = false): Promise<GatewayStatus | null> {
+    if (this.disposed || this.snapshot.server.status !== "ready") {
+      return null;
+    }
+    const prevAuthenticated = this.snapshot.gateway?.authenticated ?? false;
+    try {
+      const next = await this.api.getGatewayStatus(this.snapshot.workspaceRoot, verify);
+      if (this.disposed) {
+        return null;
+      }
+      const patch: MutablePatch<WorkbenchSnapshot> = { gateway: next };
+      if (next.authenticated && this.snapshot.gatewayAuthFlow.status !== "idle") {
+        this.stopGatewayPoll();
+        patch.gatewayAuthFlow = { status: "idle" };
+      }
+      this.updateSnapshot(patch, true);
+      if (!prevAuthenticated && next.authenticated) {
+        await this.refreshCatalogsAfterAuth(true);
+      } else if (prevAuthenticated && !next.authenticated) {
+        await this.refreshCatalogsAfterAuth(false);
+      }
+      return next;
+    } catch (error) {
+      this.options.log?.(`[gateway] Status check failed: ${this.redactErrorText(error)}`);
+      return null;
+    }
+  }
+
+  public async startGatewaySignIn(mode: "browser" | "device"): Promise<void> {
+    if (this.disposed || this.snapshot.server.status !== "ready") {
+      this.notify("warning", "Start the CodeVista server before signing in.");
+      return;
+    }
+    if (mode === "device" && this.snapshot.gateway && !this.snapshot.gateway.allowDeviceFlow) {
+      this.updateSnapshot(
+        {
+          gatewayAuthFlow: {
+            status: "error",
+            error: "Device code sign-in is disabled by gateway policy.",
+          },
+        },
+        true,
+      );
+      return;
+    }
+
+    const previousAttemptId = this.snapshot.gatewayAuthFlow.attemptID;
+    this.stopGatewayPoll();
+    if (previousAttemptId) {
+      void this.api
+        .cancelIntegrationAttempt(this.snapshot.workspaceRoot, previousAttemptId, GATEWAY_INTEGRATION_ID)
+        .catch(() => undefined);
+    }
+
+    const pendingStatus = mode === "device" ? "pending-device" : "pending-browser";
+    this.updateSnapshot(
+      {
+        gatewayAuthFlow: {
+          status: pendingStatus,
+          busy: true,
+        },
+      },
+      true,
+    );
+
+    try {
+      const attempt = await this.api.startIntegrationOAuth(
+        this.snapshot.workspaceRoot,
+        GATEWAY_INTEGRATION_ID,
+        mode,
+      );
+      if (this.disposed) {
+        return;
+      }
+      if (!isSafeExternalHttpUrl(attempt.url)) {
+        void this.api
+          .cancelIntegrationAttempt(this.snapshot.workspaceRoot, attempt.attemptID, GATEWAY_INTEGRATION_ID)
+          .catch(() => undefined);
+        this.updateSnapshot(
+          {
+            gatewayAuthFlow: {
+              status: "error",
+              error: "Blocked unsafe authorization URL returned by server.",
+            },
+          },
+          true,
+        );
+        return;
+      }
+
+      const userCode = mode === "device" ? extractDeviceUserCode(attempt.url, attempt.instructions) : undefined;
+      const flowState: GatewayAuthFlowState = {
+        status: pendingStatus,
+        url: attempt.url,
+        instructions: attempt.instructions,
+        ...(userCode ? { userCode } : {}),
+        attemptID: attempt.attemptID,
+        ...(attempt.paste ? { paste: true } : {}),
+        expiresAt: attempt.time.expires,
+      };
+      this.updateSnapshot({ gatewayAuthFlow: flowState }, true);
+
+      if (mode === "browser") {
+        void this.options.openExternalUrl?.(attempt.url);
+      }
+
+      this.startGatewayAttemptPolling(attempt.attemptID, attempt.time.expires);
+    } catch (error) {
+      if (this.disposed) {
+        return;
+      }
+      const message = this.redactErrorText(error);
+      this.updateSnapshot(
+        {
+          gatewayAuthFlow: {
+            status: "error",
+            error: message,
+          },
+        },
+        true,
+      );
+      this.notify("error", message);
+    }
+  }
+
+  public async submitGatewayRedirect(redirectUrl: string): Promise<void> {
+    const trimmed = redirectUrl.trim();
+    const current = this.snapshot.gatewayAuthFlow;
+    if (!current.attemptID) {
+      this.notify("warning", "No active browser sign-in attempt.");
+      return;
+    }
+    if (!trimmed) {
+      this.updateSnapshot(
+        {
+          gatewayAuthFlow: {
+            ...current,
+            error: "Paste the full redirect URL from your browser.",
+          },
+        },
+        true,
+      );
+      return;
+    }
+
+    this.updateSnapshot(
+      {
+        gatewayAuthFlow: {
+          ...current,
+          busy: true,
+          error: undefined,
+        },
+      },
+      true,
+    );
+
+    try {
+      await this.api.submitIntegrationRedirect(
+        this.snapshot.workspaceRoot,
+        current.attemptID,
+        trimmed,
+        GATEWAY_INTEGRATION_ID,
+      );
+      if (this.disposed) {
+        return;
+      }
+      const latest = this.snapshot.gatewayAuthFlow;
+      if (latest.attemptID === current.attemptID) {
+        this.updateSnapshot(
+          {
+            gatewayAuthFlow: {
+              ...latest,
+              busy: false,
+            },
+          },
+          true,
+        );
+        await this.pollGatewayAttemptOnce(current.attemptID);
+      }
+    } catch (error) {
+      if (this.disposed) {
+        return;
+      }
+      const latest = this.snapshot.gatewayAuthFlow;
+      const safeError = this.redactErrorText(error);
+      this.updateSnapshot(
+        {
+          gatewayAuthFlow: {
+            ...latest,
+            busy: false,
+            error: safeError,
+          },
+        },
+        true,
+      );
+    }
+  }
+
+  public async cancelGatewaySignIn(): Promise<void> {
+    const attemptID = this.snapshot.gatewayAuthFlow.attemptID;
+    this.stopGatewayPoll();
+    this.updateSnapshot({ gatewayAuthFlow: { status: "idle" } }, true);
+    if (attemptID && !this.disposed && this.snapshot.server.status === "ready") {
+      await this.api
+        .cancelIntegrationAttempt(this.snapshot.workspaceRoot, attemptID, GATEWAY_INTEGRATION_ID)
+        .catch(() => undefined);
+    }
+  }
+
+  public async signOutGateway(): Promise<void> {
+    if (this.disposed || this.snapshot.server.status !== "ready") {
+      return;
+    }
+    await this.cancelGatewaySignIn();
+    await this.api.logoutGateway(this.snapshot.workspaceRoot);
+    await this.refreshGatewayStatus(false);
+    await this.refreshCatalogsAfterAuth(false);
   }
 
   public updateWorkspaceStats(update: {
@@ -2057,6 +2366,9 @@ export class WorkbenchController implements DisposableLike {
     }
     if (signal?.aborted) {
       throw new Error("Inline edit aborted.");
+    }
+    if (this.isGatewayLocked()) {
+      throw new Error("Sign in to CodeVista Gateway before running inline edits.");
     }
 
     const tempSession = await this.api.createSession(
@@ -2166,6 +2478,9 @@ export class WorkbenchController implements DisposableLike {
         pollTimer.unref();
 
         void this.api.sendPrompt(tempSessionId, { text: prompt }, signal).catch((err) => {
+          if (isGatewayAuthRequiredError(err)) {
+            void this.handleGatewayAuthRequiredError(err);
+          }
           finishReject(err instanceof Error ? err : new Error(String(err)));
         });
       });
@@ -2186,6 +2501,7 @@ export class WorkbenchController implements DisposableLike {
     const [
       infoRes,
       configRes,
+      gatewayRes,
       sessionsRes,
       activeSessionsRes,
       agentsRes,
@@ -2205,6 +2521,7 @@ export class WorkbenchController implements DisposableLike {
     ] = await Promise.allSettled([
       this.api.getServerInfo(),
       this.api.getConfigEntries(dir),
+      this.api.getGatewayStatus(dir),
       this.api.listSessions({ directory: dir, limit: 50, order: "desc" }),
       this.api.getActiveSessions(),
       this.api.listAgents(dir),
@@ -2243,6 +2560,14 @@ export class WorkbenchController implements DisposableLike {
       }
       if (wfConfig.profile) {
         patch.workflowProfile = wfConfig.profile;
+      }
+    }
+
+    if (gatewayRes.status === "fulfilled" && gatewayRes.value) {
+      patch.gateway = gatewayRes.value;
+      if (gatewayRes.value.authenticated && this.snapshot.gatewayAuthFlow.status !== "idle") {
+        this.stopGatewayPoll();
+        patch.gatewayAuthFlow = { status: "idle" };
       }
     }
 
@@ -2761,8 +3086,52 @@ export class WorkbenchController implements DisposableLike {
           }
           return;
         }
+
+        case "gatewaySignInBrowser": {
+          await this.startGatewaySignIn("browser");
+          return;
+        }
+
+        case "gatewaySignInDevice": {
+          await this.startGatewaySignIn("device");
+          return;
+        }
+
+        case "gatewaySubmitRedirect": {
+          if (typeof msg.redirectUrl === "string") {
+            await this.submitGatewayRedirect(msg.redirectUrl);
+          }
+          return;
+        }
+
+        case "gatewayCancelSignIn": {
+          await this.cancelGatewaySignIn();
+          return;
+        }
+
+        case "gatewaySignOut": {
+          await this.signOutGateway();
+          return;
+        }
+
+        case "gatewayRefreshStatus": {
+          await this.refreshGatewayStatus(Boolean(msg.verify));
+          return;
+        }
+
+        case "gatewayOpenAuthUrl": {
+          const authUrl = this.snapshot.gatewayAuthFlow.url;
+          if (authUrl && isSafeExternalHttpUrl(authUrl)) {
+            await this.options.openExternalUrl?.(authUrl);
+          }
+          return;
+        }
       }
     } catch (error) {
+      if (isGatewayAuthRequiredError(error)) {
+        await this.handleGatewayAuthRequiredError(error);
+        return;
+      }
       const safeMsg = this.redactErrorText(error);
       this.options.log?.(`[workbench] Action "${msg.type}" failed: ${safeMsg}`);
       this.notify("error", safeMsg);
@@ -2980,6 +3349,7 @@ export class WorkbenchController implements DisposableLike {
     }
     this.disposed = true;
     this.stopSse();
+    this.stopGatewayPoll();
     this.serverStatusSub.dispose();
     if (this.snapshotDebounceTimer) {
       clearTimeout(this.snapshotDebounceTimer);
@@ -2996,6 +3366,7 @@ export class WorkbenchController implements DisposableLike {
     this.ephemeralSessionIds.clear();
     this.sinks.clear();
     this.snapshotListeners.clear();
+    this.gatewayStatusListeners.clear();
   }
 
   private async dispatchUserPrompt(
@@ -3035,6 +3406,10 @@ export class WorkbenchController implements DisposableLike {
       return;
     }
 
+    if (!this.ensureGatewayUnlocked()) {
+      return;
+    }
+
     const sessionId = await this.ensureActiveSessionId();
     if (agent && agent !== this.snapshot.activeAgent) {
       await this.selectAgent(agent);
@@ -3050,12 +3425,20 @@ export class WorkbenchController implements DisposableLike {
       }
     }
 
-    await this.api.sendPrompt(sessionId, {
-      text: fullText,
-      ...(converted.files.length > 0 ? { files: converted.files } : {}),
-      ...(converted.agents.length > 0 ? { agents: converted.agents } : {}),
-      ...(converted.skills.length > 0 ? { skills: converted.skills } : {}),
-    });
+    try {
+      await this.api.sendPrompt(sessionId, {
+        text: fullText,
+        ...(converted.files.length > 0 ? { files: converted.files } : {}),
+        ...(converted.agents.length > 0 ? { agents: converted.agents } : {}),
+        ...(converted.skills.length > 0 ? { skills: converted.skills } : {}),
+      });
+    } catch (error) {
+      if (isGatewayAuthRequiredError(error)) {
+        await this.handleGatewayAuthRequiredError(error);
+        return;
+      }
+      throw error;
+    }
 
     this.updateSnapshot({ running: true }, true);
     this.scheduleRefresh({ messages: true, sessions: true });
@@ -3073,6 +3456,9 @@ export class WorkbenchController implements DisposableLike {
       return;
     }
     if (lower === "compact") {
+      if (!this.ensureGatewayUnlocked()) {
+        return;
+      }
       await this.compactSession();
       return;
     }
@@ -3171,6 +3557,10 @@ export class WorkbenchController implements DisposableLike {
       return;
     }
 
+    if (!this.ensureGatewayUnlocked()) {
+      return;
+    }
+
     const converted = validateAndConvertAttachments(attachments, this.snapshot.workspaceRoot);
     if (!converted.ok) {
       this.notify("error", converted.error ?? "Invalid attachment rejected by security policy.");
@@ -3182,22 +3572,30 @@ export class WorkbenchController implements DisposableLike {
       lower === "workflow";
 
     const sessionId = await this.ensureActiveSessionId();
-    if (serverKnowsCommand) {
-      await this.api.runCommand(sessionId, {
-        name: lower,
-        text: args,
-        ...(converted.files.length > 0 ? { files: converted.files } : {}),
-        ...(converted.agents.length > 0 ? { agents: converted.agents } : {}),
-        ...(converted.skills.length > 0 ? { skills: converted.skills } : {}),
-      });
-    } else {
-      const fallbackText = `/${name}${args ? ` ${args}` : ""}`;
-      await this.api.sendPrompt(sessionId, {
-        text: [...converted.inlineContexts, fallbackText].join("\n\n"),
-        ...(converted.files.length > 0 ? { files: converted.files } : {}),
-        ...(converted.agents.length > 0 ? { agents: converted.agents } : {}),
-        ...(converted.skills.length > 0 ? { skills: converted.skills } : {}),
-      });
+    try {
+      if (serverKnowsCommand) {
+        await this.api.runCommand(sessionId, {
+          name: lower,
+          text: args,
+          ...(converted.files.length > 0 ? { files: converted.files } : {}),
+          ...(converted.agents.length > 0 ? { agents: converted.agents } : {}),
+          ...(converted.skills.length > 0 ? { skills: converted.skills } : {}),
+        });
+      } else {
+        const fallbackText = `/${name}${args ? ` ${args}` : ""}`;
+        await this.api.sendPrompt(sessionId, {
+          text: [...converted.inlineContexts, fallbackText].join("\n\n"),
+          ...(converted.files.length > 0 ? { files: converted.files } : {}),
+          ...(converted.agents.length > 0 ? { agents: converted.agents } : {}),
+          ...(converted.skills.length > 0 ? { skills: converted.skills } : {}),
+        });
+      }
+    } catch (error) {
+      if (isGatewayAuthRequiredError(error)) {
+        await this.handleGatewayAuthRequiredError(error);
+        return;
+      }
+      throw error;
     }
 
     this.scheduleRefresh({ messages: true, sessions: true });
@@ -3493,11 +3891,14 @@ export class WorkbenchController implements DisposableLike {
     }
 
     this.stopSse();
+    this.stopGatewayPoll();
     this.updateSnapshot(
       {
         server: serverState,
         sseState: "disconnected",
         running: false,
+        gateway: null,
+        gatewayAuthFlow: { status: "idle" },
       },
       true,
     );
@@ -3754,6 +4155,58 @@ export class WorkbenchController implements DisposableLike {
         this.scheduleRefresh({ vcsAndDiffs: true });
         return;
       }
+
+      case "gateway.auth_required": {
+        const reason = isValidGatewayReason(data.reason) ? data.reason : "not_signed_in";
+        const brokerUrl = typeof data.brokerUrl === "string" ? data.brokerUrl : undefined;
+        const currentGateway = this.snapshot.gateway;
+        this.updateSnapshot(
+          {
+            running: false,
+            gateway: currentGateway
+              ? {
+                  ...currentGateway,
+                  configured: true,
+                  requireAuth: true,
+                  authenticated: false,
+                  reason,
+                  ...(brokerUrl ? { brokerBaseUrl: brokerUrl } : {}),
+                }
+              : {
+                  configured: true,
+                  authenticated: false,
+                  requireAuth: true,
+                  lockProviders: false,
+                  allowDeviceFlow: true,
+                  managed: false,
+                  ...(brokerUrl ? { brokerBaseUrl: brokerUrl } : {}),
+                  models: [],
+                  reason,
+                },
+          },
+          true,
+        );
+        if (typeof data.message === "string" && data.message.trim()) {
+          this.notify("warning", data.message);
+        }
+        void this.refreshGatewayStatus(false);
+        return;
+      }
+
+      case "gateway.status_changed": {
+        const authenticated = data.authenticated === true;
+        if (authenticated) {
+          this.stopGatewayPoll();
+          this.updateSnapshot({ gatewayAuthFlow: { status: "idle" } }, true);
+        }
+        void this.syncGatewayAndCatalogs(authenticated);
+        return;
+      }
+
+      case "credential.updated": {
+        void this.syncGatewayAndCatalogs();
+        return;
+      }
     }
   }
 
@@ -3952,6 +4405,243 @@ export class WorkbenchController implements DisposableLike {
     }
   }
 
+  private stopGatewayPoll(): void {
+    if (this.gatewayPollTimer) {
+      clearInterval(this.gatewayPollTimer);
+      this.gatewayPollTimer = undefined;
+    }
+    this.activeGatewayAttemptId = undefined;
+  }
+
+  private startGatewayAttemptPolling(attemptID: string, expiresAt: number): void {
+    this.stopGatewayPoll();
+    this.activeGatewayAttemptId = attemptID;
+    const now = Date.now();
+    const boundedExpires = expiresAt > now ? expiresAt + 5_000 : now + GATEWAY_POLL_MAX_DURATION_MS;
+    const deadline = Math.min(boundedExpires, now + GATEWAY_POLL_MAX_DURATION_MS);
+    let inFlight = false;
+
+    this.gatewayPollTimer = setInterval(() => {
+      if (this.disposed || this.activeGatewayAttemptId !== attemptID) {
+        this.stopGatewayPoll();
+        return;
+      }
+      if (Date.now() > deadline) {
+        this.stopGatewayPoll();
+        this.updateSnapshot(
+          {
+            gatewayAuthFlow: {
+              status: "error",
+              error: "Authorization timed out. Please try again.",
+            },
+          },
+          true,
+        );
+        return;
+      }
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
+      void this.pollGatewayAttemptOnce(attemptID).finally(() => {
+        inFlight = false;
+      });
+    }, GATEWAY_POLL_INTERVAL_MS);
+    this.gatewayPollTimer.unref();
+  }
+
+  private async pollGatewayAttemptOnce(attemptID: string): Promise<void> {
+    if (this.disposed || this.activeGatewayAttemptId !== attemptID || this.snapshot.server.status !== "ready") {
+      return;
+    }
+    try {
+      const status = await this.api.getIntegrationAttempt(
+        this.snapshot.workspaceRoot,
+        attemptID,
+        GATEWAY_INTEGRATION_ID,
+      );
+      if (this.disposed || this.activeGatewayAttemptId !== attemptID) {
+        return;
+      }
+      if (status.status === "complete") {
+        this.stopGatewayPoll();
+        this.updateSnapshot({ gatewayAuthFlow: { status: "idle" } }, true);
+        await this.syncGatewayAndCatalogs(true);
+        return;
+      }
+      if (status.status === "failed") {
+        this.stopGatewayPoll();
+        this.updateSnapshot(
+          {
+            gatewayAuthFlow: {
+              status: "error",
+              error: status.message ? this.redactErrorText(status.message) : "Authorization failed.",
+            },
+          },
+          true,
+        );
+        return;
+      }
+      if (status.status === "expired") {
+        this.stopGatewayPoll();
+        this.updateSnapshot(
+          {
+            gatewayAuthFlow: {
+              status: "error",
+              error: "Authorization expired. Please try again.",
+            },
+          },
+          true,
+        );
+      }
+    } catch (error) {
+      if (this.disposed || this.activeGatewayAttemptId !== attemptID) {
+        return;
+      }
+      if (error instanceof CodeVistaApiError && error.statusCode === 404) {
+        this.stopGatewayPoll();
+        const latest = await this.refreshGatewayStatus(false);
+        if (!latest?.authenticated && this.snapshot.gatewayAuthFlow.attemptID === attemptID) {
+          this.updateSnapshot({ gatewayAuthFlow: { status: "idle" } }, true);
+        }
+      }
+    }
+  }
+
+  private ensureGatewayUnlocked(): boolean {
+    if (!this.isGatewayLocked()) {
+      return true;
+    }
+    const currentGateway = this.snapshot.gateway;
+    if (currentGateway && !currentGateway.reason) {
+      this.updateSnapshot(
+        {
+          gateway: {
+            ...currentGateway,
+            reason: "not_signed_in",
+          },
+        },
+        true,
+      );
+    } else {
+      this.broadcast({ type: "snapshot", snapshot: this.snapshot });
+    }
+    this.notify("warning", "Sign in to CodeVista Gateway to continue.");
+    return false;
+  }
+
+  private async handleGatewayAuthRequiredError(
+    error: CodeVistaApiError & { readonly gatewayAuthRequired: NonNullable<CodeVistaApiError["gatewayAuthRequired"]> },
+  ): Promise<void> {
+    const detail = error.gatewayAuthRequired;
+    const currentGateway = this.snapshot.gateway;
+    this.updateSnapshot(
+      {
+        running: false,
+        gateway: currentGateway
+          ? {
+              ...currentGateway,
+              configured: true,
+              requireAuth: true,
+              authenticated: false,
+              reason: detail.reason,
+              ...(detail.brokerUrl ? { brokerBaseUrl: detail.brokerUrl } : {}),
+            }
+          : {
+              configured: true,
+              authenticated: false,
+              requireAuth: true,
+              lockProviders: false,
+              allowDeviceFlow: true,
+              managed: false,
+              ...(detail.brokerUrl ? { brokerBaseUrl: detail.brokerUrl } : {}),
+              models: [],
+              reason: detail.reason,
+            },
+      },
+      true,
+    );
+    this.notify("warning", detail.message);
+    await this.refreshGatewayStatus(false);
+  }
+
+  private async syncGatewayAndCatalogs(authenticatedHint?: boolean): Promise<void> {
+    if (this.disposed || this.snapshot.server.status !== "ready") {
+      return;
+    }
+    const prevAuthenticated = this.snapshot.gateway?.authenticated ?? false;
+    const status = await this.refreshGatewayStatus(false);
+    const isNowAuthenticated = status ? status.authenticated : Boolean(authenticatedHint);
+    if (isNowAuthenticated && prevAuthenticated) {
+      await this.refreshCatalogsAfterAuth(true);
+    }
+  }
+
+  private async refreshCatalogsAfterAuth(isAuthenticated: boolean): Promise<void> {
+    if (this.disposed || this.snapshot.server.status !== "ready") {
+      return;
+    }
+    const dir = this.snapshot.workspaceRoot;
+    const [agentsRes, modelsRes, defaultModelRes, commandsRes, skillsRes] = await Promise.allSettled([
+      this.api.listAgents(dir),
+      this.api.listModels(dir),
+      this.api.getDefaultModel(dir),
+      this.api.listCommands(dir),
+      this.api.listSkills(dir),
+    ]);
+    if (this.disposed) {
+      return;
+    }
+    const patch: MutablePatch<WorkbenchSnapshot> = {};
+    if (agentsRes.status === "fulfilled" && Array.isArray(agentsRes.value)) {
+      patch.agents = this.normalizeAgents(agentsRes.value);
+    }
+    if (modelsRes.status === "fulfilled" && Array.isArray(modelsRes.value)) {
+      const normalizedModels = this.normalizeModels(modelsRes.value);
+      patch.models = normalizedModels;
+      const currentActive = this.snapshot.activeModel;
+      const currentStillAvailable =
+        currentActive !== undefined &&
+        normalizedModels.some(
+          (m) => m.providerID === currentActive.providerID && m.modelID === currentActive.id,
+        );
+      if (!isAuthenticated && this.snapshot.gateway?.lockProviders) {
+        patch.activeModel = undefined;
+      } else if (!currentStillAvailable) {
+        if (defaultModelRes.status === "fulfilled" && defaultModelRes.value) {
+          patch.activeModel = {
+            id: defaultModelRes.value.modelID,
+            providerID: defaultModelRes.value.providerID,
+          };
+        } else if (normalizedModels.length > 0) {
+          patch.activeModel = {
+            id: normalizedModels[0].modelID,
+            providerID: normalizedModels[0].providerID,
+          };
+        } else {
+          patch.activeModel = undefined;
+        }
+      }
+    }
+    if (commandsRes.status === "fulfilled" && Array.isArray(commandsRes.value)) {
+      patch.commands = mergeSlashCommands(commandsRes.value, this.snapshot.locale);
+    }
+    if (skillsRes.status === "fulfilled" && Array.isArray(skillsRes.value)) {
+      patch.skills = this.normalizeSkills(skillsRes.value);
+    }
+    this.updateSnapshot(patch, true);
+  }
+
+  private notifyGatewayStatusListeners(): void {
+    for (const listener of this.gatewayStatusListeners) {
+      try {
+        listener(this.snapshot.gateway);
+      } catch (error) {
+        this.options.log?.(`[workbench] Gateway status listener error: ${this.redactErrorText(error)}`);
+      }
+    }
+  }
+
   private notifySnapshotListeners(): void {
     for (const listener of this.snapshotListeners) {
       try {
@@ -3963,12 +4653,16 @@ export class WorkbenchController implements DisposableLike {
   }
 
   private updateSnapshot(patch: Partial<WorkbenchSnapshot>, immediateBroadcast: boolean): void {
+    const prevGateway = this.snapshot.gateway;
     this.snapshot = {
       ...this.snapshot,
       ...patch,
     };
 
     this.notifySnapshotListeners();
+    if (!areGatewayStatusesEqual(prevGateway, this.snapshot.gateway)) {
+      this.notifyGatewayStatusListeners();
+    }
 
     if (immediateBroadcast) {
       if (this.snapshotDebounceTimer) {

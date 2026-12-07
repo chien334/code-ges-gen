@@ -37,6 +37,23 @@ const skipWebUi = process.argv.includes("--skip-web-ui")
 const skipRipgrep = process.argv.includes("--skip-ripgrep")
 const solidPlugin = createSolidTransformPlugin()
 const highlights = Script.preview ? undefined : embed(process.env.CODEVISTA_RELEASE_NOTES)
+const managedGatewayDefine = (() => {
+  if (process.env.CODEVISTA_MANAGED_GATEWAY) {
+    return JSON.stringify(process.env.CODEVISTA_MANAGED_GATEWAY)
+  }
+  const url = process.env.CODEVISTA_MANAGED_GATEWAY_URL?.trim()
+  if (!url) return "undefined"
+  return JSON.stringify(
+    JSON.stringify({
+      url,
+      ...(process.env.CODEVISTA_MANAGED_GATEWAY_BROKER_URL?.trim()
+        ? { brokerUrl: process.env.CODEVISTA_MANAGED_GATEWAY_BROKER_URL.trim() }
+        : {}),
+      requireAuth: process.env.CODEVISTA_MANAGED_GATEWAY_REQUIRE_AUTH !== "false",
+      lockProviders: process.env.CODEVISTA_MANAGED_GATEWAY_LOCK_PROVIDERS !== "false",
+    }),
+  )
+})()
 const releaseAssets = new Map<string, Promise<Map<string, string>>>()
 const modelsSnapshot = modelsSnapshotPlugin(await bundledModelsSnapshot())
 
@@ -227,6 +244,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
       CODEVISTA_CLI_NAME: "'codevista'",
       CODEVISTA_CHANNEL: `'${Script.channel}'`,
       CODEVISTA_ARTIFACT: `'cli'`,
+      CODEVISTA_MANAGED_GATEWAY: managedGatewayDefine,
       ...(highlights ? { CODEVISTA_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),
       CODEVISTA_LIBC: item.os === "linux" ? `'${item.abi ?? "glibc"}'` : "undefined",
       // FFF_LIBC selects the fff native lib variant: "musl" or "gnu".

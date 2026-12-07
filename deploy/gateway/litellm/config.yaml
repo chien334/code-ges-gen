@@ -1,0 +1,53 @@
+# CodeVista Self-Hosted LiteLLM Proxy Configuration (Internal-Only LLMs)
+#
+# Models are managed dynamically in PostgreSQL (`store_model_in_db: true`) via
+# the CodeVista Auth Broker Admin UI (`/admin`). Do NOT configure public cloud
+# LLM providers here unless explicitly approved by your organization.
+#
+# Static internal-only examples (uncomment only if you prefer file-managed entries):
+model_list: []
+  # --- Ollama on Docker host (via host.docker.internal) ---
+  # - model_name: qwen2.5-coder-7b
+  #   litellm_params:
+  #     model: ollama_chat/qwen2.5-coder:7b
+  #     api_base: http://host.docker.internal:11434
+  #
+  # --- vLLM on internal GPU host ---
+  # - model_name: qwen2.5-coder-32b
+  #   litellm_params:
+  #     model: hosted_vllm/Qwen/Qwen2.5-Coder-32B-Instruct
+  #     api_base: http://192.168.82.50:8000/v1
+  #     api_key: internal-no-key-required
+  #
+  # --- LM Studio on internal workstation ---
+  # - model_name: lmstudio-coder
+  #   litellm_params:
+  #     model: openai/qwen2.5-coder-14b-instruct
+  #     api_base: http://192.168.82.60:1234/v1
+  #     api_key: lm-studio
+  #
+  # --- Internal E2E mock server (`docker compose --profile test up -d`) ---
+  # - model_name: codevista-mock-echo
+  #   litellm_params:
+  #     model: openai/codevista-mock-echo
+  #     api_base: http://mock-llm:9000/v1
+  #     api_key: mock-internal-key
+
+litellm_settings:
+  # ONLY attach our secret-masking logger. Never enable raw `langfuse_otel` here.
+  callbacks: ["masked_langfuse.handler"]
+  drop_params: true
+  telemetry: false
+  redact_user_api_key_info: true
+  # Keep message objects available in-memory to `masked_langfuse.handler` so it
+  # can deep-clone and redact secrets before writing to Langfuse and Postgres.
+  # Raw prompt persistence in LiteLLM_SpendLogs stays disabled below.
+  turn_off_message_logging: false
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
+  store_prompts_in_spend_logs: false
+  allow_requests_on_db_unavailable: false
+  forward_client_headers_to_llm_api: false

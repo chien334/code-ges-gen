@@ -1,0 +1,358 @@
+name: codevista-gateway
+
+x-langfuse-common-env: &langfuse-common-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-codevista}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/langfuse
+  NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?LANGFUSE_NEXTAUTH_SECRET must be set}
+  SALT: ${LANGFUSE_SALT:?LANGFUSE_SALT must be set}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?LANGFUSE_ENCRYPTION_KEY must be set}
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${REDIS_AUTH:?REDIS_AUTH must be set}
+  REDIS_TLS_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+  LANGFUSE_INGESTION_QUEUE_DELAY_MS: "1000"
+  LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS: "2000"
+  TELEMETRY_ENABLED: "false"
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codevista}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - gateway-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-codevista} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      REDISCLI_AUTH: ${REDIS_AUTH:?REDIS_AUTH must be set}
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_AUTH:?REDIS_AUTH must be set}
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+    volumes:
+      - redis_data:/data
+    networks:
+      - gateway-internal
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  litellm:
+    image: ghcr.io/berriai/litellm:${LITELLM_IMAGE_TAG:-v1.108.26-lts}
+    restart: unless-stopped
+    mem_limit: 1024m
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - --config
+      - /app/config.yaml
+      - --port
+      - "4000"
+      - --host
+      - 0.0.0.0
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-codevista}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/litellm
+      BROKER_DATABASE_URL: postgresql://${POSTGRES_USER:-codevista}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/codevista_broker
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_AUTH:?REDIS_AUTH must be set}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?LITELLM_SALT_KEY must be set}
+      STORE_MODEL_IN_DB: "True"
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:?LANGFUSE_INIT_PROJECT_PUBLIC_KEY must be set}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:?LANGFUSE_INIT_PROJECT_SECRET_KEY must be set}
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-true}
+      CODEVISTA_BLOCK_SECRETS: ${CODEVISTA_BLOCK_SECRETS:-false}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-30}
+      PYTHONPATH: /app
+      LITELLM_TELEMETRY: "False"
+      SCARF_NO_ANALYTICS: "true"
+      DO_NOT_TRACK: "true"
+      ANONYMIZED_TELEMETRY: "false"
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+      - ./litellm/masked_langfuse.py:/app/masked_langfuse.py:ro
+    networks:
+      - gateway-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=4); sys.exit(0 if r.status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  gateway-broker:
+    build:
+      context: ../../services/gateway-broker
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      PORT: "4200"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-codevista}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/codevista_broker
+      LITELLM_URL: http://litellm:4000
+      LITELLM_INTERNAL_URL: http://litellm:4000
+      TRUST_PROXY: "true"
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL must be set}
+      PUBLIC_GATEWAY_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL must be set}/v1
+      LANGFUSE_PUBLIC_URL: ${LANGFUSE_PUBLIC_URL:?LANGFUSE_PUBLIC_URL must be set}
+      LANGFUSE_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-codevista-main}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-28800}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-1209600}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-30}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?BOOTSTRAP_ADMIN_EMAIL must be set}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?BOOTSTRAP_ADMIN_PASSWORD must be set}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-CodeVista Admin}
+      SESSION_SECRET: ${BROKER_SESSION_SECRET:?BROKER_SESSION_SECRET must be set}
+    networks:
+      - gateway-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          if command -v bun >/dev/null 2>&1; then
+            bun -e "const r = await fetch('http://127.0.0.1:4200/healthz'); process.exit(r.ok ? 0 : 1)"
+          elif command -v node >/dev/null 2>&1; then
+            node -e "fetch('http://127.0.0.1:4200/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+          elif command -v wget >/dev/null 2>&1; then
+            wget -q -O /dev/null http://127.0.0.1:4200/healthz
+          else
+            curl -fsS http://127.0.0.1:4200/healthz >/dev/null
+          fi
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "${GATEWAY_BIND:-0.0.0.0}:${GATEWAY_PORT:-4100}:4100"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - gateway-internal
+    depends_on:
+      gateway-broker:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:4100/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    restart: unless-stopped
+    mem_limit: 1280m
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_logs:/var/log/clickhouse-server
+    networks:
+      - gateway-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  minio:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio}
+    restart: unless-stopped
+    mem_limit: 256m
+    entrypoint: sh
+    command:
+      - -c
+      - mkdir -p /data/langfuse && exec minio server --address ":9000" --console-address ":9001" /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+    volumes:
+      - minio_data:/data
+    networks:
+      - gateway-internal
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-3}
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      <<: *langfuse-common-env
+      HOSTNAME: 0.0.0.0
+      PORT: "3030"
+      NODE_OPTIONS: "--max-old-space-size=512"
+    networks:
+      - gateway-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3030/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  langfuse-web:
+    image: langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-3}
+    restart: unless-stopped
+    mem_limit: 1536m
+    ports:
+      - "${GATEWAY_BIND:-0.0.0.0}:${LANGFUSE_PORT:-3100}:3000"
+    environment:
+      <<: *langfuse-common-env
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      NEXTAUTH_URL: ${LANGFUSE_PUBLIC_URL:?LANGFUSE_PUBLIC_URL must be set}
+      AUTH_DISABLE_SIGNUP: "true"
+      LANGFUSE_INIT_ORG_ID: ${LANGFUSE_INIT_ORG_ID:-codevista-org}
+      LANGFUSE_INIT_ORG_NAME: ${LANGFUSE_INIT_ORG_NAME:-CodeVista}
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-codevista-main}
+      LANGFUSE_INIT_PROJECT_NAME: ${LANGFUSE_INIT_PROJECT_NAME:-CodeVista Gateway}
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:?LANGFUSE_INIT_PROJECT_PUBLIC_KEY must be set}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:?LANGFUSE_INIT_PROJECT_SECRET_KEY must be set}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-${BOOTSTRAP_ADMIN_EMAIL:?BOOTSTRAP_ADMIN_EMAIL must be set}}
+      LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME:-${BOOTSTRAP_ADMIN_NAME:-CodeVista Admin}}
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-${BOOTSTRAP_ADMIN_PASSWORD:?BOOTSTRAP_ADMIN_PASSWORD must be set}}
+      NODE_OPTIONS: "--max-old-space-size=1024"
+    networks:
+      - gateway-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/public/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  mock-llm:
+    image: oven/bun:1-slim
+    profiles: ["test"]
+    restart: unless-stopped
+    mem_limit: 128m
+    working_dir: /srv/mock-llm
+    command: ["bun", "run", "/srv/mock-llm/server.ts"]
+    environment:
+      PORT: "9000"
+      MOCK_MODEL_ID: ${MOCK_MODEL_ID:-codevista-mock-echo}
+    volumes:
+      - ./mock-llm/server.ts:/srv/mock-llm/server.ts:ro
+    networks:
+      - gateway-internal
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:9000/health'); process.exit(r.ok ? 0 : 1)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+networks:
+  gateway-internal:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+  clickhouse_data:
+  clickhouse_logs:
+  minio_data:
+  caddy_data:
+  caddy_config:

@@ -29,6 +29,8 @@ export interface InlineEditDeps {
   readonly openDiff: (request: DiffRequest) => Promise<OpenedDiff | void>;
   readonly sendToChat: (prompt: string) => Promise<void>;
   readonly releaseDiffUri?: (uri: vscode.Uri) => void;
+  readonly isGatewayLocked?: () => boolean;
+  readonly onSignInRequired?: () => Promise<void> | void;
 }
 
 const MAX_CONTEXT_LINES = 40;
@@ -309,11 +311,31 @@ function sliceLineContext(document: vscode.TextDocument, fromLine: number, toLin
   return document.getText(new vscode.Range(start, end));
 }
 
+async function promptGatewaySignInWarning(onSignInRequired?: () => Promise<void> | void): Promise<void> {
+  const signInLabel = vscode.l10n.t("Sign In");
+  const choice = await vscode.window.showWarningMessage(
+    vscode.l10n.t("Sign in to CodeVista Gateway before running inline edits."),
+    signInLabel,
+  );
+  if (choice === signInLabel) {
+    if (onSignInRequired) {
+      await onSignInRequired();
+      return;
+    }
+    await vscode.commands.executeCommand("codevista.signIn");
+  }
+}
+
 export async function runInlineEditCommand(
   deps: InlineEditDeps,
   presetInstruction?: string,
   explicitRange?: vscode.Range,
 ): Promise<void> {
+  if (deps.isGatewayLocked?.()) {
+    await promptGatewaySignInWarning(deps.onSignInRequired);
+    return;
+  }
+
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     void vscode.window.showWarningMessage(vscode.l10n.t("Open a file in the editor to use CodeVista Inline Command."));
@@ -380,6 +402,10 @@ export async function runInlineEditCommand(
       );
     } catch (error) {
       if (controller.signal.aborted) {
+        return;
+      }
+      if (deps.isGatewayLocked?.()) {
+        await promptGatewaySignInWarning(deps.onSignInRequired);
         return;
       }
       const detail = error instanceof Error ? error.message : String(error);

@@ -1,10 +1,12 @@
 import { Credential } from "@codevista/core/credential"
+import { Config } from "@codevista/core/config"
 import { FileSystem } from "@codevista/core/filesystem"
+import { Gateway } from "@codevista/core/gateway"
 import { Integration } from "@codevista/core/integration"
 import { Location } from "@codevista/core/location"
 import { LocationServiceMap } from "@codevista/core/location-services"
 import { AbsolutePath } from "@codevista/core/schema"
-import { ConflictError } from "@codevista/protocol/errors"
+import { ConflictError, InvalidRequestError } from "@codevista/protocol/errors"
 import { Global } from "@codevista/util/global"
 import { Effect } from "effect"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -34,6 +36,21 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
             // The global config directory always exists.
             Effect.catchIf((error) => error instanceof FileSystem.DirectoryNotFoundError, Effect.die),
           )
+          const effective = yield* Config.Service.use((config) => config.entries()).pipe(
+            Effect.map(Gateway.resolveEffectiveGateway),
+            Effect.provide(services),
+            Effect.catchTag("FileSystem.DirectoryNotFoundError", Effect.die),
+          )
+          if (
+            effective.lockProviders &&
+            ctx.payload.integrationID === Gateway.GATEWAY_INTEGRATION_ID &&
+            ctx.payload.value.type !== "oauth"
+          ) {
+            return yield* new InvalidRequestError({
+              message: "Managed CodeVista Gateway requires OAuth authentication",
+              kind: "integration_policy",
+            })
+          }
           const credential = yield* Credential.Service
           if (ctx.payload.id && (yield* credential.get(ctx.payload.id)))
             return yield* new ConflictError({

@@ -19,6 +19,7 @@ export default Runtime.handler(
         target: Option.none(),
         method: Option.none(),
         answer: [],
+        device: false,
       })
     }
     process.env.CODEVISTA_CLIENT = "acp"

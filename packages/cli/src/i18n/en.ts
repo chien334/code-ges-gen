@@ -19,6 +19,8 @@ export const CLI_EN = {
   "cli.cmd.auth.list.description": "list integrations and credentials",
   "cli.cmd.auth.login.description": "connect an integration",
   "cli.cmd.auth.logout.description": "log out of a saved account",
+  "cli.cmd.auth.status.description": "show CodeVista Gateway authentication status",
+  "cli.cmd.whoami.description": "Show current CodeVista Gateway authentication status",
   "cli.cmd.config.description": "View or edit CodeVista configuration",
   "cli.cmd.session.description": "Manage sessions",
   "cli.cmd.session.list.description": "List sessions in the current project, newest first",
@@ -64,6 +66,16 @@ export const CLI_EN = {
   "cli.flag.standalone.description": "Run with a private server instead of the background service",
   "cli.flag.server.description": "Connect to a server URL instead of the background service",
   "cli.flag.printLogs.description": "Print logs to stderr (server logs require --standalone)",
+  "cli.flag.auth.device.description": "Use RFC 8628 Device Code sign-in flow (headless / SSH)",
+  "cli.flag.auth.verify.description": "Verify active session token with the Auth Broker",
+
+  // Gateway authentication status
+  "cli.auth.status.unconfigured":
+    "CodeVista Gateway is not configured (local-only mode). Run 'codevista auth list' to inspect integrations.",
+  "cli.auth.status.unauthenticated": "CodeVista Gateway: not signed in ({{reason}}).",
+  "cli.auth.status.authenticated": "CodeVista Gateway: signed in",
+  "cli.auth.gateway.requiredPrompt":
+    "Authentication required. Run 'codevista login' (or 'codevista login --device') to sign in. / Cần xác thực. Chạy 'codevista login' (hoặc 'codevista login --device') để đăng nhập.",
 
   // Errors
   "cli.error.generic": "Error: {{message}}",

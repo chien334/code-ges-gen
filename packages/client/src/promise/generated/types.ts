@@ -278,6 +278,10 @@ export type IntegrationCommandAttemptStatus =
       time: { created: number | "Infinity" | "-Infinity" | "NaN"; expires: number | "Infinity" | "-Infinity" | "NaN" }
     }
 
+export type GatewayUser = { id?: string; email: string; name?: string; team?: string; role?: string }
+
+export type GatewayLogoutResult = { revoked: boolean; removed: number }
+
 export type McpStatusConnected = { status: "connected" }
 
 export type McpStatusPending = { status: "pending" }
@@ -917,6 +921,24 @@ export type IntegrationAttempt = {
 }
 
 export type IntegrationCommandAttempt = { attemptID: IntegrationAttemptID; time: { created: number; expires: number } }
+
+export type GatewayStatus = {
+  configured: boolean
+  authenticated: boolean
+  requireAuth: boolean
+  lockProviders: boolean
+  allowDeviceFlow: boolean
+  managed: boolean
+  apiBaseUrl?: string
+  brokerBaseUrl?: string
+  user?: GatewayUser
+  models: Array<string>
+  expiresAt?: number
+  reason?: "not_signed_in" | "expired" | "revoked" | "unreachable"
+  credentialID?: string
+  maxBudgetUsd?: number | "Infinity" | "-Infinity" | "NaN" | null
+  spendUsd?: number | "Infinity" | "-Infinity" | "NaN" | null
+}
 
 export type McpServer = {
   name: string
@@ -1907,6 +1929,24 @@ export type IntegrationUpdated = {
   data: {}
 }
 
+export type GatewayAuthRequired = {
+  id: EventID
+  created: number
+  metadata?: { [x: string]: any }
+  type: "gateway.auth_required"
+  location?: LocationRef
+  data: { reason: "not_signed_in" | "expired" | "revoked" | "unreachable"; message: string; brokerUrl?: string }
+}
+
+export type GatewayStatusChanged = {
+  id: EventID
+  created: number
+  metadata?: { [x: string]: any }
+  type: "gateway.status_changed"
+  location?: LocationRef
+  data: { authenticated: boolean; reason?: "not_signed_in" | "expired" | "revoked" | "unreachable" }
+}
+
 export type ProviderUpdated = {
   id: EventID
   created: number
@@ -2809,6 +2849,15 @@ export type ConfigEntry =
         worktree?: ConfigWorktree
         warming?: boolean | { prompt?: string; interval?: "auto" | (string & {}); duration?: string }
         network?: { allowedHosts?: Array<string> }
+        gateway?: {
+          url?: string
+          brokerUrl?: string
+          requireAuth?: boolean
+          lockProviders?: boolean
+          allowDeviceFlow?: boolean
+          clientName?: "cli" | "vscode" | "desktop" | "server"
+          modelRefreshSeconds?: number
+        }
         workflows?: {
           profile?: "full" | "compact" | "off"
           approvalMode?: "semi-auto" | "step" | "auto"
@@ -3219,6 +3268,8 @@ export type V2Event =
   | CredentialUpdated
   | CredentialSwitched
   | IntegrationUpdated
+  | GatewayAuthRequired
+  | GatewayStatusChanged
   | ProviderUpdated
   | ModelUpdated
   | AgentUpdated
@@ -3388,6 +3439,15 @@ export type MessageNotFoundError = {
 }
 export const isMessageNotFoundError = (value: unknown): value is MessageNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "MessageNotFoundError"
+
+export type GatewayAuthRequiredError = {
+  readonly _tag: "GatewayAuthRequiredError"
+  readonly reason: "not_signed_in" | "expired" | "revoked" | "unreachable"
+  readonly message: string
+  readonly brokerUrl?: string | undefined
+}
+export const isGatewayAuthRequiredError = (value: unknown): value is GatewayAuthRequiredError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "GatewayAuthRequiredError"
 
 export type ConflictError = {
   readonly _tag: "ConflictError"
@@ -4536,6 +4596,17 @@ export type ExperimentalIntegrationWellknownAddInput = {
 
 export type ExperimentalIntegrationWellknownAddOutput = void
 
+export type GatewayStatusInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly verify?: boolean | undefined
+}
+
+export type GatewayStatusOutput = GatewayStatus
+
+export type GatewayLogoutInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
+
+export type GatewayLogoutOutput = GatewayLogoutResult
+
 export type McpListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
 export type McpListOutput = { location: LocationPublicRef; data: Array<McpServer> }
@@ -4792,6 +4863,8 @@ export type EventSubscribeInput = {
         | "credential.updated"
         | "credential.switched"
         | "integration.updated"
+        | "gateway.auth_required"
+        | "gateway.status_changed"
         | "provider.updated"
         | "model.updated"
         | "agent.updated"

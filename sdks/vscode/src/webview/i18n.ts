@@ -140,6 +140,32 @@ export interface WorkbenchStrings {
   readonly imageTooLarge: string;
   readonly codeLabel: string;
   readonly close: string;
+  readonly gatewaySignInTitle: string;
+  readonly gatewayEndpointLabel: string;
+  readonly gatewayReasonNotSignedIn: string;
+  readonly gatewayReasonExpired: string;
+  readonly gatewayReasonRevoked: string;
+  readonly gatewayReasonUnreachable: string;
+  readonly gatewaySignInBrowser: string;
+  readonly gatewaySignInDevice: string;
+  readonly gatewayWaitingBrowser: string;
+  readonly gatewayWaitingDevice: string;
+  readonly gatewayReopenLink: string;
+  readonly gatewayOpenVerification: string;
+  readonly gatewayPasteSummary: string;
+  readonly gatewayPasteLabel: string;
+  readonly gatewayPastePlaceholder: string;
+  readonly gatewaySubmitCallback: string;
+  readonly gatewayDeviceCodeLabel: string;
+  readonly gatewayCopyCode: string;
+  readonly gatewayCancel: string;
+  readonly gatewayRefreshStatus: string;
+  readonly gatewaySignOut: string;
+  readonly gatewaySignInMenu: string;
+  readonly gatewayAccountSignedIn: string;
+  readonly gatewayTooltipTeam: string;
+  readonly gatewayTooltipRole: string;
+  readonly gatewayTooltipExpires: string;
 }
 
 const EN: WorkbenchStrings = {
@@ -282,6 +308,32 @@ const EN: WorkbenchStrings = {
   imageTooLarge: "Image exceeds the 20 MB attachment limit.",
   codeLabel: "code",
   close: "Close",
+  gatewaySignInTitle: "Sign in to CodeVista",
+  gatewayEndpointLabel: "Gateway",
+  gatewayReasonNotSignedIn: "Sign in with your organization account to use CodeVista.",
+  gatewayReasonExpired: "Your CodeVista Gateway session has expired. Please sign in again.",
+  gatewayReasonRevoked: "Your CodeVista Gateway session was revoked or signed out.",
+  gatewayReasonUnreachable: "CodeVista Gateway is currently unreachable. Check your connection and try again.",
+  gatewaySignInBrowser: "Sign In via Browser",
+  gatewaySignInDevice: "Sign In with Device Code",
+  gatewayWaitingBrowser: "Waiting for browser sign-in...",
+  gatewayWaitingDevice: "Waiting for device authorization...",
+  gatewayReopenLink: "Re-open Link",
+  gatewayOpenVerification: "Open Verification Page",
+  gatewayPasteSummary: "Browser can't reach localhost? Paste callback URL",
+  gatewayPasteLabel: "Callback URL",
+  gatewayPastePlaceholder: "Paste the full redirect URL from your browser...",
+  gatewaySubmitCallback: "Submit Callback URL",
+  gatewayDeviceCodeLabel: "Verification Code",
+  gatewayCopyCode: "Copy Code",
+  gatewayCancel: "Cancel",
+  gatewayRefreshStatus: "Refresh Status",
+  gatewaySignOut: "Sign Out",
+  gatewaySignInMenu: "Sign In",
+  gatewayAccountSignedIn: "Signed in",
+  gatewayTooltipTeam: "Team",
+  gatewayTooltipRole: "Role",
+  gatewayTooltipExpires: "Expires",
 };
 
 const VI: WorkbenchStrings = {
@@ -424,6 +476,32 @@ const VI: WorkbenchStrings = {
   imageTooLarge: "Ảnh vượt quá giới hạn 20 MB.",
   codeLabel: "mã",
   close: "Đóng",
+  gatewaySignInTitle: "Đăng nhập CodeVista",
+  gatewayEndpointLabel: "Cổng kết nối",
+  gatewayReasonNotSignedIn: "Đăng nhập bằng tài khoản tổ chức để sử dụng CodeVista.",
+  gatewayReasonExpired: "Phiên CodeVista Gateway của bạn đã hết hạn. Vui lòng đăng nhập lại.",
+  gatewayReasonRevoked: "Phiên CodeVista Gateway của bạn đã bị thu hồi hoặc đã đăng xuất.",
+  gatewayReasonUnreachable: "Hiện không thể kết nối tới CodeVista Gateway. Vui lòng kiểm tra kết nối và thử lại.",
+  gatewaySignInBrowser: "Đăng nhập qua trình duyệt",
+  gatewaySignInDevice: "Đăng nhập bằng mã thiết bị",
+  gatewayWaitingBrowser: "Đang chờ đăng nhập trên trình duyệt...",
+  gatewayWaitingDevice: "Đang chờ xác minh thiết bị...",
+  gatewayReopenLink: "Mở lại liên kết",
+  gatewayOpenVerification: "Mở trang xác minh",
+  gatewayPasteSummary: "Trình duyệt không mở được localhost? Dán URL chuyển hướng",
+  gatewayPasteLabel: "URL phản hồi",
+  gatewayPastePlaceholder: "Dán toàn bộ URL chuyển hướng từ trình duyệt...",
+  gatewaySubmitCallback: "Gửi URL xác thực",
+  gatewayDeviceCodeLabel: "Mã xác minh",
+  gatewayCopyCode: "Sao chép mã",
+  gatewayCancel: "Hủy",
+  gatewayRefreshStatus: "Làm mới trạng thái",
+  gatewaySignOut: "Đăng xuất",
+  gatewaySignInMenu: "Đăng nhập",
+  gatewayAccountSignedIn: "Đã đăng nhập",
+  gatewayTooltipTeam: "Nhóm",
+  gatewayTooltipRole: "Vai trò",
+  gatewayTooltipExpires: "Hết hạn",
 };
 
 export const WORKBENCH_STRINGS: Readonly<Record<ResolvedLocale, WorkbenchStrings>> = {

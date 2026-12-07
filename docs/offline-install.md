@@ -235,6 +235,8 @@ CodeVista ships with full English (`en`) and Vietnamese (`vi`) localization. Lan
 5. **UI picker:** Switch live in the Desktop App, Web UI, or TUI settings menu.
 6. **VS Code setting:** Set `"codevista.locale": "vi"` in VS Code `settings.json`.
 
+> **Managed Enterprise Gateway & Internal Auth:** If your organization deploys a self-hosted CodeVista Gateway (`deploy/gateway/`) with internal user authentication and audit logging, see [docs/gateway-auth.md](./gateway-auth.md).
+
 ---
 
 ## Tiếng Việt
@@ -445,3 +447,5 @@ CodeVista hỗ trợ song ngữ Anh (`en`) và Việt (`vi`) theo thứ tự ưu
 4. **Biến ngôn ngữ hệ thống:** `LANG=vi_VN.UTF-8`
 5. **Bộ chọn trên giao diện:** Chuyển trực tiếp trong phần Cài đặt của Desktop App, Web UI hoặc TUI.
 6. **Cài đặt VS Code:** Thiết lập `"codevista.locale": "vi"` trong `settings.json`.
+
+> **Gateway Quản trị & Xác thực Nội bộ:** Nếu tổ chức của bạn triển khai CodeVista Gateway tự lưu trữ (`deploy/gateway/`) kèm xác thực người dùng nội bộ và nhật ký kiểm toán, xem thêm tại [docs/gateway-auth.md](./gateway-auth.md).

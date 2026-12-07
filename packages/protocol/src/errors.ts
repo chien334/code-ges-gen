@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { Gateway } from "@codevista/schema/gateway"
 import { Skill } from "@codevista/schema/skill"
 import { Location } from "@codevista/schema/location"
 
@@ -41,6 +42,16 @@ export class RpcInternalError extends Schema.TaggedError<RpcInternalError>()(
 export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
   "UnauthorizedError",
   { message: Schema.String },
+  { httpApiStatus: 401 },
+) {}
+
+export class GatewayAuthRequiredError extends Schema.TaggedError<GatewayAuthRequiredError>()(
+  "GatewayAuthRequiredError",
+  {
+    reason: Gateway.AuthReason,
+    message: Schema.String,
+    brokerUrl: Schema.optional(Schema.String),
+  },
   { httpApiStatus: 401 },
 ) {}
 

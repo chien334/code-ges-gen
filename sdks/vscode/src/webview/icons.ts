@@ -39,7 +39,11 @@ export type IconName =
   | "search"
   | "externalLink"
   | "warning"
-  | "info";
+  | "info"
+  | "lock"
+  | "logOut"
+  | "user"
+  | "key";
 
 type SvgShape =
   | { readonly tag: "path"; readonly d: string; readonly fill?: string }
@@ -175,6 +179,23 @@ const ICON_SHAPES: Readonly<Record<IconName, readonly SvgShape[]>> = {
     { tag: "circle", cx: "8", cy: "8", r: "5.75" },
     { tag: "line", x1: "8", y1: "7.25", x2: "8", y2: "11" },
     { tag: "circle", cx: "8", cy: "5", r: "0.7" },
+  ],
+  lock: [
+    { tag: "rect", x: "3", y: "7.25", width: "10", height: "6.5", rx: "1.5" },
+    { tag: "path", d: "M5.25 7.25V5.25a2.75 2.75 0 0 1 5.5 0v2" },
+  ],
+  logOut: [
+    { tag: "path", d: "M6 13.5H3.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H6" },
+    { tag: "polyline", points: "10 11 13.5 8 10 5" },
+    { tag: "line", x1: "6", y1: "8", x2: "13.5", y2: "8" },
+  ],
+  user: [
+    { tag: "circle", cx: "8", cy: "5.25", r: "2.5" },
+    { tag: "path", d: "M3 13.5a5 5 0 0 1 10 0" },
+  ],
+  key: [
+    { tag: "circle", cx: "5.5", cy: "8", r: "2.5" },
+    { tag: "path", d: "M8 8h5.5M11.5 8v2.25M13.5 8v1.75" },
   ],
 };
 
