@@ -49,10 +49,10 @@ describe("SkillPlugin.Plugin", () => {
 
       expect(skills).toContainEqual(
         expect.objectContaining({
-          id: "opencode",
-          name: "OpenCode",
-          path: "skill://opencode/SKILL.md",
-          description: expect.stringContaining("any question about OpenCode itself"),
+          id: "codevista",
+          name: "CodeVista",
+          path: "skill://codevista/SKILL.md",
+          description: expect.stringContaining("any question about CodeVista itself"),
         }),
       )
       expect(skills).toContainEqual(
@@ -60,10 +60,10 @@ describe("SkillPlugin.Plugin", () => {
           id: "report",
           name: "Report",
           path: "skill://report/SKILL.md",
-          description: expect.stringContaining("opencode issue"),
+          description: expect.stringContaining("CodeVista issue"),
         }),
       )
-      expect(report?.content).toContain("- opencode version: 1.2.3")
+      expect(report?.content).toContain("- codevista version: 1.2.3")
       expect(report?.content).toContain("- install/channel: beta")
     }),
   )
@@ -91,7 +91,7 @@ describe("SkillPlugin.Plugin", () => {
     ),
   )
 
-  it.effect("leaves opencode:// fetch out of the opencode skill in a confined workspace environment", () =>
+  it.effect("leaves opencode:// fetch out of the codevista skill in a confined workspace environment", () =>
     Effect.gen(function* () {
       const skill = yield* Skill.Service
       yield* SkillPlugin.Plugin.effect(
@@ -103,13 +103,13 @@ describe("SkillPlugin.Plugin", () => {
         Effect.provide(Flag.testLayer([], { app: { channel: "local" } })),
         Effect.provide(sandboxEnvironment),
       )
-      const opencode = (yield* skill.list()).find((item) => item.id === "opencode")
-      expect(opencode?.content).toBe(SkillPlugin.OpencodeContent)
-      expect(opencode?.content).not.toContain("opencode://")
+      const codevista = (yield* skill.list()).find((item) => item.id === "codevista")
+      expect(codevista?.content).toBe(SkillPlugin.CodeVistaContent)
+      expect(codevista?.content).not.toContain("opencode://")
     }),
   )
 
-  it.effect("advertises opencode:// fetch in the opencode skill on the server's own environment", () =>
+  it.effect("advertises opencode:// fetch in the codevista skill on the server's own environment", () =>
     Effect.gen(function* () {
       const skill = yield* Skill.Service
       yield* SkillPlugin.Plugin.effect(
@@ -121,8 +121,8 @@ describe("SkillPlugin.Plugin", () => {
         Effect.provide(Flag.testLayer([], { app: { channel: "local" } })),
         Effect.provide(localEnvironment),
       )
-      const opencode = (yield* skill.list()).find((item) => item.id === "opencode")
-      expect(opencode?.content).toContain("opencode://")
+      const codevista = (yield* skill.list()).find((item) => item.id === "codevista")
+      expect(codevista?.content).toContain("opencode://")
     }),
   )
 })

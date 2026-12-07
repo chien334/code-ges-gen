@@ -1,4 +1,4 @@
-export * as OpenCodeTools from "./opencode.js"
+export * as CodeVistaTools from "./codevista.js"
 
 import { SystemPart, ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
@@ -96,8 +96,8 @@ const ModelsOutput = Schema.Struct({
 })
 
 export const Plugin = {
-  id: "opencode.tools",
-  effect: Effect.fn("OpenCodeTools.Plugin")(function* (ctx: Context) {
+  id: "codevista.tools",
+  effect: Effect.fn("CodeVistaTools.Plugin")(function* (ctx: Context) {
     const access = yield* FileAccess.Service
     const permission = yield* Permission.Service
     const environment = yield* Environment.Service
@@ -120,7 +120,7 @@ export const Plugin = {
         draft.namespace({
           name: "opencode",
           description:
-            "Tools for managing OpenCode itself, such as working with sessions and worktrees, searching the available models, and reading MCP resources.",
+            "Tools for managing CodeVista itself, such as working with sessions and worktrees, searching the available models, and reading MCP resources.",
         })
         draft.add({
           name: "rename",

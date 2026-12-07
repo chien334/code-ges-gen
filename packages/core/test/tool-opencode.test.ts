@@ -14,7 +14,7 @@ import { Provider } from "@opencode/core/provider"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
 import { Tool } from "@opencode/core/tool"
-import { OpenCodeTools } from "@opencode/core/tool/plugin/opencode"
+import { CodeVistaTools } from "@opencode/core/tool/plugin/codevista"
 import { WorktreeTable } from "@opencode/core/worktree/sql"
 import { WorktreeStrategies } from "@opencode/core/worktree/strategies"
 import { Workspace } from "@opencode/core/workspace"
@@ -84,7 +84,7 @@ it.effect("groups available models by provider with paging", () =>
         model.enabled = false
       })
     })
-    yield* OpenCodeTools.Plugin.effect(pluginHost)
+    yield* CodeVistaTools.Plugin.effect(pluginHost)
     // The caller runs on `test`, which sorts first despite `other` coming earlier alphabetically.
     const session = yield* sessions.create({
       location: Location.Ref.make({ directory: location.directory }),
@@ -202,7 +202,7 @@ worktreeIt.live("creates, lists, and removes worktrees for the plugin's project"
       .run()
       .pipe(Effect.orDie)
     yield* strategies.transform((editor) => editor.configure({ directory: AbsolutePath.make(parent.path) }))
-    yield* OpenCodeTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
+    yield* CodeVistaTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
     const session = yield* sessions.create({ location: Location.Ref.make({ directory: location.directory }) })
     const registry = yield* Tool.Service
     const program = (code: string) =>
@@ -285,7 +285,7 @@ it.effect("adapts the worktree session_move hint to execute, direct tools, or ne
   Effect.gen(function* () {
     const plugins = yield* Plugin.Service
     const hooks = yield* PluginHooks.Service
-    yield* OpenCodeTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
+    yield* CodeVistaTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
     const model = Model.Ref.make({ providerID: Provider.ID.make("test"), id: Model.ID.make("alpha") })
     const trigger = (tools: Record<string, { description: string; input: Record<string, never> }>) =>
       hooks
@@ -339,7 +339,7 @@ confined.effect("withholds session moves and worktrees from a confined workspace
     const plugins = yield* Plugin.Service
     const hooks = yield* PluginHooks.Service
     const model = Model.Ref.make({ providerID: Provider.ID.make("test"), id: Model.ID.make("alpha") })
-    yield* OpenCodeTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
+    yield* CodeVistaTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
 
     const snapshot = yield* (yield* Tool.Service).snapshot()
     const paths = snapshot.codeModeCatalog ? codeModeListings(snapshot.codeModeCatalog).map((entry) => entry.path) : []
@@ -369,7 +369,7 @@ it.effect("refuses to move a session that belongs to a workspace environment", (
     const plugins = yield* Plugin.Service
     const sessions = yield* Session.Service
     const location = yield* Location.Service
-    yield* OpenCodeTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
+    yield* CodeVistaTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
     const caller = yield* sessions.create({ location: Location.Ref.make({ directory: location.directory }) })
     const sandboxed = yield* sessions.create({
       location: Location.Ref.make({ directory: confinedDirectory, workspaceID: confinedID }),
