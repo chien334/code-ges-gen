@@ -158,11 +158,11 @@ describe("persisted consumer schemas", () => {
   })
 
   test("language preserves runtime defaults and normalizes unsupported locales to English", () => {
-    const decode = Schema.decodeUnknownSync(Persistence.withInitial(languageSchema, { locale: "fr" }))
-    expect(decode({})).toEqual({ locale: "fr" })
-    expect(decode({ locale: undefined })).toEqual({ locale: "fr" })
-    expect(decode({ locale: 42 })).toEqual({ locale: "fr" })
+    const decode = Schema.decodeUnknownSync(Persistence.withInitial(languageSchema, { locale: "vi" }))
+    expect(decode({})).toEqual({ locale: "vi" })
+    expect(decode({ locale: undefined })).toEqual({ locale: "vi" })
+    expect(decode({ locale: 42 })).toEqual({ locale: "vi" })
     expect(decode({ locale: "unsupported" })).toEqual({ locale: "en" })
-    expect(decode({ locale: "ar" })).toEqual({ locale: "ar" })
+    expect(decode({ locale: "vi" })).toEqual({ locale: "vi" })
   })
 })

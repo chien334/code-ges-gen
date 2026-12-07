@@ -2808,6 +2808,7 @@ export type ConfigEntry =
         plugins?: Array<string | { package: string; options?: { [x: string]: JsonValue } }>
         worktree?: ConfigWorktree
         warming?: boolean | { prompt?: string; interval?: "auto" | (string & {}); duration?: string }
+        network?: { allowedHosts?: Array<string> }
         providers?: {
           [x: string]: {
             canonical?: ProviderID

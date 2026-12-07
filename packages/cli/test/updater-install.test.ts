@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node"
 import { Global } from "@codevista/util/global"
 import { AppProcess } from "@codevista/util/process"
 import { expect, spyOn } from "bun:test"
-import { Effect, Exit, FileSystem, Stream } from "effect"
+import { Effect, Exit, FileSystem, Redacted, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import path from "node:path"
 import { Updater } from "../src/services/updater"
@@ -68,20 +68,23 @@ function fixture(
         realPath: (target) => (target === execPath ? Effect.succeed(executable) : fs.realPath(target)),
       }),
       Effect.provideService(AppProcess.Service, {
-        spawn: (command) => spawner.spawn(command),
+        ...spawner,
         run: (command) => {
           if (command._tag !== "StandardCommand") return Effect.die(new Error("expected StandardCommand"))
-          commands.push([command.command, ...command.args])
-          const reply = respond(command)
+          const args = command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg))
+          commands.push([command.command, ...args])
+          const reply = respond({ command: command.command, args })
           if (reply.error) return Effect.fail(reply.error)
           return Effect.succeed({
+            command: command.command,
             exitCode: reply.exitCode ?? 0,
             stdout: reply.stdout ?? Buffer.alloc(0),
             stderr: reply.stderr ?? Buffer.alloc(0),
+            stdoutTruncated: false,
+            stderrTruncated: false,
           })
         },
-        runToFile: () => Effect.die(new Error("not implemented")),
-        lines: () => Stream.empty,
+        runStream: () => Stream.empty,
       }),
     )
     return { updater, commands, requests }

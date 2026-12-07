@@ -12,7 +12,7 @@ const requiredDirs = [
 const optionalDirs = ["packages/cli/src/i18n", "packages/tui/src/i18n"]
 
 function extractDict(mod: Record<string, unknown>, filePath: string): Record<string, string> {
-  const candidate = mod.dict ?? mod.default
+  const candidate = mod.dict ?? mod.default ?? mod.CLI_EN ?? mod.CLI_VI ?? mod.TUI_EN ?? mod.TUI_VI
   if (!candidate || typeof candidate !== "object") {
     throw new Error(`Expected 'dict' or default object export in ${filePath}`)
   }

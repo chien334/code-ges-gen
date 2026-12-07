@@ -20359,6 +20359,18 @@
               }
             ]
           },
+          "network": {
+            "type": "object",
+            "properties": {
+              "allowedHosts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
           "providers": {
             "type": "object",
             "additionalProperties": {

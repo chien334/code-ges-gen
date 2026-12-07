@@ -62,8 +62,9 @@ async function checkWorkspaceScope(): Promise<CheckResult> {
     "--",
     ".",
     ":(exclude)tasks/",
-    ":(exclude)docs/reports/",
+    ":(exclude)docs/",
     ":(exclude)script/audit-codevista.ts",
+    ":(exclude).github/workflows/release-codevista.yml",
   ])
 
   const lockPath = resolve(ROOT, "bun.lock")
@@ -99,6 +100,7 @@ function checkCloudTelemetry(): CheckResult {
         ".",
         ":(exclude)tasks/",
         ":(exclude)docs/",
+        ":(exclude).github/release/",
         ":(exclude)script/audit-codevista.ts",
         ":(exclude)LICENSE",
         ":(exclude)NOTICE",

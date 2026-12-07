@@ -273,10 +273,10 @@ describe("ModelsDev Service", () => {
   it.live("takes each model's package from its first API and skips URLs packages build themselves", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      const azureAPI = (protocol: string, opencodeai: string) => ({
+      const watsonxAPI = (protocol: string, aisdk: string) => ({
         [protocol]: {
-          base_url: "https://${AZURE_RESOURCE_NAME}.openai.azure.com/openai/v1",
-          sdk: { aisdk: "@ai-sdk/azure", opencodeai },
+          base_url: "https://us-south.ml.cloud.ibm.com",
+          sdk: { aisdk },
         },
       })
       writeCache(cache, {
@@ -288,7 +288,7 @@ describe("ModelsDev Service", () => {
               api: {
                 responses: {
                   base_url: "https://api.acme.test/v1",
-                  sdk: { aisdk: "@ai-sdk/openai", opencodeai: "@codevista/ai/providers/openai/responses" },
+                  sdk: { aisdk: "@ai-sdk/openai", opencodeai: "@codevista/ai/providers/openai-compatible/responses" },
                   capabilities: {
                     tools: { freeform: ["text", "future-grammar", "lark"] },
                     effort_updates: true,
@@ -318,9 +318,14 @@ describe("ModelsDev Service", () => {
           name: "Azure",
           env: ["AZURE_RESOURCE_NAME", "AZURE_API_KEY"],
           models: {
-            "gpt-5": sourceModel("gpt-5", { api: azureAPI("responses", "@codevista/ai/providers/azure/responses") }),
+            "gpt-5": sourceModel("gpt-5", { api: watsonxAPI("responses", "watsonx-ai-provider") }),
             "custom-chat": sourceModel("custom-chat", {
-              api: azureAPI("chat-completions", "@codevista/ai/providers/azure/chat"),
+              api: {
+                responses: {
+                  base_url: "https://${AZURE_RESOURCE_NAME}.openai.azure.com/openai/v1",
+                  sdk: { aisdk: "@ai-sdk/openai", opencodeai: "@codevista/ai/providers/openai-compatible/responses" },
+                },
+              },
             }),
             claude: sourceModel("claude", {
               api: {
@@ -340,12 +345,12 @@ describe("ModelsDev Service", () => {
         ModelsDev.Service.use((service) => service.get()),
       )
       const acmeModel = (id: string) => acme?.models.find((model) => model.id === id)
-      expect(acmeModel("acme-responses")?.package).toBe("@codevista/ai/providers/openai/responses")
+      expect(acmeModel("acme-responses")?.package).toBe("@codevista/ai/providers/openai-compatible/responses")
       expect(acmeModel("acme-responses")?.settings).toBeUndefined()
       expect(acmeModel("acme-responses")?.capabilities.freeform).toEqual(["text", "lark"])
       expect(acmeModel("acme-1")?.capabilities.freeform).toBeUndefined()
-      // Without an opencode package, the AI SDK package maps to the native one as before.
-      expect(acmeModel("acme-fallback")?.package).toBe("@codevista/ai/providers/anthropic")
+      // Without an opencode package, the AI SDK package maps to the native compatible one.
+      expect(acmeModel("acme-fallback")?.package).toBe("@codevista/ai/providers/anthropic-compatible")
       expect(acmeModel("acme-fallback")?.capabilities.freeform).toEqual([])
       // Only a yes on the model's API is passed on; false leaves the protocol's own detection.
       expect(acmeModel("acme-responses")?.compatibility).toMatchObject({
@@ -353,15 +358,20 @@ describe("ModelsDev Service", () => {
         supportsSystemUpdates: true,
       })
       expect(acmeModel("acme-fallback")?.compatibility?.supportsEffortUpdates).toBeUndefined()
-      expect(acmeModel("acme-fallback")?.settings).toEqual({ baseURL: "https://claude.acme.test/v1" })
+      expect(acmeModel("acme-fallback")?.settings).toEqual({
+        baseURL: "https://claude.acme.test/v1",
+        provider: "acme",
+      })
 
       const azureModel = (id: string) => azure?.models.find((model) => model.id === id)
-      expect(azure?.info.package).toBe("@codevista/ai/providers/azure/responses")
+      expect(azure?.info.package).toBe("aisdk:watsonx-ai-provider")
       expect(azure?.info.settings).toBeUndefined()
       expect(azureModel("gpt-5")?.package).toBeUndefined()
       expect(azureModel("gpt-5")?.settings).toBeUndefined()
-      expect(azureModel("custom-chat")?.package).toBe("@codevista/ai/providers/azure/chat")
-      expect(azureModel("custom-chat")?.settings).toBeUndefined()
+      expect(azureModel("custom-chat")?.package).toBe("@codevista/ai/providers/openai-compatible/responses")
+      expect(azureModel("custom-chat")?.settings).toEqual({
+        baseURL: "https://${AZURE_RESOURCE_NAME}.openai.azure.com/openai/v1",
+      })
       expect(azureModel("claude")?.settings).toEqual({
         baseURL: "https://${AZURE_RESOURCE_NAME}.services.ai.azure.com/anthropic/v1",
         provider: "azure",
@@ -546,8 +556,8 @@ describe("ModelsDev Service", () => {
       })
       expect(model("next")).toMatchObject({ package: undefined, settings: { provider: "acme" } })
       expect(model("sdk-fallback")).toMatchObject({
-        package: "@codevista/ai/providers/anthropic",
-        settings: { baseURL: "https://claude.acme.test/v1" },
+        package: "@codevista/ai/providers/anthropic-compatible",
+        settings: { baseURL: "https://claude.acme.test/v1", provider: "acme" },
       })
       expect(model("image-known")).toMatchObject({
         package: "@codevista/ai/providers/openai-compatible/images",
@@ -679,11 +689,7 @@ describe("ModelsDev Service", () => {
             "acme-2-flex": sourceModel("acme-2-flex"),
             claude: sourceModel("claude", {
               ...tiers({ service_tier: ["fast"] }),
-              api: api("messages", "@codevista/ai/providers/anthropic"),
-            }),
-            nova: sourceModel("nova", {
-              ...tiers({ service_tier: ["priority", "ultrafast"] }),
-              api: api("converse", "@codevista/ai/providers/amazon-bedrock"),
+              api: api("messages", "@codevista/ai/providers/anthropic-compatible"),
             }),
             // No tier list: its mode still says how to ask for the speed.
             kimi: sourceModel("kimi", {
@@ -707,9 +713,6 @@ describe("ModelsDev Service", () => {
         ["acme-2-flex", "acme-2-flex", undefined],
         ["claude", "claude", undefined],
         ["claude-fast", "claude Fast", "fast"],
-        ["nova", "nova", undefined],
-        ["nova-fast", "nova Fast", "fast"],
-        ["nova-ultrafast", "nova Ultrafast", "ultrafast"],
         ["kimi", "kimi", undefined],
         ["kimi-priority", "kimi Priority", "priority"],
       ])
@@ -729,10 +732,8 @@ describe("ModelsDev Service", () => {
       expect(model("acme-1-fast")?.headers).toBeUndefined()
       expect(model("acme-1-ultrafast")?.cost[0]?.input).toBe(Money.USDPerMillionTokens.make(12))
       expect(model("acme-1-pro")).toMatchObject({ body: { reasoning: { mode: "pro" } } })
-      // The Messages API calls its fast tier a speed, and Converse only names Bedrock's own tiers.
+      // The Messages API calls its fast tier a speed.
       expect(model("claude-fast")?.settings).toMatchObject({ speed: "fast" })
-      expect(model("nova-fast")?.settings).toMatchObject({ serviceTier: "priority" })
-      expect(model("nova-ultrafast")?.body).toEqual({ additionalModelRequestFields: { service_tier: "ultrafast" } })
       expect(model("kimi-priority")).toMatchObject({
         experimental: speed("kimi", "priority"),
         body: { service_tier: "priority" },
@@ -741,8 +742,8 @@ describe("ModelsDev Service", () => {
       // Without speeds only the modes are models, as before, and nothing is marked.
       const [plain] = yield* ModelsDev.decodeSnapshot(catalog)
       expect(plain?.models.map((item) => item.id)).toEqual(
-        ["acme-1", "acme-1-fast", "acme-1-pro", "acme-2", "acme-2-flex", "claude", "nova", "kimi", "kimi-priority"].map(
-          (id) => Model.ID.make(id),
+        ["acme-1", "acme-1-fast", "acme-1-pro", "acme-2", "acme-2-flex", "claude", "kimi", "kimi-priority"].map((id) =>
+          Model.ID.make(id),
         ),
       )
       expect(plain?.models.some((item) => item.experimental)).toBe(false)
@@ -776,11 +777,11 @@ describe("ModelsDev Service", () => {
               "decision-chat-only": sourceModel("decision-chat-only", { type: "decision", api: api(chatPackage) }),
               "decision-image-only": sourceModel("decision-image-only", {
                 type: "decision",
-                api: api("@codevista/ai/providers/openrouter/images"),
+                api: api("@codevista/ai/providers/openai-compatible/images"),
               }),
               decision: sourceModel("decision", {
                 type: "decision",
-                api: api("@codevista/ai/providers/openrouter/decisions"),
+                api: api("@codevista/ai/providers/openai-compatible/decisions"),
               }),
             },
           },
@@ -789,7 +790,7 @@ describe("ModelsDev Service", () => {
       expect(acme?.models.map((item) => [item.id, item.type, item.package ?? acme.info.package])).toEqual([
         [Model.ID.make("chat"), "chat", chatPackage],
         [Model.ID.make("image"), "image", "@codevista/ai/providers/openai-compatible/images"],
-        [Model.ID.make("decision"), "decision", "@codevista/ai/providers/openrouter/decisions"],
+        [Model.ID.make("decision"), "decision", "@codevista/ai/providers/openai-compatible/decisions"],
       ])
     }),
   )
@@ -880,7 +881,10 @@ describe("ModelsDev Service", () => {
     Effect.gen(function* () {
       const cache = makeCache()
       const api = {
-        images: { base_url: "https://api.acme.test/v1", sdk: { opencodeai: "@codevista/ai/providers/openai/images" } },
+        images: {
+          base_url: "https://api.acme.test/v1",
+          sdk: { opencodeai: "@codevista/ai/providers/openai-compatible/images" },
+        },
       }
       const model = (id: string, type: string) => ({
         id,

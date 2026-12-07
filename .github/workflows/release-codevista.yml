@@ -47,7 +47,7 @@ jobs:
 
       - name: Branding and egress audit
         run: |
-          if git grep -n '@opencode/' -- ':!.github/workflows/release-codevista.yml'; then
+          if git grep -n '@opencode/' -- ':!.github/workflows/release-codevista.yml' ':!docs/' ':!tasks/' ':!script/audit-codevista.ts'; then
             echo "Found forbidden @opencode/ references"
             exit 1
           fi

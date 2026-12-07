@@ -544,39 +544,6 @@ const sapAICore: Protocol = (model, support) => {
   }
 }
 
-// gitlab-ai-provider reads `providerOptions.gitlab.thinking` (Anthropic) and
-// `providerOptions.gitlab.reasoningEffort` (OpenAI Chat and Responses). Its adaptive
-// thinking config carries the effort inline and always requests summarized display.
-const gitlabAnthropic: Protocol = (model, support) => {
-  const info = claudeInfo(model)
-  const adaptive = (effort: string): Overlay => thinking("adaptive", { effort })
-  switch (support.type) {
-    case "effort": {
-      if (info.manual) return gitlabAnthropic(model, { type: "budget_tokens", min: 1024 })
-      const defaults = info.major === 4 && info.minor === 6 ? [...EFFORTS, "max"] : [...EFFORTS, "xhigh", "max"]
-      return efforts(support.values ?? defaults, (effort) =>
-        effort === "none" ? thinking("disabled") : adaptive(effort),
-      )
-    }
-    case "toggle": {
-      if (info.always) return []
-      const enabled = info.manual ? manualThinking(model) : adaptive("high")
-      if (!enabled) return []
-      return toggle(thinking("disabled"), enabled)
-    }
-    case "budget_tokens":
-      return budgets(model, support, thinkingBudget, ANTHROPIC_OUTPUT_TOKEN_MAX)
-  }
-}
-
-const gitlab: Protocol = (model, support) => {
-  const id = modelID(model).toLowerCase()
-  if (id.startsWith("duo-workflow")) return []
-  if (claudeInfo(model).family) return gitlabAnthropic(model, support)
-  if (id.includes("gpt") || id.includes("codex")) return openaiChat(model, support)
-  return []
-}
-
 // Every package that reaches a protocol, grouped by the protocol that spells its variants. The same protocol serves
 // a provider's native package, its API-specific routes, and the AI SDK packages that keep models.dev's shape.
 const PROTOCOLS = new Map(
@@ -686,7 +653,6 @@ const PROTOCOLS = new Map(
       [vercelMessages, ["@codevista/ai/providers/vercel-ai-gateway/messages"]],
       [vercelResponses, ["@codevista/ai/providers/vercel-ai-gateway/responses"]],
       [sapAICore, AISDKNative.SAP_AI_CORE_PACKAGES.map(Provider.aisdk)],
-      [gitlab, [Provider.aisdk("gitlab-ai-provider")]],
     ] satisfies ReadonlyArray<readonly [Protocol, readonly string[]]>
   ).flatMap(([protocol, names]) => names.map((name): [string, Protocol] => [name, protocol])),
 )

@@ -1765,3 +1765,5 @@ export const dict = {
   "usage.error": "Không thể tải giới hạn sử dụng.",
   "usage.retry": "Thử lại",
 }
+
+export default dict

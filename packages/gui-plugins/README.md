@@ -274,6 +274,7 @@ The goal plugin declares the glyphs of its composer pill, one for each goal stat
 <!-- source: src/goal/index.ts -->
 
 ```ts
+import { builtinCatalog } from "@codevista/plugin/gui/builtin"
 import { Plugin } from "@codevista/plugin/gui"
 import en from "./i18n/en"
 import active from "./icons/active.svg?raw"
@@ -282,7 +283,13 @@ import paused from "./icons/paused.svg?raw"
 
 // The pill's glyph of each goal status. Each is framed to its 14px ring, the size of a pill's icon, so it draws at
 // full size there.
-export default Plugin.define({ icons: { active, paused, complete }, i18n: { en } })
+export default Plugin.define({
+  icons: { active, paused, complete },
+  i18n: builtinCatalog({
+    en,
+    vi: () => import("./i18n/vi"),
+  }),
+})
 ```
 
 Its pill then names the glyph of the goal's status, and the host colors it by `tone`:
@@ -594,6 +601,7 @@ export const Pairing = Ipc.define({
 <!-- source: src/pairing/index.ts -->
 
 ```ts
+import { builtinCatalog } from "@codevista/plugin/gui/builtin"
 import { Schema } from "effect"
 import { Plugin, Store } from "@codevista/plugin/gui"
 import en from "./i18n/en"
@@ -605,7 +613,10 @@ export default Plugin.define({
     address: Store.global(Schema.Struct({ url: Schema.NullOr(Schema.String) }), { url: null }),
   },
   icons: { pair },
-  i18n: { en },
+  i18n: builtinCatalog({
+    en,
+    vi: () => import("./i18n/vi"),
+  }),
 })
 ```
 

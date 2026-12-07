@@ -3,12 +3,23 @@
 
 export interface RecvStream {
   read(maxLength: number): Promise<number[]>
+  readExact?(size: number): Promise<number[]>
+  readToEnd?(maxLength: number): Promise<number[]>
+  id?(): bigint
+  bytesRead?(): bigint
+  stop?(errorCode: bigint): void
+  receivedReset?(): Promise<bigint>
 }
 
 export interface SendStream {
+  write?(bytes: number[]): Promise<number>
   writeAll(bytes: number[]): Promise<void>
   finish(): Promise<void>
+  reset?(errorCode: bigint): void
+  setPriority?(priority: number): void
+  priority?(): number
   stopped(): Promise<void>
+  id?(): bigint
 }
 
 export interface BiStream {
