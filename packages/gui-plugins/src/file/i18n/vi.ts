@@ -53,4 +53,12 @@ export default {
   "search.failed": "Không thể tìm kiếm tệp",
   "search.timeout": "Máy chủ phản hồi quá lâu",
   "search.offline": "Không thể kết nối tới máy chủ này",
+  "tab.activity": "Hoạt động của agent",
+  "open.app.windowsTerminal": "Windows Terminal",
+  "preview.unavailable":
+    "Không thể mở tệp trong không gian làm việc này trong ngăn trình duyệt. Hãy kiểm tra plugin trình duyệt và thử lại.",
+  "preview.outside": "Tệp HTML này nằm ngoài không gian làm việc của phiên hiện tại và không thể mở trong ngăn trình duyệt.",
+  "comment.send": "Gửi bình luận",
+  "comment.steer": "Bình luận điều hướng",
+  "comment.queue": "Xếp hàng bình luận",
 }
