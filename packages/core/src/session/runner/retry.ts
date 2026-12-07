@@ -32,6 +32,9 @@ export const policy = (sessionID: SessionSchema.ID) =>
     const decide = yield* ModelRetry.policy
     return (input: Input) =>
       Effect.gen(function* () {
+        if (ModelRetry.isEgressBlocked(input.cause) || ModelRetry.isEgressBlocked(input.error)) {
+          return { retry: false as const }
+        }
         const next = yield* decide(input)
         if (!next) return { retry: false as const }
         const event: PluginHooks.Domains["session"]["retry"] = {

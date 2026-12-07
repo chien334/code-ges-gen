@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { AIError, HttpContext, ProviderInternalError, TransportError } from "@codevista/ai/effect"
+import { EgressBlockedError } from "@codevista/util/network/egress-guard"
 import { ModelRetry } from "@codevista/core/model-retry"
 import { Agent } from "@codevista/schema/agent"
 import { Model } from "@codevista/schema/model"
@@ -97,6 +98,44 @@ describe("SessionRunnerRetry.policy", () => {
       const results: boolean[] = []
       for (let i = 0; i < 11; i++) results.push((yield* policy(input(internal))).retry)
       expect(results).toEqual([...Array(10).fill(true), false])
+    }),
+  )
+
+  it.effect("never retries EgressBlockedError causes or serialized egress guard messages", () =>
+    Effect.gen(function* () {
+      const wrappedCause = new AIError({
+        reason: new TransportError({
+          message: "Failed to fetch",
+          transport: "http",
+          operation: "request",
+          cause: new EgressBlockedError({
+            url: "https://example.com/v1",
+            host: "example.com",
+            reason: "host is not in allowlist",
+          }),
+        }),
+      })
+      const serializedMessage = new AIError({
+        reason: new TransportError({
+          message:
+            "Outbound network request blocked by CodeVista local-only egress guard: example.com (host is not in allowlist).",
+          transport: "http",
+          operation: "request",
+        }),
+      })
+
+      expect(yield* decisions(wrappedCause, 3)).toEqual([false, false, false])
+      expect(yield* decisions(serializedMessage, 3)).toEqual([false, false, false])
+
+      let attempts = 0
+      const err = yield* ModelRetry.retry(
+        Effect.suspend(() => {
+          attempts += 1
+          return Effect.fail(wrappedCause)
+        }),
+      ).pipe(Effect.flip)
+      expect(err).toBe(wrappedCause)
+      expect(attempts).toBe(1)
     }),
   )
 })

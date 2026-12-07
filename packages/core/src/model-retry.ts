@@ -1,7 +1,41 @@
 export * as ModelRetry from "./model-retry.js"
 
 import { AIError } from "@codevista/ai/effect"
+import { EgressBlockedError } from "@codevista/util/network/egress-guard"
 import { Clock, Duration, Effect, Pull, Schedule } from "effect"
+
+const EGRESS_BLOCKED_MARKER = "blocked by CodeVista local-only egress guard"
+
+/** Whether the failure (or any nested cause/reason) is a CodeVista local-only egress guard refusal. */
+export const isEgressBlocked = (error: unknown): boolean => {
+  const seen = new Set<unknown>()
+  const queue: unknown[] = [error]
+  while (queue.length > 0) {
+    const current = queue.shift()
+    if (current === undefined || current === null || seen.has(current)) continue
+    seen.add(current)
+    if (current instanceof EgressBlockedError) return true
+    if (typeof current === "string") {
+      if (current.includes(EGRESS_BLOCKED_MARKER)) return true
+      continue
+    }
+    if (typeof current !== "object") continue
+    const record = current as {
+      readonly name?: unknown
+      readonly _tag?: unknown
+      readonly message?: unknown
+      readonly cause?: unknown
+      readonly reason?: unknown
+      readonly error?: unknown
+    }
+    if (record.name === "EgressBlockedError" || record._tag === "EgressBlockedError") return true
+    if (typeof record.message === "string" && record.message.includes(EGRESS_BLOCKED_MARKER)) return true
+    if (record.cause !== undefined) queue.push(record.cause)
+    if (record.reason !== undefined) queue.push(record.reason)
+    if (record.error !== undefined) queue.push(record.error)
+  }
+  return false
+}
 
 interface Input {
   readonly cause: AIError
@@ -71,6 +105,7 @@ export const policy = Effect.gen(function* () {
   let timeouts = 0
   return (input: Input) =>
     Effect.gen(function* () {
+      if (isEgressBlocked(input.cause)) return undefined
       const now = yield* Clock.currentTimeMillis
       // Unreachable failures don't spend the general allowance, so a flaky link that also drops streams keeps it.
       const next = yield* (input.retry && isUnreachable(input.cause) ? unreachable : step)(now, input).pipe(
@@ -95,7 +130,10 @@ export const retry = <A, R>(effect: Effect.Effect<A, AIError, R>) =>
     while (true) {
       const result = yield* Effect.result(effect)
       if (result._tag === "Success") return result.success
-      const decision = yield* decide({ cause: result.failure, retry: result.failure.isRetryable })
+      const decision = yield* decide({
+        cause: result.failure,
+        retry: !isEgressBlocked(result.failure) && result.failure.isRetryable,
+      })
       if (!decision?.retry) return yield* result.failure
       yield* Effect.sleep(Duration.millis(decision.delay))
     }
@@ -108,6 +146,7 @@ const ONE_SHOT_RETRIES = 3
 const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"])
 
 const notRun = (error: AIError) => {
+  if (isEgressBlocked(error)) return false
   if (error.retryHint !== undefined) return error.retryHint
   const reason = error.reason
   if (reason._tag === "RateLimit") return true
