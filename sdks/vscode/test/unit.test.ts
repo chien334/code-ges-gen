@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   isWebviewToExtensionMessage,
   parseExtensionMessage,
@@ -10,6 +12,7 @@ import {
 } from "../src/bridge.js";
 import { DiagnosticItem, formatDiagnostics, MAX_DIAGNOSTIC_ITEMS } from "../src/diagnostics.js";
 import { LocalServerManager, ServerStatusEvent, validateServerUrl } from "../src/server.js";
+import { formatWorkflowCommand, WORKFLOW_QUICK_ITEMS } from "../src/workflows.js";
 
 describe("validateServerUrl", () => {
   test("accepts loopback URLs without allowedHosts", () => {
@@ -286,6 +289,81 @@ describe("LocalServerManager", () => {
       await manager.stop();
       manager.dispose();
       await new Promise<void>((resolve) => probeServer.close(() => resolve()));
+    }
+  });
+});
+
+describe("WORKFLOW_QUICK_ITEMS and formatWorkflowCommand", () => {
+  test("exposes all 18 workflow and SDLC items with unique IDs and zero legacy branding", () => {
+    expect(WORKFLOW_QUICK_ITEMS.length).toBe(18);
+
+    const ids = new Set(WORKFLOW_QUICK_ITEMS.map((item) => item.id));
+    expect(ids.size).toBe(WORKFLOW_QUICK_ITEMS.length);
+
+    const commands = WORKFLOW_QUICK_ITEMS.map((item) => item.command);
+    expect(commands).toContain("/workflow feature");
+    expect(commands).toContain("/workflow bugfix");
+    expect(commands).toContain("/workflow maintain");
+    expect(commands).toContain("/workflow migrate");
+    expect(commands).toContain("/workflow approve");
+    expect(commands).toContain("/workflow status");
+    expect(commands).toContain("/workflow automations list");
+    expect(commands).toContain("/spec");
+    expect(commands).toContain("/planning");
+    expect(commands).toContain("/constraints");
+    expect(commands).toContain("/build");
+    expect(commands).toContain("/build auto");
+    expect(commands).toContain("/test");
+    expect(commands).toContain("/review");
+    expect(commands).toContain("/code-simplify");
+    expect(commands).toContain("/a11y");
+    expect(commands).toContain("/webperf");
+    expect(commands).toContain("/ship");
+
+    const serialized = JSON.stringify(WORKFLOW_QUICK_ITEMS).toLowerCase();
+    expect(serialized).not.toContain("opencode");
+  });
+
+  test("formats workflow commands with and without user input", () => {
+    expect(formatWorkflowCommand("/workflow feature", "Add bilingual audit export")).toBe(
+      "/workflow feature Add bilingual audit export",
+    );
+    expect(formatWorkflowCommand("  /spec  ", "  OAuth2 login flow  ")).toBe("/spec OAuth2 login flow");
+    expect(formatWorkflowCommand("/workflow status")).toBe("/workflow status");
+    expect(formatWorkflowCommand("/workflow status", "   ")).toBe("/workflow status");
+  });
+});
+
+describe("NLS and l10n key parity", () => {
+  const extensionRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+  function readJsonRecord(relativePath: string): Record<string, string> {
+    const raw = readFileSync(path.join(extensionRoot, relativePath), "utf8");
+    return JSON.parse(raw) as Record<string, string>;
+  }
+
+  test("package.nls.json and package.nls.vi.json have identical key sets", () => {
+    const en = readJsonRecord("package.nls.json");
+    const vi = readJsonRecord("package.nls.vi.json");
+    expect(Object.keys(en).sort()).toEqual(Object.keys(vi).sort());
+    expect(en["command.runWorkflow.title"]).toBeDefined();
+    expect(vi["command.runWorkflow.title"]).toBeDefined();
+  });
+
+  test("l10n/bundle.l10n.json and l10n/bundle.l10n.vi.json have identical key sets and cover all workflow items", () => {
+    const en = readJsonRecord("l10n/bundle.l10n.json");
+    const vi = readJsonRecord("l10n/bundle.l10n.vi.json");
+    expect(Object.keys(en).sort()).toEqual(Object.keys(vi).sort());
+
+    const requiredKeys = WORKFLOW_QUICK_ITEMS.flatMap((item) => [
+      item.labelKey,
+      item.descriptionKey,
+      ...(item.inputPromptKey ? [item.inputPromptKey] : []),
+      ...(item.inputPlaceholderKey ? [item.inputPlaceholderKey] : []),
+    ]);
+    for (const key of requiredKeys) {
+      expect(en[key]).toBeDefined();
+      expect(vi[key]).toBeDefined();
     }
   });
 });

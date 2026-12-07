@@ -15,6 +15,7 @@
 
 - [Offline & Air-Gapped Installation](docs/offline-install.md) — SHA-256 verification, CLI/TUI, Desktop App, VS Code Extension, and language switching.
 - [Local Providers Configuration](docs/local-providers.md) — `codevista.json` / `codevista.jsonc` examples for local servers, Ollama, vLLM, LM Studio, LAN LiteLLM + mTLS, and offline model catalogs.
+- [Built-in Agent Skills & Workflows](docs/workflows.md) — 26 built-in offline agent-skills, 5 specialist subagents, SDLC slash commands, `/workflow` pipelines, and offline quality gates.
 - [Offline Release Smoke Checklist](docs/smoke-checklist.md) — Release-gate QA verification checklist.
 
 ## License & Upstream Attribution

@@ -87,6 +87,11 @@
       {
         "command": "codevista.startAcp",
         "title": "%cmd.startAcp.title%"
+      },
+      {
+        "command": "codevista.runWorkflow",
+        "title": "%command.runWorkflow.title%",
+        "icon": "$(play)"
       }
     ],
     "menus": {
@@ -122,6 +127,11 @@
           "command": "codevista.openTerminal",
           "when": "view == codevista.chatView",
           "group": "navigation@2"
+        },
+        {
+          "command": "codevista.runWorkflow",
+          "when": "view == codevista.chatView",
+          "group": "navigation@3"
         }
       ]
     },

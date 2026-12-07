@@ -15,6 +15,7 @@
 
 - [Hướng dẫn cài đặt Offline (Air-Gapped)](docs/offline-install.md) — Kiểm tra mã băm SHA-256, cài đặt CLI/TUI, Desktop App, tiện ích VS Code và chuyển đổi ngôn ngữ.
 - [Cấu hình Provider nội bộ](docs/local-providers.md) — Các ví dụ `codevista.json` / `codevista.jsonc` cho máy chủ nội bộ, Ollama, vLLM, LM Studio, LiteLLM mạng LAN + mTLS và danh mục mô hình offline.
+- [Kỹ năng Agent tích hợp & Quy trình SDLC](docs/workflows.vi.md) — 26 agent-skills tích hợp offline, 5 subagent chuyên gia, lệnh slash SDLC, quy trình `/workflow` và cổng kiểm soát chất lượng cục bộ.
 - [Danh mục kiểm thử phát hành Offline (Smoke Checklist)](docs/smoke-checklist.md) — Danh mục kiểm tra chất lượng trước khi phát hành.
 
 ## Giấy phép & Ghi nhận nguồn gốc (Upstream Attribution)
