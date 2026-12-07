@@ -34,7 +34,7 @@ const agentKeys = new Set(["name", "variant", ...Object.keys(ConfigAgent.Info.fi
 const nativeKeys = ["permissions", "request", "system", "disabled"]
 
 export const Plugin = define({
-  id: "opencode.config.agent",
+  id: "codevista.config.agent",
   effect: Effect.fn(function* (ctx) {
     const config = yield* Config.Service
     const fs = yield* FSUtil.Service

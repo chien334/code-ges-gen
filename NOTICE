@@ -10,6 +10,13 @@ Upstream Attribution
 - Upstream Commit:  891bb1ba27226896e237752663fa4d9e5067ed1d
 - Upstream License: MIT License (Copyright (c) 2025 opencode) — see LICENSE
 
+Third-Party Attribution
+-----------------------
+- Project: addyosmani/agent-skills (https://github.com/addyosmani/agent-skills)
+- Version: v0.6.19
+- Commit:  57d90c8b288b6d87787e6451f24af6e095ef4488
+- License: MIT License (Copyright (c) 2025 Addy Osmani)
+
 Downstream Modifications (CodeVista)
 ------------------------------------
 CodeVista is an internal local-only customized fork of anomalyco/opencode, including:
@@ -17,3 +24,4 @@ CodeVista is an internal local-only customized fork of anomalyco/opencode, inclu
 - Stripped cloud and OpenLLM providers
 - Added local-only egress guard
 - Trimmed internationalization (i18n) locales to English and Vietnamese
+- Integrated offline SDLC workflow skills and agent routing derived from addyosmani/agent-skills

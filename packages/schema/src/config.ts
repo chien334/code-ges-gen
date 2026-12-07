@@ -22,6 +22,7 @@ import { ConfigWebSearch } from "./config/websearch.js"
 import { ConfigToolOutput } from "./config/tool-output.js"
 import { ConfigWatcher } from "./config/watcher.js"
 import { ConfigWarming } from "./config/warming.js"
+import { ConfigWorkflows } from "./config/workflows.js"
 import { ConfigWorktree } from "./config/worktree.js"
 
 export class Info extends Schema.Class<Info>("Config.Info")({
@@ -119,6 +120,9 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   }),
   network: ConfigNetwork.Info.pipe(optional).annotate({
     description: "Outbound network egress guard configuration",
+  }),
+  workflows: ConfigWorkflows.Info.pipe(optional).annotate({
+    description: "Built-in offline SDLC workflows and agent-skills configuration",
   }),
   providers: Schema.Record(Schema.String, ConfigProvider.Info).pipe(optional),
   experimental: ConfigExperimental.Info.pipe(optional),

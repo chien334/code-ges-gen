@@ -208,4 +208,25 @@ describe("Config.Patch", () => {
 
     expect(() => decode({ agents: { title: { model: "not-a-model-ref" } } })).toThrow()
   })
+
+  test("round-trips workflows configuration and validates enum fields", () => {
+    const input = {
+      workflows: {
+        profile: "compact",
+        approvalMode: "step",
+        secretScan: false,
+        simplifyIgnore: true,
+        sddCache: false,
+        outputLocale: "vi",
+        disabledSkills: ["domain-review"],
+        disabledAgents: ["legacy-agent"],
+      },
+    } as const
+    const decoded = Schema.decodeUnknownSync(Config.Info)(input)
+
+    expect(Schema.encodeSync(Config.Info)(decoded)).toEqual(input)
+    expect(() => Schema.decodeUnknownSync(Config.Info)({ workflows: { profile: "invalid" } })).toThrow()
+    expect(() => Schema.decodeUnknownSync(Config.Info)({ workflows: { approvalMode: "manual" } })).toThrow()
+    expect(() => Schema.decodeUnknownSync(Config.Info)({ workflows: { outputLocale: "fr" } })).toThrow()
+  })
 })

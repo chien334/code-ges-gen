@@ -874,4 +874,41 @@ describe("ConfigNormalize", () => {
     })
     expect(result.encoded.share).toBeUndefined()
   })
+
+  test("preserves valid workflows configuration and ignores invalid workflows values", () => {
+    const valid = normalized({
+      workflows: {
+        profile: "compact",
+        approvalMode: "auto",
+        secretScan: false,
+        simplifyIgnore: true,
+        sddCache: true,
+        outputLocale: "vi",
+        disabledSkills: ["a"],
+        disabledAgents: ["b"],
+      },
+    })
+
+    expect(valid.diagnostics).toEqual([])
+    expect(valid.encoded.workflows).toEqual({
+      profile: "compact",
+      approvalMode: "auto",
+      secretScan: false,
+      simplifyIgnore: true,
+      sddCache: true,
+      outputLocale: "vi",
+      disabledSkills: ["a"],
+      disabledAgents: ["b"],
+    })
+
+    const invalidResult = ConfigNormalize.normalize({ workflows: { profile: "unknown" } })
+
+    expect(invalidResult.type).toBe("normalized")
+    if (invalidResult.type === "normalized") {
+      expect(invalidResult.encoded.workflows).toBeUndefined()
+      expect(invalidResult.diagnostics.some((item) => item.kind === "invalid" && item.path[0] === "workflows")).toBe(
+        true,
+      )
+    }
+  })
 })
