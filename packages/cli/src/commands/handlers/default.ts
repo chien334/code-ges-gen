@@ -27,7 +27,7 @@ export default Runtime.handler(Commands, (input) =>
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
       )
-      // `opencode login` reads as a mistyped command more often than a directory, so answer with help, not ENOENT.
+      // `codevista login` reads as a mistyped command more often than a directory, so answer with help, not ENOENT.
       if (!isDirectory)
         return yield* new CliError.ShowHelp({
           commandPath: [Commands.name],
@@ -61,7 +61,7 @@ export default Runtime.handler(Commands, (input) =>
       },
     }).pipe(
       Effect.tapError(() =>
-        Effect.promise(() => preflight.fail("OpenCode update could not start the new background service")),
+        Effect.promise(() => preflight.fail("CodeVista update could not start the new background service")),
       ),
     )
     const session = Option.getOrUndefined(input.session)

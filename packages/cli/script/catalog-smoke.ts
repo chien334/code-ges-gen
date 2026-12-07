@@ -10,7 +10,7 @@ const binary = process.argv[2] && path.resolve(process.argv[2])
 if (!catalog || !binary) throw new Error("Usage: CODEVISTA_MODELS_SNAPSHOT=<catalog> catalog-smoke.ts <binary>")
 
 const providers: Record<string, { env?: string[] }> = await Bun.file(catalog).json()
-const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "opencode-catalog-smoke-")))
+const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "codevista-catalog-smoke-")))
 // Credentials for every provider make the model list cover the whole catalog.
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CODEVISTA_MODELS"))),
@@ -19,7 +19,7 @@ const env = {
   ),
   HOME: root,
   USERPROFILE: root,
-  CODEVISTA_DB: path.join(root, "opencode.db"),
+  CODEVISTA_DB: path.join(root, "codevista.db"),
   CODEVISTA_DISABLE_MODELS_FETCH: "1",
   XDG_CACHE_HOME: path.join(root, "cache"),
   XDG_CONFIG_HOME: path.join(root, "config"),
