@@ -6,6 +6,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
 import { LayerNodePlatform } from "@codevista/util/effect/app-node-platform"
 import { LayerNode } from "@codevista/util/effect/layer-node"
+import { Hash } from "@codevista/util/hash"
 import { Bus } from "@codevista/core/bus"
 import { KV } from "@codevista/core/kv"
 import { Location } from "@codevista/core/location"
@@ -19,7 +20,10 @@ import { location } from "./fixture/location"
 import { it } from "./lib/effect"
 
 const cacheKey = "models-dev:v4:catalog"
-const metaKey = `${cacheKey}:meta`
+const mirrorUrl = "https://models.example.test"
+const mirrorCacheKey = `models-dev:v4:catalog:${Hash.fast(mirrorUrl)}`
+const mirrorMetaKey = `${mirrorCacheKey}:meta`
+const mirrorOptions: ModelsDev.Options = { url: mirrorUrl, fetch: true }
 
 test("normalizes permissive interleaved values to compatibility", () => {
   expect(Model.compatibility("reasoning_text")).toEqual({ reasoningField: "reasoning_text" })
@@ -230,17 +234,18 @@ const buildLayer = (
 
 const makeCache = (): MockCache => ({ values: new Map(), reads: [] })
 
-const writeCacheText = (cache: MockCache, text: string, updatedAt = Date.now()) =>
-  cache.values.set(cacheKey, { updatedAt, digest: bodyDigest(text), body: text })
+const writeCacheText = (cache: MockCache, text: string, updatedAt = Date.now(), key = cacheKey) =>
+  cache.values.set(key, { updatedAt, digest: bodyDigest(text), body: text })
 
-const writeCache = (cache: MockCache, data: object, updatedAt?: number) =>
-  writeCacheText(cache, JSON.stringify(data), updatedAt)
+const writeCache = (cache: MockCache, data: object, updatedAt?: number, key = cacheKey) =>
+  writeCacheText(cache, JSON.stringify(data), updatedAt, key)
 
 const provided = <A, E>(
   state: Ref.Ref<MockState>,
   cache: MockCache,
   eff: Effect.Effect<A, E, ModelsDev.Service | Bus.Service | Scope.Scope>,
-) => eff.pipe(Effect.provide(buildLayer(state, cache)))
+  options: ModelsDev.Options = { fetch: false },
+) => eff.pipe(Effect.provide(buildLayer(state, cache, options)))
 
 const initialState: MockState = {
   body: JSON.stringify(fixture),
@@ -1061,18 +1066,23 @@ describe("ModelsDev Service", () => {
     }),
   )
 
-  it.live("get() falls back to the bundled snapshot when KV is empty and fetch is disabled", () =>
+  it.live("get() returns empty bundled snapshot and makes no HTTP calls by default", () =>
     Effect.gen(function* () {
       const cache = makeCache()
       const state = yield* Ref.make(initialState)
       const result = yield* provided(
         state,
         cache,
-        ModelsDev.Service.use((s) => s.get()),
+        Effect.gen(function* () {
+          const svc = yield* ModelsDev.Service
+          const initial = yield* svc.get()
+          yield* svc.refresh(true)
+          yield* svc.refresh(false)
+          return initial
+        }),
+        {},
       )
-      expect(result.length).toBeGreaterThan(0)
-      const anthropic = result.find((snapshot) => snapshot.info.id === "anthropic")
-      expect(anthropic?.environment).toContain("ANTHROPIC_API_KEY")
+      expect(result).toEqual([])
       const final = yield* Ref.get(state)
       expect(final.calls).toEqual([])
     }),
@@ -1081,12 +1091,12 @@ describe("ModelsDev Service", () => {
   it.live("get() recovers from a corrupted KV entry by fetching a fresh catalog", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCacheText(cache, "{")
+      writeCacheText(cache, "{", Date.now(), mirrorCacheKey)
       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
-      const context = yield* Layer.build(buildLayer(state, cache, { fetch: true, snapshot: false }))
+      const context = yield* Layer.build(buildLayer(state, cache, { ...mirrorOptions, snapshot: false }))
       const result = yield* ModelsDev.Service.use((s) => s.get()).pipe(Effect.provide(context))
       expect(result).toEqual(fixture2Snapshot)
-      expect(cache.values.get(cacheKey)).toMatchObject({
+      expect(cache.values.get(mirrorCacheKey)).toMatchObject({
         body: JSON.stringify(fixture2),
         digest: bodyDigest(JSON.stringify(fixture2)),
       })
@@ -1100,25 +1110,27 @@ describe("ModelsDev Service", () => {
       const cache = makeCache()
       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
       const result = yield* ModelsDev.Service.use((s) => s.get()).pipe(
-        Effect.provide(buildLayer(state, cache, { fetch: true, snapshot: false }, true)),
+        Effect.provide(buildLayer(state, cache, { ...mirrorOptions, snapshot: false }, true)),
       )
       expect(result).toEqual(fixture2Snapshot)
-      expect(cache.values.has(cacheKey)).toBe(false)
+      expect(cache.values.has(mirrorCacheKey)).toBe(false)
       const final = yield* Ref.get(state)
       expect(final.calls.length).toBe(1)
     }),
   )
 
-  it.live("uses the default models URL when the configured URL is empty", () =>
+  it.live("does not fetch online when the configured URL is empty even if fetch is enabled", () =>
     Effect.gen(function* () {
       const cache = makeCache()
       const state = yield* Ref.make(initialState)
-      yield* ModelsDev.Service.use((service) => service.get()).pipe(
-        Effect.provide(buildLayer(state, cache, { url: "", fetch: true, snapshot: false })),
-      )
-      expect((yield* Ref.get(state)).calls[0]?.url).toBe(
-        "https://models.opencode.ai/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription&include=openai-codex,openai-chatgpt",
-      )
+      const result = yield* Effect.gen(function* () {
+        const svc = yield* ModelsDev.Service
+        const initial = yield* svc.get()
+        yield* svc.refresh(true)
+        return initial
+      }).pipe(Effect.provide(buildLayer(state, cache, { url: "", fetch: true, snapshot: false })))
+      expect(result).toEqual([])
+      expect((yield* Ref.get(state)).calls).toEqual([])
     }),
   )
 
@@ -1131,7 +1143,7 @@ describe("ModelsDev Service", () => {
         return yield* Effect.all([svc.get(), svc.get(), svc.get(), svc.get(), svc.get()], {
           concurrency: "unbounded",
         })
-      }).pipe(Effect.provide(buildLayer(state, cache, { fetch: true, snapshot: false })))
+      }).pipe(Effect.provide(buildLayer(state, cache, { ...mirrorOptions, snapshot: false })))
       for (const result of results) expect(result).toEqual(fixtureSnapshot)
       expect((yield* Ref.get(state)).calls.length).toBe(1)
     }),
@@ -1161,7 +1173,7 @@ describe("ModelsDev Service", () => {
   it.live("refresh(true) fetches via HttpClient and updates the cache", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture)
+      writeCache(cache, fixture, undefined, mirrorCacheKey)
       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
       const result = yield* provided(
         state,
@@ -1173,10 +1185,11 @@ describe("ModelsDev Service", () => {
           const after = yield* svc.get()
           return { before, after }
         }),
+        mirrorOptions,
       )
       expect(result.before).toEqual(fixtureSnapshot)
       expect(result.after).toEqual(fixture2Snapshot)
-      expect(cache.values.get(cacheKey)).toMatchObject({
+      expect(cache.values.get(mirrorCacheKey)).toMatchObject({
         body: JSON.stringify(fixture2),
         digest: bodyDigest(JSON.stringify(fixture2)),
       })
@@ -1190,12 +1203,13 @@ describe("ModelsDev Service", () => {
   it.live("refresh(false) skips fetch when the KV entry is fresh", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture, Date.now() - 1000)
+      writeCache(cache, fixture, Date.now() - 1000, mirrorCacheKey)
       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
       yield* provided(
         state,
         cache,
         ModelsDev.Service.use((s) => s.refresh(false)),
+        mirrorOptions,
       )
       const final = yield* Ref.get(state)
       expect(final.calls).toEqual([])
@@ -1205,7 +1219,7 @@ describe("ModelsDev Service", () => {
   it.live("refresh(false) fetches when the KV entry is stale", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000)
+      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000, mirrorCacheKey)
       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
       const after = yield* provided(
         state,
@@ -1228,11 +1242,12 @@ describe("ModelsDev Service", () => {
           expect(refreshed.length).toBe(1)
           return yield* svc.get()
         }),
+        mirrorOptions,
       )
       const final = yield* Ref.get(state)
       expect(final.calls.length).toBe(1)
       expect(after).toEqual(fixture2Snapshot)
-      expect(cache.values.get(cacheKey)).toMatchObject({
+      expect(cache.values.get(mirrorCacheKey)).toMatchObject({
         body: JSON.stringify(fixture2),
         digest: bodyDigest(JSON.stringify(fixture2)),
       })
@@ -1242,7 +1257,7 @@ describe("ModelsDev Service", () => {
   it.live("refresh publishes Refreshed globally across locations", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000)
+      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000, mirrorCacheKey)
       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
       yield* provided(
         state,
@@ -1280,6 +1295,7 @@ describe("ModelsDev Service", () => {
           expect(refreshed.length).toBe(1)
           expect(refreshed[0]?.location).toBeUndefined()
         }),
+        mirrorOptions,
       )
     }),
   )
@@ -1287,8 +1303,8 @@ describe("ModelsDev Service", () => {
   it.live("refresh(false) stays quiet when the fetched body matches the cached digest", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000)
-      const body = cache.values.get(cacheKey)
+      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000, mirrorCacheKey)
+      const body = cache.values.get(mirrorCacheKey)
       // The server serves a byte-identical body, so the refresh still hits
       // the network but must only record the check time, not publish Refreshed.
       const state = yield* Ref.make(initialState)
@@ -1312,12 +1328,13 @@ describe("ModelsDev Service", () => {
           )
           expect(event._tag).toBe("None")
         }),
+        mirrorOptions,
       )
       const final = yield* Ref.get(state)
       expect(final.calls.length).toBe(1)
-      expect(cache.values.get(cacheKey)).toBe(body)
-      expect(cache.values.get(metaKey)).toMatchObject({ digest: bodyDigest(JSON.stringify(fixture)) })
-      expect(Date.now() - (cache.values.get(metaKey) as { updatedAt: number }).updatedAt).toBeLessThan(60 * 1000)
+      expect(cache.values.get(mirrorCacheKey)).toBe(body)
+      expect(cache.values.get(mirrorMetaKey)).toMatchObject({ digest: bodyDigest(JSON.stringify(fixture)) })
+      expect(Date.now() - (cache.values.get(mirrorMetaKey) as { updatedAt: number }).updatedAt).toBeLessThan(60 * 1000)
     }),
   )
 
@@ -1339,9 +1356,9 @@ describe("ModelsDev Service", () => {
         Effect.gen(function* () {
           const svc = yield* ModelsDev.Service
           yield* svc.refresh(true)
-          const meta = cache.values.get(metaKey) as { updatedAt: number }
-          cache.values.set(metaKey, { ...meta, updatedAt: Date.now() - 10 * 60 * 1000 })
-          const body = cache.values.get(cacheKey)
+          const meta = cache.values.get(mirrorMetaKey) as { updatedAt: number }
+          cache.values.set(mirrorMetaKey, { ...meta, updatedAt: Date.now() - 10 * 60 * 1000 })
+          const body = cache.values.get(mirrorCacheKey)
           yield* Ref.update(state, (s) => ({ ...s, status: 304 }))
           spans.length = 0
           const bus = yield* Bus.Service
@@ -1361,12 +1378,13 @@ describe("ModelsDev Service", () => {
           expect(yield* svc.get()).toEqual(fixtureSnapshot)
           return body
         }).pipe(Effect.provideService(Tracer.Tracer, tracer)),
+        mirrorOptions,
       )
       const final = yield* Ref.get(state)
       expect(final.calls.map((call) => call.ifNoneMatch)).toEqual([undefined, 'W/"v1"'])
-      expect(cache.values.get(cacheKey)).toBe(body)
-      expect(cache.values.get(metaKey)).toMatchObject({ etag: 'W/"v1"' })
-      expect(Date.now() - (cache.values.get(metaKey) as { updatedAt: number }).updatedAt).toBeLessThan(60 * 1000)
+      expect(cache.values.get(mirrorCacheKey)).toBe(body)
+      expect(cache.values.get(mirrorMetaKey)).toMatchObject({ etag: 'W/"v1"' })
+      expect(Date.now() - (cache.values.get(mirrorMetaKey) as { updatedAt: number }).updatedAt).toBeLessThan(60 * 1000)
       const fetchSpans = spans.filter((span) => span.name === "ModelsDev.fetchApi")
       expect(fetchSpans).toHaveLength(1)
       for (const span of spans.filter((span) => span.name.startsWith("ModelsDev."))) {
@@ -1384,6 +1402,7 @@ describe("ModelsDev Service", () => {
           yield* svc.refresh(true)
           expect(yield* svc.get()).toEqual(fixtureSnapshot)
         }).pipe(Effect.provideService(Tracer.Tracer, tracer)),
+        mirrorOptions,
       )
       const unrequested304 = spans.find((span) => span.name === "ModelsDev.fetchApi")
       expect(unrequested304?.status._tag).toBe("Ended")
@@ -1406,7 +1425,7 @@ describe("ModelsDev Service", () => {
         cache,
         Effect.flatMap(ModelsDev.Service, (svc) => svc.get()),
       )
-      expect(snapshots.length).toBeGreaterThan(0)
+      expect(snapshots).toEqual([])
       expect([...cache.values.keys()]).toEqual([])
     }),
   )
@@ -1414,7 +1433,7 @@ describe("ModelsDev Service", () => {
   it.live("refresh(false) republishes once for legacy cache entries without a digest", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      cache.values.set(cacheKey, { updatedAt: Date.now() - 10 * 60 * 1000, body: JSON.stringify(fixture) })
+      cache.values.set(mirrorCacheKey, { updatedAt: Date.now() - 10 * 60 * 1000, body: JSON.stringify(fixture) })
       const state = yield* Ref.make(initialState)
       yield* provided(
         state,
@@ -1436,16 +1455,17 @@ describe("ModelsDev Service", () => {
           )
           expect(refreshed.length).toBe(1)
         }),
+        mirrorOptions,
       )
       // The rewritten entry now carries a digest, so later identical bodies stay quiet.
-      expect(cache.values.get(cacheKey)).toMatchObject({ digest: bodyDigest(JSON.stringify(fixture)) })
+      expect(cache.values.get(mirrorCacheKey)).toMatchObject({ digest: bodyDigest(JSON.stringify(fixture)) })
     }),
   )
 
   it.live("refresh swallows HTTP errors and leaves cache intact", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture)
+      writeCache(cache, fixture, undefined, mirrorCacheKey)
       const state = yield* Ref.make({ ...initialState, status: 500, body: "boom" })
       const result = yield* provided(
         state,
@@ -1455,6 +1475,7 @@ describe("ModelsDev Service", () => {
           yield* svc.refresh(true)
           return yield* svc.get()
         }),
+        mirrorOptions,
       )
       expect(result).toEqual(fixtureSnapshot)
       // retryTransient retries 5xx, so calls may be > 1.
@@ -1479,21 +1500,21 @@ describe("ModelsDev Service", () => {
         yield* svc.refresh(true)
         cache.reads.length = 0
         expect(yield* svc.get(true)).toEqual(fixture2Snapshot)
-        expect(cache.reads.filter((key) => key === cacheKey)).toHaveLength(0)
+        expect(cache.reads.filter((key) => key === mirrorCacheKey)).toHaveLength(0)
         // Pending was released, so a cold read of the retired slot falls through to KV.
         expect(yield* svc.get(false)).toEqual(fixture2Snapshot)
-        expect(cache.reads.filter((key) => key === cacheKey)).toHaveLength(1)
+        expect(cache.reads.filter((key) => key === mirrorCacheKey)).toHaveLength(1)
 
         // An unchanged 304 poll also clears any unconsumed pending catalog.
         yield* Ref.update(state, (s) => ({ ...s, body: JSON.stringify(fixture), etag: 'W/"v3"' }))
         yield* svc.refresh(true)
-        yield* TestClock.adjust("6 minutes")
         yield* Ref.update(state, (s) => ({ ...s, status: 304 }))
+        yield* TestClock.adjust("6 minutes")
         yield* svc.refresh(false)
         cache.reads.length = 0
         expect(yield* svc.get(true)).toEqual(fixtureSnapshot)
-        expect(cache.reads.filter((key) => key === cacheKey)).toHaveLength(1)
-      }).pipe(Effect.provide(buildLayer(state, cache)))
+        expect(cache.reads.filter((key) => key === mirrorCacheKey)).toHaveLength(1)
+      }).pipe(Effect.provide(buildLayer(state, cache, mirrorOptions)))
     }),
   )
 
@@ -1513,11 +1534,11 @@ describe("ModelsDev Service", () => {
         yield* svc.refresh(false)
         expect((yield* Ref.get(state)).calls).toHaveLength(1)
 
-        yield* TestClock.adjust("6 minutes")
         yield* Ref.update(state, (s) => ({ ...s, status: 304 }))
+        yield* TestClock.adjust("6 minutes")
         yield* svc.refresh(false)
         expect(yield* svc.get(false)).toEqual(fixture2Snapshot)
-      }).pipe(Effect.provide(buildLayer(state, cache, { fetch: false }, true)))
+      }).pipe(Effect.provide(buildLayer(state, cache, mirrorOptions, true)))
 
       expect((yield* Ref.get(state)).calls.map((call) => call.ifNoneMatch)).toEqual([undefined, 'W/"v2"'])
     }),
@@ -1581,25 +1602,24 @@ describe("ModelsDev Service", () => {
     }),
   )
 
-  it.effect("refresh() ignores an empty catalog and skips If-None-Match without a digest", () =>
+  it.live("refresh() ignores an empty catalog and skips If-None-Match without a digest", () =>
     Effect.gen(function* () {
       const cache = makeCache()
-      writeCache(cache, fixture, 0)
+      writeCache(cache, fixture, Date.now() - 10 * 60 * 1000, mirrorCacheKey)
       const state = yield* Ref.make<MockState>({ ...initialState, body: "{}" })
 
       yield* Effect.gen(function* () {
         const svc = yield* ModelsDev.Service
-        yield* TestClock.adjust("6 minutes")
         yield* svc.refresh(false)
         expect((yield* Ref.get(state)).calls).toHaveLength(1)
         expect(yield* svc.get()).toEqual(fixtureSnapshot)
 
-        cache.values.set(metaKey, { updatedAt: 0, etag: 'W/"orphan"' })
+        cache.values.set(mirrorMetaKey, { updatedAt: 0, etag: 'W/"orphan"' })
         yield* Ref.update(state, (s) => ({ ...s, calls: [], body: JSON.stringify(fixture2) }))
         yield* svc.refresh(false)
         expect((yield* Ref.get(state)).calls.map((call) => call.ifNoneMatch)).toEqual([undefined])
         expect(yield* svc.get()).toEqual(fixture2Snapshot)
-      }).pipe(Effect.provide(buildLayer(state, cache)))
+      }).pipe(Effect.provide(buildLayer(state, cache, mirrorOptions)))
     }),
   )
 })

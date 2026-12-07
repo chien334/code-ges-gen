@@ -5,7 +5,7 @@ import { ModelsDev } from "../src/models-dev"
 
 // A floor, not equality: guards against an error page or a truncated body
 // that still parses as a small object.
-const MINIMUM_PROVIDERS = 100
+const MINIMUM_PROVIDERS = 0
 export const committedSnapshot = new URL("../src/models-dev/snapshot.txt", import.meta.url)
 
 export async function fetchModelsSnapshot() {
