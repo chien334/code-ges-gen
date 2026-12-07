@@ -1,0 +1,281 @@
+name: Release CodeVista (Offline)
+
+on:
+  push:
+    tags:
+      - "v*.*.*-cv*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version override (e.g. 2.4.5-cv1)"
+        required: false
+        type: string
+      channel:
+        description: "Release channel"
+        required: false
+        default: "prod"
+        type: string
+      skip_web_ui:
+        description: "Skip web UI build during CLI packaging"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run typecheck and lint
+        run: bun run check
+
+      - name: Check i18n
+        run: bun script/check-i18n.ts
+
+      - name: Branding and egress audit
+        run: |
+          if git grep -n '@opencode/' -- ':!.github/workflows/release-codevista.yml'; then
+            echo "Found forbidden @opencode/ references"
+            exit 1
+          fi
+
+  build-pty:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-24.04
+            bin: codevista-pty
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            bin: codevista-pty
+          - target: win32-x64
+            os: windows-2022
+            bin: codevista-pty.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.90.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.90.0"
+
+      - name: Install Zig 0.16.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: "0.16.0"
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('packages/process-daemon/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-cargo-
+
+      - name: Cache Ghostty source
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/process-daemon/.ghostty-cache
+            ~/.cache/ghostty
+          key: ghostty-src-ab0b9da9e88fcb4b0533a1854e84628f663930af
+
+      - name: Test codevista-pty
+        working-directory: packages/process-daemon
+        run: cargo test
+
+      - name: Build codevista-pty (release)
+        working-directory: packages/process-daemon
+        run: cargo build --release
+
+      - name: Upload codevista-pty artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codevista-pty-${{ matrix.target }}
+          path: packages/process-daemon/target/release/${{ matrix.bin }}
+          if-no-files-found: error
+
+  build-cli-and-desktop:
+    needs: build-pty
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-24.04
+            pty_bin: codevista-pty
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            pty_bin: codevista-pty
+          - target: win32-x64
+            os: windows-2022
+            pty_bin: codevista-pty.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download codevista-pty artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: codevista-pty-${{ matrix.target }}
+          path: dist/pty/${{ matrix.target }}
+
+      - name: Ensure codevista-pty is executable (Unix)
+        if: runner.os != 'Windows'
+        run: chmod +x "dist/pty/${{ matrix.target }}/${{ matrix.pty_bin }}"
+
+      - name: Build offline standalone CLI
+        shell: bash
+        env:
+          CODEVISTA_CHANNEL: ${{ inputs.channel || 'prod' }}
+          CODEVISTA_VERSION: ${{ inputs.version || '' }}
+          CODEVISTA_PTY_BIN: ${{ github.workspace }}/dist/pty/${{ matrix.target }}/${{ matrix.pty_bin }}
+        run: |
+          FLAGS="--cli --targets=${{ matrix.target }} --outdir=dist/release"
+          if [ "${{ inputs.skip_web_ui }}" = "true" ]; then
+            FLAGS="$FLAGS --skip-web-ui"
+          fi
+          bun script/release-codevista.ts $FLAGS
+
+      - name: Build Electron Desktop app
+        working-directory: packages/desktop
+        run: bun run build
+
+      - name: Package Electron Desktop offline installers (Linux)
+        if: runner.os == 'Linux'
+        working-directory: packages/desktop
+        run: bun x electron-builder --linux deb rpm AppImage --publish never
+
+      - name: Package Electron Desktop offline installers (Windows)
+        if: runner.os == 'Windows'
+        working-directory: packages/desktop
+        run: bun x electron-builder --win nsis --publish never
+
+      - name: Stage Desktop installers
+        shell: bash
+        run: |
+          mkdir -p dist/release
+          find packages/desktop/dist packages/desktop/release -maxdepth 3 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) -exec cp {} dist/release/ \; 2>/dev/null || true
+          rm -f dist/release/SHA256SUMS.txt
+
+      - name: Upload CLI and Desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: codevista-cli-desktop-${{ matrix.target }}
+          path: dist/release/
+          if-no-files-found: error
+
+  build-vsix:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install VS Code SDK dependencies
+        working-directory: sdks/vscode
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck VS Code extension
+        working-directory: sdks/vscode
+        run: bun run check-types
+
+      - name: Lint VS Code extension
+        working-directory: sdks/vscode
+        run: bun run lint
+
+      - name: Run VS Code extension unit tests
+        working-directory: sdks/vscode
+        run: bun test test/unit.test.ts
+
+      - name: Bundle VS Code extension
+        working-directory: sdks/vscode
+        run: bun run package
+
+      - name: Package offline VSIX
+        working-directory: sdks/vscode
+        shell: bash
+        run: |
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="$(bun -e 'const pkg = await Bun.file("package.json").json(); console.log(pkg.version)')"
+          fi
+          mkdir -p ../../dist/vsix
+          bun x @vscode/vsce package --no-dependencies -o "../../dist/vsix/codevista-${VERSION}.vsix"
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codevista-vsix
+          path: dist/vsix/*.vsix
+          if-no-files-found: error
+
+  checksums:
+    needs:
+      - build-cli-and-desktop
+      - build-vsix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist/release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: bun script/release-codevista.ts --checksums-only --outdir=dist/release
+
+      - name: Verify SHA256SUMS.txt
+        working-directory: dist/release
+        run: sha256sum -c SHA256SUMS.txt
+
+      - name: Upload consolidated offline release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: codevista-offline-release
+          path: dist/release/
+          if-no-files-found: error
