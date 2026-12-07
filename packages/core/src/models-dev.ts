@@ -759,7 +759,9 @@ const CacheMeta = Schema.Struct({
   etag: Schema.optional(Schema.String),
 })
 const Cache = Schema.Struct({ ...CacheMeta.fields, body: CatalogJson })
-const defaultSource = "https://models.opencode.ai"
+// Empty by default so offline installs never fetch cloud catalogs on boot;
+// callers must pass an explicit `url` override and `fetch: true` to fetch remotely.
+const defaultSource = ""
 
 // The experimental v2 API, limited to the model types opencode keeps, with the hidden OpenAI subscription lists included.
 export const catalogPath = `/experimental/v2.0/api.json?type=${TYPES.join(",")}&include=${OPENAI_SUBSCRIPTIONS.join(",")}`
@@ -879,9 +881,10 @@ export const layer = (options?: Options) =>
         }),
       )
 
+      const file = options?.file || process.env.CODEVISTA_MODELS_PATH
       const source = options?.url || defaultSource
-      const fetch = options?.fetch ?? true
-      const useKV = !options?.file
+      const fetch = options?.fetch ?? false
+      const useKV = !file
       const userAgent = App.useragent(app)
       const key = cacheKey(source)
       const metaKey = `${key}:meta`
@@ -966,8 +969,8 @@ export const layer = (options?: Options) =>
 
       const populate = Effect.fn("ModelsDev.populate")(function* (speeds: boolean) {
         populated.add(speeds)
-        const fromFile = options?.file
-          ? yield* fs.readJson(options.file).pipe(
+        const fromFile = file
+          ? yield* fs.readJson(file).pipe(
               Effect.flatMap(Schema.decodeUnknownEffect(Catalog)),
               Effect.orElseSucceed(() => undefined),
             )
@@ -983,7 +986,7 @@ export const layer = (options?: Options) =>
         if (cached) return yield* normalize(cached, speeds)
         const bundled = options?.snapshot === false ? undefined : yield* bundledSnapshot(speeds)
         if (bundled) return bundled
-        if (!fetch) return []
+        if (!fetch || !source) return []
         const catalog = yield* lock.withPermit(
           Effect.gen(function* () {
             const stored = (useKV ? memory.pending?.catalog : undefined) ?? (yield* loadFromCache())
@@ -1005,6 +1008,7 @@ export const layer = (options?: Options) =>
       const get = (speeds = false) => caches[Number(speeds)][0]
 
       const refresh = Effect.fn("ModelsDev.refresh")(function* (force = false) {
+        if (!fetch || !source) return
         yield* lock
           .withPermit(
             Effect.gen(function* () {
@@ -1048,8 +1052,10 @@ export const layer = (options?: Options) =>
           )
       })
 
-      if (fetch && !process.argv.includes("--get-yargs-completions"))
-        yield* Effect.forkScoped(refresh().pipe(Effect.repeat(Schedule.spaced(ttl)), Effect.ignore))
+      if (fetch && source && !process.argv.includes("--get-yargs-completions"))
+        yield* Effect.forkScoped(
+          Effect.sleep(ttl).pipe(Effect.andThen(refresh()), Effect.forever, Effect.ignore),
+        )
 
       return Service.of({ get, refresh })
     }),
