@@ -307,7 +307,7 @@ describe("WorkflowCommandsPlugin.Plugin", () => {
       )
 
       const list = yield* command.list()
-      expect(list).toHaveLength(11)
+      expect(list).toHaveLength(20)
       const names = new Set(list.map((item) => item.name))
       for (const cmd of WORKFLOW_COMMANDS) expect(names.has(cmd.name)).toBe(true)
       expect(names.has("workflow")).toBe(true)

@@ -4,6 +4,7 @@ import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CodeVistaApiClient, parseSseChunk, SseStreamParser } from "../src/api-client.js";
 import {
   isWebviewToExtensionMessage,
   parseExtensionMessage,
@@ -11,7 +12,26 @@ import {
   resolveSafeWorkspacePath,
 } from "../src/bridge.js";
 import { DiagnosticItem, formatDiagnostics, MAX_DIAGNOSTIC_ITEMS } from "../src/diagnostics.js";
-import { LocalServerManager, ServerStatusEvent, validateServerUrl } from "../src/server.js";
+import {
+  buildBasicAuthHeader,
+  LocalServerManager,
+  redactSecretsFromText,
+  ServerStatusEvent,
+  validateServerUrl,
+} from "../src/server.js";
+import { WORKBENCH_STRINGS } from "../src/webview/i18n.js";
+import { parseFileReference, sanitizeLinkHref } from "../src/webview/markdown.js";
+import {
+  extractProgressSteps,
+  extractWorkflowGate,
+  MAINTENANCE_PRESETS,
+  mergeSlashCommands,
+  normalizeMessages,
+  parseSlashInput,
+  parseWorkbenchMessage,
+  reconstructDiffFromPatch,
+  validateAttachmentDataUrl,
+} from "../src/workbench-controller.js";
 import { formatWorkflowCommand, WORKFLOW_QUICK_ITEMS } from "../src/workflows.js";
 
 describe("validateServerUrl", () => {
@@ -365,5 +385,199 @@ describe("NLS and l10n key parity", () => {
       expect(en[key]).toBeDefined();
       expect(vi[key]).toBeDefined();
     }
+  });
+
+  test("webview i18n dictionary has identical EN/VI keys and strictly CodeVista branding", () => {
+    const enKeys = Object.keys(WORKBENCH_STRINGS.en).sort();
+    const viKeys = Object.keys(WORKBENCH_STRINGS.vi).sort();
+    expect(enKeys).toEqual(viKeys);
+    expect(enKeys.length).toBeGreaterThanOrEqual(100);
+    const combined = `${JSON.stringify(WORKBENCH_STRINGS.en)}${JSON.stringify(WORKBENCH_STRINGS.vi)}`.toLowerCase();
+    expect(combined).not.toContain("opencode");
+    expect(combined).not.toContain("antigravity");
+  });
+});
+
+describe("Basic auth header & secret redaction", () => {
+  test("builds opencode Basic header and redacts raw + base64 tokens", () => {
+    const secret = "s3cr3t-token-9f8e7d6c";
+    const header = buildBasicAuthHeader(secret);
+    expect(header.startsWith("Basic ")).toBe(true);
+    const decoded = Buffer.from(header.slice(6), "base64").toString("utf8");
+    expect(decoded).toBe(`opencode:${secret}`);
+
+    const sample = `Failed call with ${header} and password=${secret}`;
+    const redacted = redactSecretsFromText(sample, [secret, header]);
+    expect(redacted).not.toContain(secret);
+    expect(redacted).not.toContain(header.slice(6));
+    expect(redacted).toContain("[REDACTED]");
+  });
+});
+
+describe("SSE parser & CodeVistaApiClient security", () => {
+  test("parses CRLF, comments, multi-line data, and split chunks", () => {
+    const first = parseSseChunk(": heartbeat\r\nid: 1\r\nevent: msg\r\ndata: line1\r\ndata: line2\r\n\r\ndata: part");
+    expect(first.events.length).toBe(1);
+    expect(first.events[0].id).toBe("1");
+    expect(first.events[0].eventName).toBe("msg");
+    expect(first.events[0].rawData).toBe("line1\nline2");
+    expect(first.remainder).toBe("data: part");
+
+    const parser = new SseStreamParser();
+    expect(parser.push("data: {\"type\":\"session.idle\"}\n")).toEqual([]);
+    const flushed = parser.push("\n");
+    expect(flushed.length).toBe(1);
+    expect(flushed[0].rawData).toBe("{\"type\":\"session.idle\"}");
+    expect(flushed[0].type).toBe("session.idle");
+  });
+
+  test("enforces Basic auth, location[directory], egress allowlist, and blocks 3xx redirects", async () => {
+    const secret = "loopback-test-pass-1234";
+    const expectedAuth = buildBasicAuthHeader(secret);
+    let seenAuth = "";
+    let seenUrl = "";
+
+    const mockServer = http.createServer((req, res) => {
+      seenAuth = String(req.headers.authorization ?? "");
+      seenUrl = req.url ?? "";
+      if (seenUrl.startsWith("/api/agent")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "build", name: "Build", mode: "primary" }] }));
+        return;
+      }
+      if (seenUrl.startsWith("/api/info")) {
+        res.writeHead(302, { Location: "https://evil.example.com/steal" });
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = mockServer.address() as AddressInfo;
+
+    try {
+      const client = new CodeVistaApiClient({
+        getBaseUrl: () => `http://127.0.0.1:${port}`,
+        getAllowedHosts: () => [],
+        getAuthHeader: () => expectedAuth,
+      });
+
+      const agents = await client.listAgents("/tmp/demo-ws");
+      expect(agents.length).toBe(1);
+      expect(agents[0].id).toBe("build");
+      expect(seenAuth).toBe(expectedAuth);
+      expect(decodeURIComponent(seenUrl)).toContain("location[directory]=/tmp/demo-ws");
+
+      await expect(client.getInfo()).rejects.toThrow(/redirect/i);
+
+      const blockedClient = new CodeVistaApiClient({
+        getBaseUrl: () => "https://blocked.example.com",
+        getAllowedHosts: () => [],
+        getAuthHeader: () => expectedAuth,
+      });
+      await expect(blockedClient.listAgents()).rejects.toThrow();
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+});
+
+describe("WorkbenchController helpers & XSS-safe markdown", () => {
+  test("sanitizes unsafe URL schemes and parses file references", () => {
+    expect(sanitizeLinkHref("https://example.com/docs")).toBe("https://example.com/docs");
+    expect(sanitizeLinkHref("http://127.0.0.1:4096")).toBe("http://127.0.0.1:4096/");
+    expect(sanitizeLinkHref("file:///Users/dev/app.ts")).toBe("file:///Users/dev/app.ts");
+    expect(sanitizeLinkHref("javascript:alert(1)")).toBeUndefined();
+    expect(sanitizeLinkHref("data:text/html,<script>alert(1)</script>")).toBeUndefined();
+    expect(sanitizeLinkHref("vbscript:msgbox(1)")).toBeUndefined();
+
+    expect(parseFileReference("src/extension.ts#L42-50")).toEqual({ path: "src/extension.ts", line: 42 });
+    expect(parseFileReference("packages/core/src/index.ts:12:5")).toEqual({
+      path: "packages/core/src/index.ts",
+      line: 12,
+      column: 5,
+    });
+  });
+
+  test("validates image attachments (allows png, rejects svg and >20MB)", () => {
+    const tinyPng = "data:image/png;base64,iVBORw0KGgo=";
+    expect(validateAttachmentDataUrl(tinyPng).ok).toBe(true);
+    expect(validateAttachmentDataUrl("data:image/svg+xml;base64,PHN2Zz4=").ok).toBe(false);
+    expect(validateAttachmentDataUrl("data:text/html;base64,PGI+aGk8L2I+").ok).toBe(false);
+    const oversized = `data:image/png;base64,${"A".repeat(28 * 1024 * 1024)}`;
+    expect(validateAttachmentDataUrl(oversized).ok).toBe(false);
+  });
+
+  test("parses slash commands, merges catalogs without duplicates, and keeps 4 read-only presets", () => {
+    expect(parseSlashInput("/plan build auth")).toEqual({ name: "plan", args: "build auth" });
+    expect(parseSlashInput("/grill-me")).toEqual({ name: "grill-me", args: "" });
+    expect(parseSlashInput("plain text")).toBeUndefined();
+
+    const merged = mergeSlashCommands(
+      [
+        { name: "plan", description: "Server plan" },
+        { name: "workflow", description: "Workflow runner" },
+        { name: "compact", description: "Server compact" },
+      ],
+      "en",
+    );
+    const names = merged.map((c) => c.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toContain("plan");
+    expect(names).toContain("compact");
+    expect(names).toContain("workflow");
+    expect(MAINTENANCE_PRESETS.length).toBe(4);
+    expect(MAINTENANCE_PRESETS.every((p) => p.readOnly)).toBe(true);
+  });
+
+  test("sorts messages chronologically, reconstructs unified diff, and extracts steps/gate", () => {
+    const msgs = normalizeMessages([
+      { id: "m2", type: "user", time: { created: 200 }, text: "second" },
+      { id: "m1", type: "user", time: { created: 100 }, text: "first" },
+      {
+        id: "m3",
+        type: "assistant",
+        time: { created: 300 },
+        metadata: { source: "workflow" },
+        content: [
+          {
+            type: "tool",
+            id: "t1",
+            name: "update_steps",
+            state: {
+              status: "completed",
+              input: {
+                steps: [
+                  { title: "Write spec", status: "done" },
+                  { title: "Build module", status: "in_progress" },
+                ],
+              },
+              content: [{ type: "text", text: "ok" }],
+              metadata: {},
+            },
+          },
+          {
+            type: "text",
+            text: "Plan complete. Run `/workflow approve` to continue.",
+          },
+        ],
+      },
+    ]);
+    expect(msgs.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    const steps = extractProgressSteps(msgs);
+    expect(steps.length).toBe(2);
+    expect(steps[0].status).toBe("done");
+    expect(steps[1].status).toBe("in_progress");
+    const gate = extractWorkflowGate(msgs);
+    expect(gate?.awaitingApproval).toBe(true);
+
+    const diff = reconstructDiffFromPatch("@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n");
+    expect(diff.before).toContain("const b = 2;");
+    expect(diff.after).toContain("const b = 3;");
+
+    expect(parseWorkbenchMessage({ type: "runGate" })).toEqual({ type: "runGate" });
+    expect(parseWorkbenchMessage({ type: "notARealMessage" })).toBeUndefined();
   });
 });

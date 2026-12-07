@@ -11,6 +11,7 @@ import {
   formatPresetsSummary,
   getMaintenancePreset,
 } from "./automations.js"
+import { registerCliAliasCommands } from "./cli-commands.js"
 import { setSimplifyGuardActive } from "./hooks.js"
 import {
   buildLocaleDirective,
@@ -621,6 +622,12 @@ export const Plugin = define({
               delivery: input.delivery,
             })
           }).pipe(Effect.asVoid),
+      })
+
+      registerCliAliasCommands({
+        editor,
+        ctx,
+        getSettings: () => state.settings,
       })
     })
   }),

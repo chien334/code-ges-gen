@@ -1,18 +1,45 @@
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import * as vscode from "vscode";
 import { buildCliArgs, buildTerminalEnv, formatShellCommand, resolveBinaryPath } from "./binary.js";
 import { IdeBridge } from "./bridge.js";
+import {
+  CodeVistaCodeActionProvider,
+  DiagnosticQuickFixArgs,
+  EXPLAIN_DIAGNOSTIC_COMMAND,
+  FIX_DIAGNOSTIC_COMMAND,
+  formatDiagnosticPrompt,
+} from "./code-actions.js";
+import {
+  CodeVistaCodeLensProvider,
+  RUN_SYMBOL_ACTION_COMMAND,
+  SymbolActionCommandArgs,
+} from "./codelens.js";
 import { getConfig, resolveLocale } from "./config.js";
+import { collectDiagnostics, formatDiagnostics } from "./diagnostics.js";
 import { CODEVISTA_DIFF_SCHEME, CodeVistaDiffProvider, DiffRequest } from "./diff.js";
+import { runInlineEditCommand } from "./inline-edit.js";
+import { CodeVistaEditorPanel } from "./panel.js";
 import { LocalServerManager, validateServerUrl } from "./server.js";
-import { CodeVistaSidebarProvider } from "./sidebar.js";
+import {
+  CodeVistaSidebarProvider,
+  renderWorkbenchHtml,
+  resolveAllowedServerOrigin,
+} from "./sidebar.js";
+import { CodeVistaStatusBar, SHOW_QUICK_MENU_COMMAND, showQuickMenu } from "./status-bar.js";
+import { WorkbenchController } from "./workbench-controller.js";
+import type { ContextAttachment, HostToWorkbenchMessage, SidebarViewMode } from "./workbench-types.js";
 import { formatWorkflowCommand, WORKFLOW_QUICK_ITEMS, WorkflowQuickItem } from "./workflows.js";
 
 export const TERMINAL_NAME = "CodeVista";
 export const ACP_TERMINAL_NAME = "CodeVista ACP";
 
 let activeServerManager: LocalServerManager | undefined;
+let activeController: WorkbenchController | undefined;
 
 export function deactivate() {
+  activeController?.dispose();
+  activeController = undefined;
   activeServerManager?.dispose();
   activeServerManager = undefined;
 }
@@ -20,12 +47,28 @@ export function deactivate() {
 export function activate(context: vscode.ExtensionContext) {
   const outputChannel = vscode.window.createOutputChannel("CodeVista");
 
+  const getWorkspaceRoot = (): string | undefined => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const getWorkspaceName = (): string => vscode.workspace.workspaceFolders?.[0]?.name ?? "Workspace";
+
+  const countWorkspaceDiagnostics = (): number => {
+    const items = collectDiagnostics(vscode, { scope: "workspace" });
+    return items.length;
+  };
+
+  const countOpenEditors = (): number => {
+    let total = 0;
+    for (const group of vscode.window.tabGroups.all) {
+      total += group.tabs.length;
+    }
+    return total;
+  };
+
   const serverManager = new LocalServerManager({
     extensionPath: context.extensionPath,
     getConfig,
     resolveBinaryPath,
     buildEnv: (config) => buildTerminalEnv(config),
-    getWorkspaceRoot: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    getWorkspaceRoot,
     outputChannel,
   });
   activeServerManager = serverManager;
@@ -37,12 +80,226 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   let bridge: IdeBridge | undefined;
+  let editorPanel: CodeVistaEditorPanel | undefined;
+  let sidebarProvider: CodeVistaSidebarProvider | undefined;
 
-  const sidebarProvider = new CodeVistaSidebarProvider({
+  const buildSelectionPayload = (
+    uri?: vscode.Uri,
+  ): { readonly text: string; readonly source: string; readonly attachment: ContextAttachment } | undefined => {
+    const ref = getFileReference(uri);
+    if (!ref) {
+      return undefined;
+    }
+    const activeEditor = vscode.window.activeTextEditor;
+    const targetUri = uri ?? activeEditor?.document.uri;
+    const id = `sel-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    let attachmentUri: string | undefined;
+    let selectedSnippet: string | undefined;
+
+    if (targetUri && targetUri.scheme === "file") {
+      const fileUrl = pathToFileURL(targetUri.fsPath).toString();
+      if (activeEditor && activeEditor.document.uri.toString() === targetUri.toString() && !activeEditor.selection.isEmpty) {
+        const startLine = activeEditor.selection.start.line + 1;
+        const endLine =
+          activeEditor.selection.end.character === 0 && activeEditor.selection.end.line > activeEditor.selection.start.line
+            ? activeEditor.selection.end.line
+            : activeEditor.selection.end.line + 1;
+        attachmentUri = `${fileUrl}?start=${startLine}&end=${endLine}`;
+        selectedSnippet = activeEditor.document.getText(activeEditor.selection).slice(0, 8_000);
+      } else {
+        attachmentUri = fileUrl;
+      }
+    }
+
+    const attachment: ContextAttachment = {
+      id,
+      kind: selectedSnippet ? "selection" : "file",
+      label: ref,
+      uri: attachmentUri,
+      text: selectedSnippet,
+      preview: selectedSnippet ? selectedSnippet.slice(0, 200) : undefined,
+    };
+
+    return {
+      text: ref,
+      source: "editor",
+      attachment,
+    };
+  };
+
+  const buildDiagnosticsPayload = (scope: "auto" | "active" | "workspace" = "auto") => {
+    const items = collectDiagnostics(vscode, { scope });
+    const text = formatDiagnostics(items);
+    if (!text) {
+      return { text: "", source: "diagnostics", count: 0 };
+    }
+    const label =
+      items.length === 1
+        ? vscode.l10n.t("Diagnostics (1 issue)")
+        : vscode.l10n.t("Diagnostics ({0} issues)", items.length);
+    const attachment: ContextAttachment = {
+      id: `diag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      kind: "diagnostics",
+      label,
+      text,
+      detail: scope,
+      preview: text.slice(0, 240),
+    };
+    return { text, source: "diagnostics", attachment, count: items.length };
+  };
+
+  const openEditorPanel = async (): Promise<void> => {
+    editorPanel?.openOrReveal(vscode.ViewColumn.Beside);
+    void serverManager.ensureStarted();
+  };
+
+  const revealActiveWorkbench = async (): Promise<void> => {
+    if (editorPanel?.isOpen()) {
+      editorPanel.openOrReveal();
+      return;
+    }
+    await sidebarProvider?.reveal();
+  };
+
+  const hasWorkbenchSurface = (): boolean => {
+    return Boolean(editorPanel?.isOpen() || sidebarProvider?.isVisible());
+  };
+
+  const workbenchController = new WorkbenchController({
+    extensionPath: context.extensionPath,
+    serverManager,
+    getConfig,
+    resolveBinaryPath,
+    resolveLocale: (configured) => resolveLocale(configured),
+    surface: "sidebar",
+    initialViewMode: getConfig().sidebarViewMode ?? "native",
+    getWorkspaceRoot,
+    getWorkspaceName,
+    openDiff: (request) => diffProvider.openDiff(request),
+    openFile: async (filePath, line, column) => {
+      await bridge?.handleWebviewMessage({ type: "openFile", path: filePath, line, column });
+    },
+    openTerminal,
+    openEditorPanel,
+    openSettings: async (query) => {
+      await vscode.commands.executeCommand("workbench.action.openSettings", query?.trim() || "codevista");
+    },
+    copyText: async (text) => {
+      await vscode.env.clipboard.writeText(text);
+    },
+    insertAtCursor: async (text) => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        await vscode.env.clipboard.writeText(text);
+        vscode.window.showInformationMessage(
+          vscode.l10n.t("No active editor found. Copied code to clipboard."),
+        );
+        return;
+      }
+      await editor.edit((editBuilder) => {
+        if (editor.selection.isEmpty) {
+          editBuilder.insert(editor.selection.active, text);
+        } else {
+          editBuilder.replace(editor.selection, text);
+        }
+      });
+    },
+    getSelectionContext: () => buildSelectionPayload(),
+    getDiagnosticsContext: (scope) => buildDiagnosticsPayload(scope ?? "auto"),
+    getActiveDiagnosticsCount: countWorkspaceDiagnostics,
+    getOpenEditorsCount: countOpenEditors,
+    pickFilesToAttach: async () => {
+      const root = getWorkspaceRoot();
+      const defaultUri = root ? vscode.Uri.file(root) : undefined;
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectFolders: false,
+        canSelectMany: true,
+        defaultUri,
+        openLabel: vscode.l10n.t("Attach to CodeVista"),
+      });
+      if (!picked || picked.length === 0) {
+        return [];
+      }
+      const attachments: ContextAttachment[] = [];
+      for (const uri of picked) {
+        const relative = vscode.workspace.asRelativePath(uri, false);
+        attachments.push({
+          id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          kind: "file",
+          label: `@${relative}`,
+          uri: pathToFileURL(uri.fsPath).toString(),
+          detail: path.basename(uri.fsPath),
+        });
+      }
+      return attachments;
+    },
+    saveExportFile: async (suggestedFileName, content) => {
+      const root = getWorkspaceRoot();
+      const defaultUri = root ? vscode.Uri.file(path.join(root, suggestedFileName)) : undefined;
+      const target = await vscode.window.showSaveDialog({
+        defaultUri,
+        saveLabel: vscode.l10n.t("Export Session"),
+      });
+      if (!target) {
+        const language = suggestedFileName.endsWith(".json") ? "json" : "markdown";
+        const doc = await vscode.workspace.openTextDocument({ content, language });
+        await vscode.window.showTextDocument(doc, { preview: true });
+        return true;
+      }
+      await vscode.workspace.fs.writeFile(target, Buffer.from(content, "utf8"));
+      vscode.window.showInformationMessage(
+        vscode.l10n.t("Exported session to {0}", vscode.workspace.asRelativePath(target, false)),
+      );
+      return true;
+    },
+    promptRenameSession: async (_sessionID, currentTitle) => {
+      const next = await vscode.window.showInputBox({
+        prompt: vscode.l10n.t("Rename CodeVista session"),
+        value: currentTitle ?? "",
+        placeHolder: vscode.l10n.t("Enter a session title"),
+      });
+      if (next === undefined) {
+        return undefined;
+      }
+      const trimmed = next.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    },
+    openModelPicker: async () => {
+      await pickAgentOrModel("model");
+    },
+    onViewModeChange: async (mode: SidebarViewMode) => {
+      const section = vscode.workspace.getConfiguration("codevista");
+      await section.update("sidebarViewMode", mode, vscode.ConfigurationTarget.Global);
+    },
+    log: (message) => outputChannel.appendLine(`[workbench] ${message}`),
+  });
+  activeController = workbenchController;
+
+  const rewriteSurface = (
+    message: HostToWorkbenchMessage,
+    surface: "sidebar" | "panel",
+  ): HostToWorkbenchMessage => {
+    if (message.type === "snapshot" && message.snapshot.surface !== surface) {
+      return {
+        type: "snapshot",
+        snapshot: {
+          ...message.snapshot,
+          surface,
+        },
+      };
+    }
+    return message;
+  };
+
+  sidebarProvider = new CodeVistaSidebarProvider({
+    extensionUri: context.extensionUri,
     serverManager,
     onWebviewMessage: async (message) => {
-      await bridge?.handleWebviewMessage(message);
+      await workbenchController.handleWebviewMessage(message);
     },
+    onAttach: (postMessage) =>
+      workbenchController.attachSink((msg) => postMessage(rewriteSurface(msg, "sidebar"))),
   });
 
   const sidebarRegistration = vscode.window.registerWebviewViewProvider(
@@ -55,25 +312,357 @@ export function activate(context: vscode.ExtensionContext) {
     },
   );
 
+  editorPanel = new CodeVistaEditorPanel({
+    extensionUri: context.extensionUri,
+    renderHtml: (webview) => {
+      const config = getConfig();
+      const status = serverManager.getStatus();
+      return renderWorkbenchHtml({
+        webview,
+        extensionUri: context.extensionUri,
+        locale: resolveLocale(config.locale),
+        surface: "panel",
+        allowedOrigin: resolveAllowedServerOrigin(status),
+      });
+    },
+    onMessage: async (raw) => {
+      await workbenchController.handleWebviewMessage(raw);
+    },
+    onAttach: (postMessage) =>
+      workbenchController.attachSink((msg) => postMessage(rewriteSurface(msg, "panel"))),
+  });
+
   bridge = new IdeBridge({
     vscodeApi: vscode,
     getConfig,
     getServerStatus: () => serverManager.getStatus(),
     getResolvedLocale: () => resolveLocale(getConfig().locale),
-    isSidebarVisible: () => sidebarProvider.isVisible(),
-    postToSidebar: (message) => sidebarProvider.postMessage(message),
+    isSidebarVisible: () => hasWorkbenchSurface(),
+    postToSidebar: async (message) => {
+      if (message.type === "insertContext") {
+        return workbenchController.pushComposerContext(message.contextType, message.text, message.source);
+      }
+      const sentSidebar = (await sidebarProvider?.postMessage(message)) ?? false;
+      const sentPanel = editorPanel?.isOpen() ? Boolean(await editorPanel.postMessage(message)) : false;
+      return sentSidebar || sentPanel;
+    },
     openDiff: (request) => diffProvider.openDiff(request),
     openTerminal,
-    openSidebar: () => sidebarProvider.reveal(),
+    openSidebar: async () => {
+      await sidebarProvider?.reveal();
+    },
     findCodeVistaTerminal,
     restartServer: () => serverManager.restart(),
     getFileReference,
     log: (message) => outputChannel.appendLine(`[bridge] ${message}`),
   });
 
-  const openSidebarDisposable = vscode.commands.registerCommand("codevista.openSidebar", async () => {
-    await sidebarProvider.reveal();
+  const statusBar = new CodeVistaStatusBar(workbenchController.getSnapshot());
+  const statusBarSub = workbenchController.onSnapshotChange((snapshot) => {
+    statusBar.update(snapshot);
   });
+
+  const codeLensProvider = new CodeVistaCodeLensProvider({
+    isEnabled: () => getConfig().enableCodeLens !== false,
+  });
+  const codeLensRegistration = vscode.languages.registerCodeLensProvider(
+    [{ scheme: "file" }, { scheme: "untitled" }],
+    codeLensProvider,
+  );
+
+  const codeActionProvider = new CodeVistaCodeActionProvider({
+    isEnabled: () => getConfig().enableInlineDiagnosticsActions !== false,
+  });
+  const codeActionRegistration = vscode.languages.registerCodeActionsProvider(
+    [{ scheme: "file" }, { scheme: "untitled" }],
+    codeActionProvider,
+    {
+      providedCodeActionKinds: CodeVistaCodeActionProvider.providedCodeActionKinds,
+    },
+  );
+
+  const pushWorkspaceCounters = () => {
+    workbenchController.updateWorkspaceStats({
+      activeDiagnosticsCount: countWorkspaceDiagnostics(),
+      openEditorsCount: countOpenEditors(),
+    });
+  };
+  pushWorkspaceCounters();
+
+  const diagListener = vscode.languages.onDidChangeDiagnostics(() => {
+    pushWorkspaceCounters();
+  });
+  const tabsListener = vscode.window.tabGroups.onDidChangeTabs(() => {
+    pushWorkspaceCounters();
+  });
+  const configListener = vscode.workspace.onDidChangeConfiguration((event) => {
+    if (event.affectsConfiguration("codevista.enableCodeLens")) {
+      codeLensProvider.refresh();
+    }
+    if (
+      event.affectsConfiguration("codevista.serverUrl") ||
+      event.affectsConfiguration("codevista.allowedHosts")
+    ) {
+      editorPanel?.refreshHtml();
+    }
+    if (event.affectsConfiguration("codevista.sidebarViewMode")) {
+      const mode = getConfig().sidebarViewMode ?? "native";
+      void workbenchController.handleWebviewMessage({ type: "setViewMode", mode });
+    }
+    if (event.affectsConfiguration("codevista.approvalPolicy")) {
+      const mode = getConfig().approvalPolicy ?? "semi-auto";
+      void workbenchController.handleWebviewMessage({ type: "selectApprovalMode", mode });
+    }
+    if (event.affectsConfiguration("codevista.locale")) {
+      const nextLocale = resolveLocale(getConfig().locale);
+      if (editorPanel?.isOpen()) {
+        void editorPanel.postMessage({ type: "localeChanged", locale: nextLocale });
+      }
+      void workbenchController.refreshAll();
+    }
+  });
+
+  const runInlineEdit = async (presetInstruction?: string, explicitRange?: vscode.Range): Promise<void> => {
+    const status = await serverManager.ensureStarted();
+    if (status.status !== "ready") {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t(
+          "CodeVista server is not ready: {0}",
+          status.message ?? status.errorCode ?? status.status,
+        ),
+      );
+      return;
+    }
+    await runInlineEditCommand(
+      {
+        getLocale: () => resolveLocale(getConfig().locale),
+        runInlinePrompt: (prompt, signal) => workbenchController.generateInlineEdit(prompt, signal),
+        openDiff: (request) => diffProvider.openDiff(request),
+        releaseDiffUri: (uri) => diffProvider.release(uri),
+        sendToChat: async (prompt) => {
+          await revealActiveWorkbench();
+          await workbenchController.sendToChat(prompt, { submit: true, focus: true });
+        },
+      },
+      presetInstruction,
+      explicitRange,
+    );
+  };
+
+  async function pickAgentOrModel(only?: "agent" | "model"): Promise<void> {
+    const snap = workbenchController.getSnapshot();
+    interface PickerItem extends vscode.QuickPickItem {
+      readonly kindAction?: "agent" | "model";
+      readonly agentId?: string;
+      readonly providerID?: string;
+      readonly modelID?: string;
+    }
+
+    const items: PickerItem[] = [];
+    if (only !== "model" && snap.agents.length > 0) {
+      items.push({ label: vscode.l10n.t("Agents"), kind: vscode.QuickPickItemKind.Separator });
+      for (const agent of snap.agents) {
+        if (agent.hidden) {
+          continue;
+        }
+        const active = agent.id === snap.activeAgent;
+        items.push({
+          label: `${active ? "$(check) " : "$(hubot) "}${agent.name}`,
+          description: agent.readOnly ? `${agent.id} · read-only` : agent.id,
+          detail: agent.description,
+          kindAction: "agent",
+          agentId: agent.id,
+        });
+      }
+    }
+
+    if (only !== "agent" && snap.models.length > 0) {
+      items.push({ label: vscode.l10n.t("Models"), kind: vscode.QuickPickItemKind.Separator });
+      for (const model of snap.models) {
+        const active =
+          snap.activeModel?.providerID === model.providerID && snap.activeModel?.id === model.modelID;
+        const ctxHint = model.contextLimit ? ` · ${Math.round(model.contextLimit / 1024)}k ctx` : "";
+        items.push({
+          label: `${active ? "$(check) " : "$(chip) "}${model.name}`,
+          description: `${model.providerName ?? model.providerID}${ctxHint}`,
+          kindAction: "model",
+          providerID: model.providerID,
+          modelID: model.modelID,
+        });
+      }
+    }
+
+    if (items.length === 0) {
+      vscode.window.showInformationMessage(
+        vscode.l10n.t(
+          "No agents or local models loaded yet. Start the CodeVista server or configure a local provider in codevista.json.",
+        ),
+      );
+      return;
+    }
+
+    const picked = await vscode.window.showQuickPick(items, {
+      title: vscode.l10n.t("Switch Agent / Model"),
+      placeHolder: vscode.l10n.t("Select an agent or local model for the active session"),
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!picked) {
+      return;
+    }
+    if (picked.kindAction === "agent" && picked.agentId) {
+      await workbenchController.selectAgent(picked.agentId);
+      return;
+    }
+    if (picked.kindAction === "model" && picked.providerID && picked.modelID) {
+      await workbenchController.selectModel({ providerID: picked.providerID, id: picked.modelID });
+    }
+  }
+
+  const openSidebarDisposable = vscode.commands.registerCommand("codevista.openSidebar", async () => {
+    await sidebarProvider?.reveal();
+  });
+
+  const openEditorPanelDisposable = vscode.commands.registerCommand("codevista.openEditorPanel", async () => {
+    await openEditorPanel();
+  });
+
+  const inlineCommandDisposable = vscode.commands.registerCommand("codevista.inlineCommand", async () => {
+    await runInlineEdit();
+  });
+
+  const newSessionDisposable = vscode.commands.registerCommand("codevista.newSession", async () => {
+    await revealActiveWorkbench();
+    await workbenchController.createSession();
+  });
+
+  const compactSessionDisposable = vscode.commands.registerCommand("codevista.compactSession", async () => {
+    await revealActiveWorkbench();
+    await workbenchController.compactSession();
+  });
+
+  const runGateDisposable = vscode.commands.registerCommand("codevista.runGate", async () => {
+    await revealActiveWorkbench();
+    workbenchController.openInspector("schedule");
+    await workbenchController.runGate();
+  });
+
+  const toggleViewModeDisposable = vscode.commands.registerCommand("codevista.toggleViewMode", async () => {
+    const current = workbenchController.getSnapshot().viewMode;
+    const next: SidebarViewMode = current === "native" ? "webui" : "native";
+    await vscode.workspace
+      .getConfiguration("codevista")
+      .update("sidebarViewMode", next, vscode.ConfigurationTarget.Global);
+    await workbenchController.handleWebviewMessage({ type: "setViewMode", mode: next });
+  });
+
+  const showQuickMenuDisposable = vscode.commands.registerCommand(SHOW_QUICK_MENU_COMMAND, async () => {
+    await showQuickMenu(workbenchController.getSnapshot(), {
+      openSidebar: async () => {
+        await sidebarProvider?.reveal();
+      },
+      openEditorPanel: async () => {
+        await openEditorPanel();
+      },
+      runInlineEdit: async () => {
+        await runInlineEdit();
+      },
+      runWorkflow: async () => {
+        await runWorkflowCommand();
+      },
+      newChatSession: async () => {
+        await revealActiveWorkbench();
+        await workbenchController.createSession();
+      },
+      compactSession: async () => {
+        await revealActiveWorkbench();
+        await workbenchController.compactSession();
+      },
+      switchAgentOrModel: async () => {
+        await pickAgentOrModel();
+      },
+      runSecretGate: async () => {
+        await revealActiveWorkbench();
+        workbenchController.openInspector("schedule");
+        await workbenchController.runGate();
+      },
+      openCliTerminal: async () => {
+        await vscode.commands.executeCommand("codevista.openTerminal");
+      },
+      restartLocalServer: async () => {
+        await vscode.commands.executeCommand("codevista.restartServer");
+      },
+      openSettings: async () => {
+        await vscode.commands.executeCommand("workbench.action.openSettings", "codevista");
+      },
+    });
+  });
+
+  const runSymbolActionDisposable = vscode.commands.registerCommand(
+    RUN_SYMBOL_ACTION_COMMAND,
+    async (args?: SymbolActionCommandArgs) => {
+      if (!args) {
+        return;
+      }
+      const uri = vscode.Uri.parse(args.uri);
+      const relative = vscode.workspace.asRelativePath(uri, false);
+      const startLine = args.line + 1;
+      const endLine = Math.max(startLine, args.endLine + 1);
+      const ref = `@${relative}#${startLine}-${endLine}`;
+
+      if (args.action === "refactor") {
+        const doc = await vscode.workspace.openTextDocument(uri);
+        await vscode.window.showTextDocument(doc, { preview: false });
+        const lastLineIdx = Math.min(args.endLine, Math.max(0, doc.lineCount - 1));
+        const range = new vscode.Range(
+          new vscode.Position(Math.max(0, args.line), 0),
+          new vscode.Position(lastLineIdx, doc.lineAt(lastLineIdx).text.length),
+        );
+        await runInlineEdit(
+          `Refactor \`${args.symbolName}\` for clarity and maintainability while preserving exact behavior.`,
+          range,
+        );
+        return;
+      }
+
+      const promptByAction: Record<"explain" | "tests" | "review", string> = {
+        explain: `Explain \`${args.symbolName}\` in ${ref}: responsibility, inputs/outputs, and edge cases.`,
+        tests: `/test Write focused unit tests for \`${args.symbolName}\` in ${ref} covering normal and edge cases.`,
+        review: `/review Review \`${args.symbolName}\` in ${ref} for correctness, edge cases, readability, and security.`,
+      };
+
+      await revealActiveWorkbench();
+      await workbenchController.sendToChat(promptByAction[args.action], { submit: true, focus: true });
+    },
+  );
+
+  const handleDiagnosticAction = async (kind: "fix" | "explain", args?: DiagnosticQuickFixArgs): Promise<void> => {
+    if (!args || args.diagnostics.length === 0) {
+      return;
+    }
+    const uri = vscode.Uri.parse(args.uri);
+    const relative = vscode.workspace.asRelativePath(uri, false);
+    const lines = args.diagnostics.map((item) =>
+      formatDiagnosticPrompt(kind, relative, item.line, item.message, item.code),
+    );
+    const prompt = lines.join("\n");
+    await revealActiveWorkbench();
+    await workbenchController.sendToChat(prompt, { submit: true, focus: true });
+  };
+
+  const fixDiagDisposable = vscode.commands.registerCommand(
+    FIX_DIAGNOSTIC_COMMAND,
+    async (args?: DiagnosticQuickFixArgs) => {
+      await handleDiagnosticAction("fix", args);
+    },
+  );
+
+  const explainDiagDisposable = vscode.commands.registerCommand(
+    EXPLAIN_DIAGNOSTIC_COMMAND,
+    async (args?: DiagnosticQuickFixArgs) => {
+      await handleDiagnosticAction("explain", args);
+    },
+  );
 
   const openNewTerminalDisposable = vscode.commands.registerCommand("codevista.openNewTerminal", async () => {
     await openTerminal();
@@ -92,6 +681,19 @@ export function activate(context: vscode.ExtensionContext) {
   const addFilepathDisposable = vscode.commands.registerCommand(
     "codevista.addFilepathToTerminal",
     async (uri?: vscode.Uri) => {
+      const config = getConfig();
+      if (config.defaultMode !== "terminal" && hasWorkbenchSurface()) {
+        const payload = buildSelectionPayload(uri);
+        if (!payload) {
+          vscode.window.showInformationMessage(
+            vscode.l10n.t("Select a file inside the current workspace to add its reference."),
+          );
+          return;
+        }
+        workbenchController.pushComposerContext("selection", payload.text, payload.source, payload.attachment);
+        await revealActiveWorkbench();
+        return;
+      }
       await bridge?.sendSelection(uri);
     },
   );
@@ -99,6 +701,19 @@ export function activate(context: vscode.ExtensionContext) {
   const sendDiagnosticsDisposable = vscode.commands.registerCommand(
     "codevista.sendDiagnostics",
     async () => {
+      const config = getConfig();
+      if (config.defaultMode !== "terminal" && hasWorkbenchSurface()) {
+        const payload = buildDiagnosticsPayload("auto");
+        if (!payload.text) {
+          vscode.window.showInformationMessage(
+            vscode.l10n.t("No errors or warnings found to send to CodeVista."),
+          );
+          return;
+        }
+        workbenchController.pushComposerContext("diagnostics", payload.text, payload.source, payload.attachment);
+        await revealActiveWorkbench();
+        return;
+      }
       await bridge?.sendDiagnostics("auto");
     },
   );
@@ -146,11 +761,31 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     outputChannel,
     serverManager,
+    workbenchController,
     diffProvider,
     diffRegistration,
     sidebarProvider,
     sidebarRegistration,
+    editorPanel,
+    statusBar,
+    { dispose: () => statusBarSub.dispose() },
+    codeLensProvider,
+    codeLensRegistration,
+    codeActionRegistration,
+    diagListener,
+    tabsListener,
+    configListener,
     openSidebarDisposable,
+    openEditorPanelDisposable,
+    inlineCommandDisposable,
+    newSessionDisposable,
+    compactSessionDisposable,
+    runGateDisposable,
+    toggleViewModeDisposable,
+    showQuickMenuDisposable,
+    runSymbolActionDisposable,
+    fixDiagDisposable,
+    explainDiagDisposable,
     openNewTerminalDisposable,
     openTerminalDisposable,
     addFilepathDisposable,
@@ -284,6 +919,14 @@ export function activate(context: vscode.ExtensionContext) {
     }
 
     const formatted = formatWorkflowCommand(selected.item.command, userInput);
+    const config = getConfig();
+
+    if (config.defaultMode !== "terminal" && (hasWorkbenchSurface() || serverManager.getStatus().status === "ready")) {
+      await revealActiveWorkbench();
+      await workbenchController.sendToChat(formatted, { submit: true, focus: true });
+      return;
+    }
+
     const existingTerminal = findCodeVistaTerminal();
     if (existingTerminal) {
       existingTerminal.show(false);

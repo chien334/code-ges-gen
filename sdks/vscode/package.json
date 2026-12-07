@@ -92,16 +92,58 @@
         "command": "codevista.runWorkflow",
         "title": "%command.runWorkflow.title%",
         "icon": "$(play)"
+      },
+      {
+        "command": "codevista.openEditorPanel",
+        "title": "%cmd.openEditorPanel.title%",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "codevista.inlineCommand",
+        "title": "%cmd.inlineCommand.title%",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "codevista.newSession",
+        "title": "%cmd.newSession.title%",
+        "icon": "$(add)"
+      },
+      {
+        "command": "codevista.compactSession",
+        "title": "%cmd.compactSession.title%",
+        "icon": "$(fold)"
+      },
+      {
+        "command": "codevista.runGate",
+        "title": "%cmd.runGate.title%",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "codevista.toggleViewMode",
+        "title": "%cmd.toggleViewMode.title%",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "codevista.showQuickMenu",
+        "title": "%cmd.showQuickMenu.title%"
       }
     ],
     "menus": {
       "editor/title": [
         {
+          "command": "codevista.openEditorPanel",
+          "group": "navigation@1"
+        },
+        {
           "command": "codevista.openNewTerminal",
-          "group": "navigation"
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
+        {
+          "command": "codevista.inlineCommand",
+          "group": "navigation@99"
+        },
         {
           "command": "codevista.addFilepathToTerminal",
           "group": "navigation@100"
@@ -119,19 +161,44 @@
       ],
       "view/title": [
         {
-          "command": "codevista.restartServer",
+          "command": "codevista.newSession",
           "when": "view == codevista.chatView",
           "group": "navigation@1"
         },
         {
-          "command": "codevista.openTerminal",
+          "command": "codevista.runWorkflow",
           "when": "view == codevista.chatView",
           "group": "navigation@2"
         },
         {
-          "command": "codevista.runWorkflow",
+          "command": "codevista.openEditorPanel",
           "when": "view == codevista.chatView",
           "group": "navigation@3"
+        },
+        {
+          "command": "codevista.openTerminal",
+          "when": "view == codevista.chatView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "codevista.toggleViewMode",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@1"
+        },
+        {
+          "command": "codevista.runGate",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@2"
+        },
+        {
+          "command": "codevista.compactSession",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@3"
+        },
+        {
+          "command": "codevista.restartServer",
+          "when": "view == codevista.chatView",
+          "group": "viewActions@4"
         }
       ]
     },
@@ -142,6 +209,21 @@
         "mac": "cmd+alt+c",
         "win": "ctrl+alt+c",
         "linux": "ctrl+alt+c"
+      },
+      {
+        "command": "codevista.inlineCommand",
+        "key": "cmd+i",
+        "mac": "cmd+i",
+        "win": "ctrl+i",
+        "linux": "ctrl+i",
+        "when": "editorTextFocus && !editorReadonly"
+      },
+      {
+        "command": "codevista.openEditorPanel",
+        "key": "cmd+alt+e",
+        "mac": "cmd+alt+e",
+        "win": "ctrl+alt+e",
+        "linux": "ctrl+alt+e"
       },
       {
         "command": "codevista.openTerminal",
@@ -226,6 +308,44 @@
             "%config.defaultMode.sidebar%",
             "%config.defaultMode.terminal%"
           ]
+        },
+        "codevista.sidebarViewMode": {
+          "type": "string",
+          "enum": [
+            "native",
+            "webui"
+          ],
+          "default": "native",
+          "description": "%config.sidebarViewMode.description%",
+          "enumDescriptions": [
+            "%config.sidebarViewMode.native%",
+            "%config.sidebarViewMode.webui%"
+          ]
+        },
+        "codevista.approvalPolicy": {
+          "type": "string",
+          "enum": [
+            "semi-auto",
+            "step",
+            "auto"
+          ],
+          "default": "semi-auto",
+          "description": "%config.approvalPolicy.description%",
+          "enumDescriptions": [
+            "%config.approvalPolicy.semiAuto%",
+            "%config.approvalPolicy.step%",
+            "%config.approvalPolicy.auto%"
+          ]
+        },
+        "codevista.enableCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.enableCodeLens.description%"
+        },
+        "codevista.enableInlineDiagnosticsActions": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.enableInlineDiagnosticsActions.description%"
         }
       }
     }

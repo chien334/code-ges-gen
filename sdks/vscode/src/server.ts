@@ -60,6 +60,70 @@ export interface LocalServerManagerOptions {
   probeTimeoutMs?: number;
 }
 
+// `codevista serve` strictly requires HTTP Basic Auth username `"opencode"`
+// (see `packages/server/src/auth.ts:21` and `packages/cli/src/services/server-connection.ts:38`).
+const DEFAULT_BASIC_USERNAME = "opencode";
+
+export function buildBasicAuthHeader(password: string, username: string = DEFAULT_BASIC_USERNAME): string {
+  const token = Buffer.from(`${username}:${password}`, "utf8").toString("base64");
+  return `Basic ${token}`;
+}
+
+export function redactSecretsFromText(text: string, secrets: readonly (string | undefined)[]): string {
+  if (!text) {
+    return text;
+  }
+  const uniqueTokens = new Set<string>();
+  for (const raw of secrets) {
+    if (!raw) {
+      continue;
+    }
+    const trimmed = raw.trim();
+    const basicMatch = /^Basic\s+(.+)$/i.exec(raw);
+    if (basicMatch) {
+      uniqueTokens.add(raw);
+      const token = basicMatch[1].trim();
+      if (token) {
+        uniqueTokens.add(token);
+        uniqueTokens.add(`Basic ${token}`);
+        try {
+          const decoded = Buffer.from(token, "base64").toString("utf8");
+          const colonIdx = decoded.indexOf(":");
+          if (colonIdx >= 0) {
+            const decodedPw = decoded.slice(colonIdx + 1);
+            if (decodedPw.length >= 4) {
+              uniqueTokens.add(decodedPw);
+              const trimmedPw = decodedPw.trim();
+              if (trimmedPw.length >= 4) {
+                uniqueTokens.add(trimmedPw);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed base64 tokens.
+        }
+      }
+      continue;
+    }
+    uniqueTokens.add(raw);
+    if (trimmed) {
+      uniqueTokens.add(trimmed);
+    }
+    const b64 = Buffer.from(`${DEFAULT_BASIC_USERNAME}:${raw}`, "utf8").toString("base64");
+    uniqueTokens.add(`Basic ${b64}`);
+    uniqueTokens.add(b64);
+  }
+
+  let output = text;
+  const sorted = Array.from(uniqueTokens).sort((a, b) => b.length - a.length);
+  for (const secret of sorted) {
+    if (secret.length > 0 && output.includes(secret)) {
+      output = output.split(secret).join("[REDACTED]");
+    }
+  }
+  return output;
+}
+
 const DEFAULT_READINESS_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
 const DEFAULT_PROBE_TIMEOUT_MS = 1_500;
@@ -214,6 +278,22 @@ export class LocalServerManager implements DisposableLike {
 
   public getServerUrl(): string | undefined {
     return this.state.url;
+  }
+
+  public getAllowedHosts(): readonly string[] {
+    return this.getConfig().allowedHosts;
+  }
+
+  public getBinaryPath(): string | undefined {
+    return this.resolveBinaryPath(this.getConfig(), this.extensionPath);
+  }
+
+  public getAuthHeader(): string | undefined {
+    const password = this.resolveAuthPassword();
+    if (!password) {
+      return undefined;
+    }
+    return buildBasicAuthHeader(password, DEFAULT_BASIC_USERNAME);
   }
 
   public onStatusChange(listener: (event: ServerStatusEvent) => void): DisposableLike {
@@ -430,6 +510,7 @@ export class LocalServerManager implements DisposableLike {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       ...this.buildEnv(config),
+      CODEVISTA_PASSWORD: password,
       CODEVISTA_SERVER_PASSWORD: password,
     };
 
@@ -579,6 +660,12 @@ export class LocalServerManager implements DisposableLike {
         return;
       }
 
+      if (target.protocol !== "http:" && target.protocol !== "https:") {
+        resolve(false);
+        return;
+      }
+
+      const authHeader = this.getAuthHeader();
       const transport = target.protocol === "https:" ? https : http;
       const req = transport.request(
         target,
@@ -587,6 +674,7 @@ export class LocalServerManager implements DisposableLike {
           timeout: this.probeTimeoutMs,
           headers: {
             Accept: "text/html,application/json,*/*",
+            ...(authHeader ? { Authorization: authHeader } : {}),
           },
         },
         (res) => {
@@ -656,7 +744,15 @@ export class LocalServerManager implements DisposableLike {
   }
 
   private emitState(next: ServerStatusEvent): ServerStatusEvent {
-    this.state = { ...next };
+    const sanitizedMessage = next.message ? this.redactSecret(next.message) : undefined;
+    this.state = {
+      status: next.status,
+      url: next.url,
+      origin: next.origin,
+      managed: next.managed,
+      errorCode: next.errorCode,
+      message: sanitizedMessage,
+    };
     for (const listener of this.listeners) {
       try {
         listener(this.getStatus());
@@ -678,11 +774,24 @@ export class LocalServerManager implements DisposableLike {
     }
   }
 
-  private redactSecret(text: string): string {
-    if (!this.activePassword) {
-      return text;
+  private resolveAuthPassword(): string | undefined {
+    if (this.activePassword) {
+      return this.activePassword;
     }
-    return text.split(this.activePassword).join("[REDACTED]");
+    const isExternal = !this.state.managed || Boolean(this.getConfig().serverUrl?.trim());
+    if (!isExternal) {
+      return undefined;
+    }
+    const envPassword = process.env.CODEVISTA_PASSWORD || process.env.CODEVISTA_SERVER_PASSWORD;
+    return envPassword && envPassword.length > 0 ? envPassword : undefined;
+  }
+
+  private redactSecret(text: string): string {
+    return redactSecretsFromText(text, [
+      this.activePassword,
+      process.env.CODEVISTA_PASSWORD,
+      process.env.CODEVISTA_SERVER_PASSWORD,
+    ]);
   }
 
   private log(message: string): void {

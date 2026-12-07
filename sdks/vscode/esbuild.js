@@ -1,4 +1,6 @@
 const esbuild = require("esbuild")
+const fs = require("node:fs")
+const path = require("node:path")
 
 const production = process.argv.includes("--production")
 const watch = process.argv.includes("--watch")
@@ -16,15 +18,38 @@ const esbuildProblemMatcherPlugin = {
     build.onEnd((result) => {
       result.errors.forEach(({ text, location }) => {
         console.error(`✘ [ERROR] ${text}`)
-        console.error(`    ${location.file}:${location.line}:${location.column}:`)
+        if (location) {
+          console.error(`    ${location.file}:${location.line}:${location.column}:`)
+        }
       })
       console.log("[watch] build finished")
     })
   },
 }
 
+/**
+ * @type {import('esbuild').Plugin}
+ */
+const copyWebviewCssPlugin = {
+  name: "copy-webview-css",
+  setup(build) {
+    build.onEnd((result) => {
+      if (result.errors.length > 0) {
+        return
+      }
+      const srcCss = path.resolve(__dirname, "src/webview/styles.css")
+      const distCss = path.resolve(__dirname, "dist/webview.css")
+      if (!fs.existsSync(srcCss)) {
+        return
+      }
+      fs.mkdirSync(path.dirname(distCss), { recursive: true })
+      fs.copyFileSync(srcCss, distCss)
+    })
+  },
+}
+
 async function main() {
-  const ctx = await esbuild.context({
+  const extensionCtx = await esbuild.context({
     entryPoints: ["src/extension.ts"],
     bundle: true,
     format: "cjs",
@@ -35,17 +60,30 @@ async function main() {
     outfile: "dist/extension.js",
     external: ["vscode"],
     logLevel: "silent",
-    plugins: [
-      /* add to the end of plugins array */
-      esbuildProblemMatcherPlugin,
-    ],
+    plugins: [esbuildProblemMatcherPlugin],
   })
+
+  const webviewCtx = await esbuild.context({
+    entryPoints: ["src/webview/main.ts"],
+    bundle: true,
+    format: "iife",
+    target: ["es2022"],
+    minify: production,
+    sourcemap: !production,
+    sourcesContent: false,
+    platform: "browser",
+    outfile: "dist/webview.js",
+    logLevel: "silent",
+    plugins: [esbuildProblemMatcherPlugin, copyWebviewCssPlugin],
+  })
+
   if (watch) {
-    await ctx.watch()
-  } else {
-    await ctx.rebuild()
-    await ctx.dispose()
+    await Promise.all([extensionCtx.watch(), webviewCtx.watch()])
+    return
   }
+
+  await Promise.all([extensionCtx.rebuild(), webviewCtx.rebuild()])
+  await Promise.all([extensionCtx.dispose(), webviewCtx.dispose()])
 }
 
 main().catch((e) => {

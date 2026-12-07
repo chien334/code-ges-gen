@@ -1,7 +1,8 @@
-# CodeVista VS Code Extension
+# CodeVista VS Code Extension (`v2.4.5`)
 
-A Visual Studio Code extension that integrates **CodeVista** directly into your editor workflow with a local-only Sidebar Chat, typed IDE Bridge, native Diff viewer, Diagnostics forwarding, Terminal mode, and ACP launch support.
-*(Tiện ích mở rộng Visual Studio Code tích hợp trực tiếp **CodeVista** vào quy trình lập trình với khung trò chuyện thanh bên nội bộ, cầu nối IDE có kiểm soát kiểu, trình xem Diff gốc, gửi chẩn đoán, chế độ Terminal và hỗ trợ khởi chạy ACP.)*
+A local-only, air-gapped Visual Studio Code extension integrating the **CodeVista Agent Workbench**, in-editor AI modalities, native Diff review, 6-tab workspace inspector, Terminal TUI, and ACP support — with zero external network calls and full English/Vietnamese (`en`/`vi`) localization (MIT License).
+
+*(Tiện ích mở rộng Visual Studio Code chạy hoàn toàn nội bộ cho **CodeVista Agent Workbench**, các thao tác AI trực tiếp trong trình soạn thảo, xem Diff gốc, ngăn kiểm tra 6 thẻ, Terminal TUI và ACP — không kết nối Internet, hỗ trợ song ngữ Anh/Việt, giấy phép MIT.)*
 
 ---
 
@@ -10,24 +11,56 @@ A Visual Studio Code extension that integrates **CodeVista** directly into your 
 ### Prerequisites
 - Install the `codevista` CLI on your `PATH`, place a bundled binary at `bin/codevista`, or configure `codevista.binaryPath` in VS Code settings.
 
-### Features
-- **Sidebar Chat (`codevista.openSidebar`)**: Press `Cmd+Alt+C` (macOS) or `Ctrl+Alt+C` (Windows/Linux), or click the **CodeVista** icon in the Activity Bar. Launches a managed local `codevista serve --hostname 127.0.0.1` instance on an ephemeral localhost port with a generated 32-byte server password and strict local-only Webview CSP (zero public internet origins).
-- **Quick Terminal (`codevista.openTerminal` / `codevista.openNewTerminal`)**: Press `Cmd+Esc` / `Ctrl+Esc` to focus or open a CodeVista terminal, or `Cmd+Shift+Esc` / `Ctrl+Shift+Esc` for a fresh session.
-- **File & Selection References (`codevista.addFilepathToTerminal`)**: Press `Cmd+Alt+K` / `Ctrl+Alt+K` or right-click in the Editor / Explorer to send `@path/to/file#start-end` to the active Sidebar Chat (or fall back to the CodeVista Terminal when `codevista.defaultMode` is `terminal` or the sidebar is closed).
-- **Diagnostics Forwarding (`codevista.sendDiagnostics`)**: Press `Cmd+Alt+D` / `Ctrl+Alt+D` or right-click in the Editor to send Error & Warning diagnostics (active file or workspace, capped at 50 items) as a structured Markdown block.
-- **Typed IDE Bridge & Native Diff (`codevista.openDiff`)**: Safely opens workspace files at 1-based line/column (blocking path traversal outside the workspace) and renders before/after diffs in VS Code's native `vscode.diff` editor via the readonly `codevista-diff` scheme.
-- **Server Control & ACP (`codevista.restartServer` / `codevista.startAcp`)**: Restart the local CodeVista server from the sidebar toolbar or Command Palette, or launch a `codevista acp` session in an integrated terminal.
-- **Bilingual UI (EN / VI)**: Automatically follows VS Code's display language or can be pinned via `codevista.locale`.
+### Capabilities
+
+- **Native Agent Workbench (`codevista.openSidebar` / `codevista.openEditorPanel`):**
+  - Open in the **Sidebar** (`Cmd+Alt+C` / `Ctrl+Alt+C`) or as a **Full Agent Tab** (`Cmd+Alt+E` / `Ctrl+Alt+E`), with 1-click toggle back to the Classic Web UI iframe via `codevista.sidebarViewMode` or `codevista.toggleViewMode`.
+  - Connects to `codevista serve` exclusively from the Node extension host over authenticated loopback REST + SSE (`CODEVISTA_SERVER_PASSWORD` is never exposed to the webview; strict nonce CSP, `connect-src 'none'`, zero external CDNs).
+- **Smart Composer & CLI Parity:**
+  - **`/` Slash Commands:** Server commands (`/plan`, `/grill-me`, `/learn`, `/boost`, `/teamwork`, `/schedule`, `/gate`, `/skills`, `/agents`, `/goal`, `/workflow`, plus 10 SDLC commands) and instant local commands (`/clear`, `/compact`, `/fork`, `/revert`, `/export`, `/models`, `/mcp`, `/status`, `/help`).
+  - **`@` Context Mentions:** Attach workspace files, folders, active selection, diagnostics, git diff, skills, and agents.
+  - **Images & Shell:** Drag-and-drop or paste image attachments (`png`/`jpeg`/`webp`/`gif` `<= 20 MB`; SVG rejected) and run quick commands with `!cmd`.
+  - **Controls:** Inline Agent, Model, and Approval Policy pill selectors (`semi-auto`, `step`, `auto`) plus a live context usage meter.
+- **6-Tab Auxiliary Inspector Drawer:**
+  1. **Changes:** Session + VCS git diff inspection, revert, and commit actions.
+  2. **Tasks:** Active subagents and background jobs.
+  3. **Artifacts:** Generated reports, previews, and workspace outputs.
+  4. **Skills & Agents:** Browse all 26 offline embedded skills and 12 agents.
+  5. **MCP Servers:** Connect and disconnect local MCP servers.
+  6. **Schedule & Quality Gate:** Cron automations, 4 read-only maintenance presets, 1-click offline `codevista gate --secrets` scan, session stats, and Markdown/JSON export.
+- **In-Editor Modalities:**
+  - **Inline Edit / Generate (`Cmd+I` / `Ctrl+I`):** Edit a highlighted selection or generate code at the cursor with preset or custom instructions, previewed via native VS Code Diff (`Apply Edit` via undoable `WorkspaceEdit`, `Retry`, `Send to Chat`, `Discard`).
+  - **Inline CodeLens (`codevista.enableCodeLens`):** Compact `Explain`, `Refactor`, `Tests`, and `Review` lenses above functions, methods, classes, interfaces, and structs via VS Code's `DocumentSymbolProvider`.
+  - **Diagnostic Quick-Fix (`codevista.enableInlineDiagnosticsActions`):** Lightbulb Quick-Fix actions (`CodeVista: Fix with AI`, `CodeVista: Explain error`) on errors and warnings.
+  - **Status Bar & Quick Menu (`codevista.showQuickMenu`):** Live server/model/context indicator with quick access to views, workflows, sessions, secret gate, terminal, server restart, and settings.
+- **Terminal, Bridge & ACP:** Quick Terminal (`Cmd+Esc` / `Ctrl+Esc`), New Terminal (`Cmd+Shift+Esc` / `Ctrl+Shift+Esc`), safe file/line navigation, diagnostics forwarding (`Cmd+Alt+D` / `Ctrl+Alt+D`), and `codevista acp`.
+
+### Keybindings
+
+| Command | macOS | Windows / Linux | Description |
+| --- | --- | --- | --- |
+| `codevista.openSidebar` | `Cmd+Alt+C` | `Ctrl+Alt+C` | Open CodeVista Sidebar |
+| `codevista.openEditorPanel` | `Cmd+Alt+E` | `Ctrl+Alt+E` | Open Full Agent Tab |
+| `codevista.inlineCommand` | `Cmd+I` | `Ctrl+I` | Inline Edit / Generate (`editorTextFocus && !editorReadonly`) |
+| `codevista.addFilepathToTerminal` | `Cmd+Alt+K` | `Ctrl+Alt+K` | Send file or selection reference (`@path#start-end`) |
+| `codevista.sendDiagnostics` | `Cmd+Alt+D` | `Ctrl+Alt+D` | Send active diagnostics (`editorTextFocus`) |
+| `codevista.openTerminal` | `Cmd+Esc` | `Ctrl+Esc` | Focus or open CodeVista Terminal |
+| `codevista.openNewTerminal` | `Cmd+Shift+Esc` | `Ctrl+Shift+Esc` | Open a new CodeVista Terminal |
 
 ### Settings
+
 | Setting | Default | Description |
 | --- | --- | --- |
 | `codevista.binaryPath` | `""` | Custom path to the `codevista` CLI binary |
-| `codevista.serverUrl` | `""` | Optional local or allowlisted server URL (non-loopback hosts require `codevista.allowedHosts`) |
+| `codevista.serverUrl` | `""` | Optional local or allowlisted server URL (non-loopback requires `codevista.allowedHosts`) |
 | `codevista.configPath` | `""` | Optional config file path (`CODEVISTA_CONFIG`) |
 | `codevista.locale` | `"auto"` | Display language (`auto`, `en`, `vi`) |
 | `codevista.allowedHosts` | `[]` | Allowed hostnames for non-loopback connections (`CODEVISTA_ALLOWED_HOSTS`) |
 | `codevista.defaultMode` | `"sidebar"` | Default presentation and context routing mode (`sidebar` or `terminal`) |
+| `codevista.sidebarViewMode` | `"native"` | Sidebar presentation (`native` Agent Workbench or `webui` Classic Web UI iframe) |
+| `codevista.approvalPolicy` | `"semi-auto"` | Default tool/workflow approval policy (`semi-auto`, `step`, or `auto`) |
+| `codevista.enableCodeLens` | `true` | Show inline `Explain` / `Refactor` / `Tests` / `Review` CodeLenses above symbols |
+| `codevista.enableInlineDiagnosticsActions` | `true` | Show lightbulb Quick-Fix AI actions for editor errors and warnings |
 
 ---
 
@@ -37,23 +70,31 @@ A Visual Studio Code extension that integrates **CodeVista** directly into your 
 - Cài đặt `codevista` CLI trong `PATH`, đặt tệp thực thi tại `bin/codevista`, hoặc cấu hình `codevista.binaryPath` trong phần cài đặt VS Code.
 
 ### Tính năng chính
-- **Khung trò chuyện thanh bên (`codevista.openSidebar`)**: Nhấn `Cmd+Alt+C` (macOS) hoặc `Ctrl+Alt+C` (Windows/Linux), hoặc chọn biểu tượng **CodeVista** trên Activity Bar. Tự động khởi chạy máy chủ cục bộ `codevista serve --hostname 127.0.0.1` trên cổng localhost tạm thời với mật khẩu ngẫu nhiên 32-byte và CSP nội bộ nghiêm ngặt (không kết nối ra internet công cộng).
-- **Mở nhanh Terminal (`codevista.openTerminal` / `codevista.openNewTerminal`)**: Nhấn `Cmd+Esc` / `Ctrl+Esc` để chuyển sang terminal CodeVista đang mở hoặc tạo mới; nhấn `Cmd+Shift+Esc` / `Ctrl+Shift+Esc` để mở phiên mới.
-- **Gửi đường dẫn tệp & vùng chọn (`codevista.addFilepathToTerminal`)**: Nhấn `Cmd+Alt+K` / `Ctrl+Alt+K` hoặc chuột phải trong trình soạn thảo / Explorer để gửi `@duong/dan/tep#dong-bat-dau-ket-thuc` vào thanh bên CodeVista (hoặc tự động chuyển sang Terminal khi `codevista.defaultMode` là `terminal` hoặc thanh bên đang đóng).
-- **Gửi chẩn đoán lỗi/cảnh báo (`codevista.sendDiagnostics`)**: Nhấn `Cmd+Alt+D` / `Ctrl+Alt+D` hoặc chuột phải trong trình soạn thảo để gửi danh sách Error & Warning (tệp đang mở hoặc toàn workspace, tối đa 50 mục) dưới dạng khối Markdown.
-- **Cầu nối IDE & Diff gốc (`codevista.openDiff`)**: Mở tệp trong workspace tại đúng dòng/cột (chặn path traversal ra ngoài workspace) và hiển thị so sánh trước/sau trực tiếp bằng trình `vscode.diff` gốc qua scheme chỉ đọc `codevista-diff`.
-- **Quản lý máy chủ & ACP (`codevista.restartServer` / `codevista.startAcp`)**: Khởi động lại máy chủ cục bộ từ thanh công cụ hoặc Command Palette, hoặc khởi chạy phiên `codevista acp` trong terminal tích hợp.
-- **Hỗ trợ song ngữ (EN / VI)**: Tự động theo ngôn ngữ hiển thị của VS Code hoặc chọn cố định qua `codevista.locale`.
 
-### Cài đặt
-| Cài đặt | Mặc định | Mô tả |
-| --- | --- | --- |
-| `codevista.binaryPath` | `""` | Đường dẫn tùy chỉnh tới tệp thực thi `codevista` CLI |
-| `codevista.serverUrl` | `""` | URL máy chủ cục bộ hoặc nằm trong `codevista.allowedHosts` |
-| `codevista.configPath` | `""` | Đường dẫn tệp cấu hình (`CODEVISTA_CONFIG`) |
-| `codevista.locale` | `"auto"` | Ngôn ngữ hiển thị (`auto`, `en`, `vi`) |
-| `codevista.allowedHosts` | `[]` | Danh sách host được phép ngoài loopback (`CODEVISTA_ALLOWED_HOSTS`) |
-| `codevista.defaultMode` | `"sidebar"` | Chế độ hiển thị và định tuyến ngữ cảnh mặc định (`sidebar` hoặc `terminal`) |
+- **Agent Workbench gốc (`codevista.openSidebar` / `codevista.openEditorPanel`):**
+  - Mở ở **Thanh bên** (`Cmd+Alt+C` / `Ctrl+Alt+C`) hoặc dưới dạng **Tab Trình soạn thảo đầy đủ** (`Cmd+Alt+E` / `Ctrl+Alt+E`), hỗ trợ chuyển nhanh về Classic Web UI iframe qua `codevista.sidebarViewMode` hoặc `codevista.toggleViewMode`.
+  - Kết nối tới `codevista serve` trực tiếp từ Node extension host qua REST + SSE xác thực nội bộ (`CODEVISTA_SERVER_PASSWORD` không bao giờ lộ ra webview; CSP nonce nghiêm ngặt, `connect-src 'none'`, không dùng CDN ngoài).
+- **Khung soạn thảo thông minh & tương đương CLI:**
+  - **Lệnh `/`:** Hỗ trợ các lệnh máy chủ (`/plan`, `/grill-me`, `/learn`, `/boost`, `/teamwork`, `/schedule`, `/gate`, `/skills`, `/agents`, `/goal`, `/workflow`, cùng 10 lệnh SDLC) và lệnh cục bộ tức thì (`/clear`, `/compact`, `/fork`, `/revert`, `/export`, `/models`, `/mcp`, `/status`, `/help`).
+  - **Đính kèm ngữ cảnh `@`:** Đính kèm tệp, thư mục, vùng chọn, chẩn đoán lỗi, git diff, skill và agent.
+  - **Ảnh & Shell:** Kéo thả hoặc dán ảnh (`png`/`jpeg`/`webp`/`gif` `<= 20 MB`; từ chối SVG) và chạy nhanh lệnh shell bằng tiền tố `!cmd`.
+  - **Điều khiển:** Chọn nhanh Agent, Model, chính sách phê duyệt (`semi-auto`, `step`, `auto`) và thanh đo mức dùng ngữ cảnh trực tiếp.
+- **Ngăn kiểm tra 6 thẻ:**
+  1. **Thay đổi (Changes):** Diff phiên làm việc & git, hoàn tác (revert) và commit.
+  2. **Tác vụ (Tasks):** Subagent và tiến trình nền.
+  3. **Sản phẩm (Artifacts):** Báo cáo, bản xem trước và tệp kết quả.
+  4. **Kỹ năng & Agent:** 26 skill ngoại tuyến tích hợp và 12 agent.
+  5. **Máy chủ MCP:** Kết nối / ngắt kết nối máy chủ MCP cục bộ.
+  6. **Lịch trình & Cổng kiểm soát:** Tác vụ cron, 4 mẫu bảo trì chỉ đọc, quét secret `codevista gate --secrets` một chạm, thống kê phiên và xuất Markdown/JSON.
+- **Tích hợp trực tiếp trong trình soạn thảo:**
+  - **Chỉnh sửa / Sinh mã tại chỗ (`Cmd+I` / `Ctrl+I`):** Sửa vùng chọn hoặc sinh mã tại con trỏ với mẫu sẵn hoặc yêu cầu tùy chỉnh, xem trước bằng Diff gốc (`Apply Edit` qua `WorkspaceEdit` hỗ trợ Undo, `Retry`, `Send to Chat`, `Discard`).
+  - **CodeLens (`codevista.enableCodeLens`):** Các liên kết `Explain`, `Refactor`, `Tests`, `Review` trên hàm, phương thức, lớp và interface qua `DocumentSymbolProvider`.
+  - **Sửa lỗi nhanh (`codevista.enableInlineDiagnosticsActions`):** Biểu tượng bóng đèn Quick-Fix (`CodeVista: Fix with AI`, `CodeVista: Explain error`) cho lỗi và cảnh báo.
+  - **Thanh trạng thái & Menu nhanh (`codevista.showQuickMenu`):** Hiển thị trạng thái máy chủ, model, % ngữ cảnh và mở nhanh mọi chức năng.
+
+### Phím tắt & Cài đặt
+
+Xem bảng **Keybindings** và **Settings** ở phần tiếng Anh phía trên (`codevista.sidebarViewMode`, `codevista.approvalPolicy`, `codevista.enableCodeLens`, `codevista.enableInlineDiagnosticsActions` cùng các cài đặt kết nối và ngôn ngữ `en` / `vi`).
 
 ---
 
@@ -62,5 +103,5 @@ A Visual Studio Code extension that integrates **CodeVista** directly into your 
 1. Open `sdks/vscode` in VS Code (`code sdks/vscode`).
 2. Run `bun install` inside `sdks/vscode`.
 3. Run `bun run package` to typecheck, lint, and bundle `dist/extension.js`.
-4. Run `bun test test/unit.test.ts` to execute unit tests for pure helpers.
+4. Run `bun test test/unit.test.ts` to execute unit tests.
 5. Press `F5` to launch an Extension Development Host window.
