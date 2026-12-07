@@ -29,11 +29,11 @@
   - Mac E2E smoke test: PASS (`7/7`)
 - **Built Offline Release Artifacts:**
   - **macOS (`dist/release/`):** `codevista-2.4.5.vsix` (`29,885` bytes, `14` files, SHA-256 `a220e23b04d45db3d2ae986a20f9b4198dd65cf7d1d86553a02916d004fd5744`, `dist/release/SHA256SUMS.txt`).
-  - **Ubuntu (`agy-ubuntu:/home/ubuntu/builds/codevista-release/`, built at `026a9951`):** `6` release archives/installers (Linux CLI & `linux-x64` Electron Desktop installers) + `SHA256SUMS.txt`, alongside `4` Linux `codevista-pty` binaries in `/home/ubuntu/builds/codevista-pty-dist/`.
+  - **Ubuntu (`agy-ubuntu:/home/ubuntu/builds/codevista-release/`, rebuilt at `026a9951`):** `11` staged release files (`954M` total, `11/11` `sha256sum -c` OK): `3` CLI archives (`linux-x64` `112M` with Web UI + `codevista-pty`, `linux-arm64` `86M`, `win32-x64` `91M`), `3` `linux-x64` Electron Desktop installers (`.deb` `208M`, `.rpm` `181M`, `.AppImage` `266M`, `--publish never`), `codevista-2.4.5.vsix` (`29.18 KB`), and `4` standalone Linux `codevista-pty-0.6.0-linux-*` binaries + unified `SHA256SUMS.txt` (also copied to `dist/release/SHA256SUMS-ubuntu-all.txt` on Mac).
 - **CI-Only / Pending Follow-ups:**
   - `packages/lab/` was **kept** (not deleted) because it is actively imported by `packages/session-ui`, `packages/app`, and `packages/gui-plugins`.
   - `win32-x64` `codevista-pty.exe`, `win32-x64` NSIS Desktop `.exe`, and `linux-arm64` Electron Desktop installers are wired in `.github/workflows/release-codevista.yml` for native runners (`ubuntu-24.04-arm`, `windows-2022`).
-  - Staged Ubuntu release artifacts were compiled at `026a9951`; commit `026a9951` adds fail-fast `EgressBlockedError` retry + Web UI `<title>CodeVista</title>` (re-run `release-codevista.yml` or the Ubuntu build to bake `026a9951` into Linux/Windows installers).
+  - All 11 Ubuntu staged artifacts were rebuilt at `026a9951` (includes fail-fast `EgressBlockedError` retry + Web UI `<title>CodeVista</title>`). Cross-compiled `linux-arm64` (`86M`) & `win32-x64` (`91M`) CLI archives were built with `--skip-web-ui` and without cross-arch `codevista-pty`; native `ubuntu-24.04-arm` and `windows-2022` CI builds in `.github/workflows/release-codevista.yml` embed both.
 
 ---
 
@@ -662,10 +662,10 @@
 
 **Acceptance criteria:**
 - [x] Release pipeline & CLI build targets configured for `linux-x64`, `linux-arm64`, `win32-x64` (`c4cc34da`, `4df6a9bc`)
-- [ ] Final `026a9951` cross-target release binaries & Ubuntu `SHA256SUMS.txt` verified *(Pending native Windows CI runner for `win32-x64` `codevista-pty.exe` and `026a9951` rebuild; `linux-x64` & `linux-arm64` CLI binaries staged on `agy-ubuntu` at `026a9951`)*
+- [ ] Native `win32-x64` `codevista-pty.exe` & embedded `linux-arm64` Web UI/PTY CLI release binaries *(Pending native `windows-2022` & `ubuntu-24.04-arm` CI runners; cross-compiled `linux-x64`/`linux-arm64`/`win32-x64` CLI archives rebuilt & verified at `026a9951` on `agy-ubuntu`)*
 
 **Verification:**
-- [ ] `bun script/release-codevista.ts --cli --targets=linux-x64,linux-arm64,win32-x64` *(Linux `x64`/`arm64` built at `026a9951` on `agy-ubuntu`; `win32-x64` native `codevista-pty.exe` + `026a9951` rebuild wired in `.github/workflows/release-codevista.yml`)*
+- [ ] `bun script/release-codevista.ts --cli --targets=linux-x64,linux-arm64,win32-x64` *(All 3 CLI archives rebuilt & verified at `026a9951` on `agy-ubuntu`; native `win32-x64` `codevista-pty.exe` & `linux-arm64` embedded build wired in `.github/workflows/release-codevista.yml`)*
 
 **Dependencies:** Checkpoint 5, Task 13
 
@@ -698,10 +698,10 @@
 
 **Acceptance criteria:**
 - [x] `.vsix` packaged offline (`9c04730b`, `codevista-2.4.5.vsix`, `29,885 B`, `14` files, sha256 `a220e23b04d45db3d2ae986a20f9b4198dd65cf7d1d86553a02916d004fd5744`)
-- [x] `SHA256SUMS.txt` covers staged release artifacts (`dist/release/SHA256SUMS.txt` on Mac + `agy-ubuntu` `SHA256SUMS.txt` at `026a9951`; re-run after CI/`026a9951` rebuilds to include `win32-x64` & `linux-arm64`)
+- [x] `SHA256SUMS.txt` covers all 11 staged release artifacts rebuilt at `026a9951` (`11/11` `sha256sum -c` OK on `agy-ubuntu`, mirrored to `dist/release/SHA256SUMS-ubuntu-all.txt` on Mac alongside `dist/release/SHA256SUMS.txt` for `.vsix`)
 
 **Verification:**
-- [x] `shasum -a 256 -c dist/release/SHA256SUMS.txt` *(verified for `codevista-2.4.5.vsix` on Mac; re-verify full manifest after final CI/`026a9951` run)*
+- [x] `sha256sum -c SHA256SUMS.txt` *(11/11 OK on `agy-ubuntu` at `026a9951`; `codevista-2.4.5.vsix` also verified on Mac)*
 
 **Dependencies:** Tasks 30, 31, 32
 
@@ -733,6 +733,6 @@
 
 ## Checkpoint 6 (Release Gate): After Tasks 27–34
 - [x] Source rebrand, local-only hardening, i18n (`en`/`vi`, `3,214` keys), VS Code `.vsix` (`codevista-2.4.5.vsix`), bilingual docs, and Mac E2E smoke test (`7/7`) complete at `026a9951`
-- [ ] Cross-target native CI builds (`linux-arm64` Desktop, `win32-x64` NSIS `.exe` + `codevista-pty.exe` via `.github/workflows/release-codevista.yml`) and `026a9951` Ubuntu rebuild verified *(Pending native ARM64/Windows CI runners & `026a9951` Ubuntu re-run)*
+- [ ] Cross-target native CI builds (`linux-arm64` Desktop, `win32-x64` NSIS `.exe` + `codevista-pty.exe` via `.github/workflows/release-codevista.yml`) *(Pending native `ubuntu-24.04-arm` & `windows-2022` CI runners; all 11 `026a9951` Ubuntu/Mac artifacts already verified `sha256sum -c` OK)*
 - [x] Zero public network connections observed (`EgressBlockedError` fail-fast verified)
-- [x] Ready for internal security/compliance sign-off and rollout (pending final `SHA256SUMS.txt` + audit report commit)
+- [x] Ready for internal security/compliance sign-off and rollout (`docs/reports/mission_audit_report.md` committed)
