@@ -1,13 +1,20 @@
 import type {
   AdminEvent,
   AdminSession,
+  AnalyticsOverview,
   CsrfFlow,
   DeviceCode,
+  DirectoryUser,
   IssuedKey,
   IssuedKeyView,
   MaskedIoLog,
   MaskedIoLogQuery,
+  ModelPricing,
   OAuthCode,
+  Project,
+  ProjectCostSummary,
+  ProjectDetailAnalytics,
+  ProjectStatus,
   PublicUser,
   RefreshToken,
   StatsSummary,
@@ -32,6 +39,7 @@ export interface CreateUserInput {
   role: UserRole;
   status: UserStatus;
   team_id: string | null;
+  default_project_id?: string | null;
   allowed_models: string[];
   max_budget_usd: number | null;
   rpm_limit: number | null;
@@ -43,6 +51,7 @@ export interface UpdateUserPatch {
   role?: UserRole;
   status?: UserStatus;
   team_id?: string | null;
+  default_project_id?: string | null;
   allowed_models?: string[];
   max_budget_usd?: number | null;
   rpm_limit?: number | null;
@@ -64,6 +73,28 @@ export interface UpdateTeamPatch {
   max_budget_usd?: number | null;
   rpm_limit?: number | null;
   tpm_limit?: number | null;
+}
+
+export interface CreateProjectInput {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  manager_user_id: string | null;
+  status: ProjectStatus;
+  budget_usd: number | null;
+  allowed_models: string[];
+  member_user_ids?: string[];
+}
+
+export interface UpdateProjectPatch {
+  code?: string;
+  name?: string;
+  description?: string;
+  manager_user_id?: string | null;
+  status?: ProjectStatus;
+  budget_usd?: number | null;
+  allowed_models?: string[];
 }
 
 export interface CreateCsrfTokenInput {
@@ -173,6 +204,25 @@ export interface Store {
   listTeams(): Promise<Team[]>;
   createTeam(input: CreateTeamInput): Promise<Team>;
   updateTeam(id: string, patch: UpdateTeamPatch): Promise<Team | null>;
+
+  // Projects & Cost Analytics
+  listUserDirectory(): Promise<DirectoryUser[]>;
+  listManagedProjectIds(userId: string): Promise<string[]>;
+  getPrimaryProjectForUser(userId: string): Promise<Project | null>;
+  getProjectById(id: string): Promise<Project | null>;
+  listProjectsWithCost(opts: { managerUserId?: string; days: number; now: Date }): Promise<ProjectCostSummary[]>;
+  createProject(input: CreateProjectInput): Promise<Project>;
+  updateProject(id: string, patch: UpdateProjectPatch): Promise<Project | null>;
+  deleteProject(id: string): Promise<boolean>;
+  addProjectMember(projectId: string, userId: string, setAsDefaultIfUnset?: boolean): Promise<boolean>;
+  removeProjectMember(projectId: string, userId: string): Promise<boolean>;
+  getProjectDetailAnalytics(opts: { projectId: string; days: number; now: Date }): Promise<ProjectDetailAnalytics | null>;
+  getAnalyticsOverview(opts: { managerUserId?: string; days: number; now: Date }): Promise<AnalyticsOverview>;
+
+  // Model Pricing
+  listModelPricing(): Promise<ModelPricing[]>;
+  upsertModelPricing(input: { model_name: string; input_cost_per_1m: number; output_cost_per_1m: number }): Promise<ModelPricing>;
+  deleteModelPricing(modelName: string): Promise<boolean>;
 
   // CSRF
   createCsrfToken(input: CreateCsrfTokenInput): Promise<void>;

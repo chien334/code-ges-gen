@@ -3,18 +3,31 @@ import { join } from "node:path";
 import type {
   AdminEvent,
   AdminSession,
+  AnalyticsOverview,
   DeviceCode,
+  DirectoryUser,
   IssuedKey,
   IssuedKeyView,
   MaskedIoLog,
   MaskedIoLogQuery,
+  ModelPricing,
   OAuthCode,
+  Project,
+  ProjectCostSummary,
+  ProjectDetailAnalytics,
+  ProjectMemberRecord,
   PublicUser,
   RefreshToken,
   StatsSummary,
   Team,
   User,
 } from "../types.ts";
+import {
+  buildAnalyticsOverview,
+  buildProjectCostSummary,
+  buildProjectDetailAnalytics,
+  type UsageBucket,
+} from "./analytics-helper.ts";
 import {
   ConflictError,
   type ClaimRefreshResult,
@@ -23,12 +36,14 @@ import {
   type CreateDeviceCodeInput,
   type CreateIssuedKeyInput,
   type CreateOAuthCodeInput,
+  type CreateProjectInput,
   type CreateRefreshTokenInput,
   type CreateTeamInput,
   type CreateUserInput,
   type PollDeviceCodeResult,
   type RevokeUserResult,
   type Store,
+  type UpdateProjectPatch,
   type UpdateTeamPatch,
   type UpdateUserPatch,
 } from "./store.ts";
@@ -91,15 +106,31 @@ function mapTeam(row: Row): Team {
   };
 }
 
+function mapProject(row: Row): Project {
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    name: String(row.name),
+    description: typeof row.description === "string" ? row.description : "",
+    manager_user_id: row.manager_user_id ? String(row.manager_user_id) : null,
+    status: row.status === "archived" ? "archived" : "active",
+    budget_usd: row.budget_usd !== null && row.budget_usd !== undefined ? Number(row.budget_usd) : null,
+    allowed_models: toStringArray(row.allowed_models),
+    created_at: toDate(row.created_at),
+    updated_at: toDate(row.updated_at),
+  };
+}
+
 function mapUser(row: Row): User {
   return {
     id: String(row.id),
     email: String(row.email),
     name: String(row.name),
     password_hash: String(row.password_hash),
-    role: row.role === "admin" ? "admin" : "user",
+    role: row.role === "admin" ? "admin" : row.role === "manager" ? "manager" : "user",
     status: row.status === "disabled" ? "disabled" : "active",
     team_id: row.team_id ? String(row.team_id) : null,
+    default_project_id: row.default_project_id ? String(row.default_project_id) : null,
     allowed_models: toStringArray(row.allowed_models),
     max_budget_usd: row.max_budget_usd !== null && row.max_budget_usd !== undefined ? Number(row.max_budget_usd) : null,
     rpm_limit: row.rpm_limit !== null && row.rpm_limit !== undefined ? Number(row.rpm_limit) : null,
@@ -120,6 +151,10 @@ function mapPublicUser(row: Row): PublicUser {
     status: user.status,
     team_id: user.team_id,
     team_name: row.team_name ? String(row.team_name) : null,
+    default_project_id: user.default_project_id,
+    default_project_name: row.default_project_name ? String(row.default_project_name) : null,
+    managed_project_count: Number(row.managed_project_count ?? 0),
+    project_ids: toStringArray(row.project_ids),
     allowed_models: user.allowed_models,
     max_budget_usd: user.max_budget_usd,
     rpm_limit: user.rpm_limit,
@@ -228,10 +263,21 @@ export class PostgresStore implements Store {
   async listUsers(): Promise<PublicUser[]> {
     const rows = await this.sql<Row[]>`
       SELECT u.id, u.email, u.name, u.role, u.status, u.team_id, t.name AS team_name,
+             u.default_project_id, dp.name AS default_project_name,
+             (SELECT COUNT(*)::int FROM projects mp WHERE mp.manager_user_id = u.id) AS managed_project_count,
+             COALESCE(
+               (SELECT ARRAY_AGG(DISTINCT pid) FROM (
+                  SELECT pm.project_id AS pid FROM project_members pm WHERE pm.user_id = u.id
+                  UNION
+                  SELECT mp.id AS pid FROM projects mp WHERE mp.manager_user_id = u.id
+               ) sub),
+               '{}'::text[]
+             ) AS project_ids,
              u.allowed_models, u.max_budget_usd, u.rpm_limit, u.tpm_limit,
              u.last_login_at, u.created_at, u.updated_at
       FROM users u
       LEFT JOIN teams t ON u.team_id = t.id
+      LEFT JOIN projects dp ON u.default_project_id = dp.id
       ORDER BY u.created_at DESC
     `;
     return rows.map(mapPublicUser);
@@ -242,7 +288,7 @@ export class PostgresStore implements Store {
     try {
       const rows = await this.sql<Row[]>`
         INSERT INTO users (
-          id, email, name, password_hash, role, status, team_id,
+          id, email, name, password_hash, role, status, team_id, default_project_id,
           allowed_models, max_budget_usd, rpm_limit, tpm_limit
         )
         VALUES (
@@ -253,6 +299,7 @@ export class PostgresStore implements Store {
           ${input.role},
           ${input.status},
           ${input.team_id},
+          ${input.default_project_id ?? null},
           ${this.sql.array(input.allowed_models, "TEXT")},
           ${input.max_budget_usd},
           ${input.rpm_limit},
@@ -262,8 +309,18 @@ export class PostgresStore implements Store {
       `;
       const created = rows[0];
       if (!created) throw new Error("Failed to insert user");
+      if (input.default_project_id) {
+        await this.addProjectMember(input.default_project_id, String(created.id), false);
+      }
       const team = created.team_id ? await this.getTeamById(String(created.team_id)) : null;
-      return mapPublicUser({ ...created, team_name: team?.name ?? null });
+      const defProj = created.default_project_id ? await this.getProjectById(String(created.default_project_id)) : null;
+      return mapPublicUser({
+        ...created,
+        team_name: team?.name ?? null,
+        default_project_name: defProj?.name ?? null,
+        managed_project_count: 0,
+        project_ids: defProj ? [defProj.id] : [],
+      });
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new ConflictError("Email already exists");
@@ -280,6 +337,8 @@ export class PostgresStore implements Store {
     const role = patch.role ?? existing.role;
     const status = patch.status ?? existing.status;
     const teamId = patch.team_id !== undefined ? patch.team_id : existing.team_id;
+    const defaultProjectId =
+      patch.default_project_id !== undefined ? patch.default_project_id : existing.default_project_id;
     const allowedModels = patch.allowed_models ?? existing.allowed_models;
     const maxBudget = patch.max_budget_usd !== undefined ? patch.max_budget_usd : existing.max_budget_usd;
     const rpmLimit = patch.rpm_limit !== undefined ? patch.rpm_limit : existing.rpm_limit;
@@ -291,6 +350,7 @@ export class PostgresStore implements Store {
           role = ${role},
           status = ${status},
           team_id = ${teamId},
+          default_project_id = ${defaultProjectId},
           allowed_models = ${this.sql.array(allowedModels, "TEXT")},
           max_budget_usd = ${maxBudget},
           rpm_limit = ${rpmLimit},
@@ -301,8 +361,11 @@ export class PostgresStore implements Store {
     `;
     const updated = rows[0];
     if (!updated) return null;
-    const team = updated.team_id ? await this.getTeamById(String(updated.team_id)) : null;
-    return mapPublicUser({ ...updated, team_name: team?.name ?? null });
+    if (defaultProjectId) {
+      await this.addProjectMember(defaultProjectId, id, false);
+    }
+    const all = await this.listUsers();
+    return all.find((u) => u.id === id) ?? mapPublicUser({ ...updated, team_name: null, default_project_name: null });
   }
 
   async updateUserPassword(id: string, passwordHash: string): Promise<boolean> {
@@ -380,6 +443,341 @@ export class PostgresStore implements Store {
       }
       throw err;
     }
+  }
+
+  async listUserDirectory(): Promise<DirectoryUser[]> {
+    const rows = await this.sql<Row[]>`
+      SELECT id, email, name, role, status, default_project_id
+      FROM users
+      ORDER BY name ASC, email ASC
+    `;
+    return rows.map((r) => ({
+      id: String(r.id),
+      email: String(r.email),
+      name: String(r.name),
+      role: r.role === "admin" ? "admin" : r.role === "manager" ? "manager" : "user",
+      status: r.status === "disabled" ? "disabled" : "active",
+      default_project_id: r.default_project_id ? String(r.default_project_id) : null,
+    }));
+  }
+
+  async listManagedProjectIds(userId: string): Promise<string[]> {
+    const rows = await this.sql<Row[]>`SELECT id FROM projects WHERE manager_user_id = ${userId}`;
+    return rows.map((r) => String(r.id));
+  }
+
+  async getPrimaryProjectForUser(userId: string): Promise<Project | null> {
+    const userRows = await this.sql<Row[]>`SELECT default_project_id FROM users WHERE id = ${userId} LIMIT 1`;
+    const defId = userRows[0]?.default_project_id ? String(userRows[0].default_project_id) : null;
+    if (defId) {
+      const defRows = await this.sql<Row[]>`SELECT * FROM projects WHERE id = ${defId} AND status = 'active' LIMIT 1`;
+      if (defRows[0]) return mapProject(defRows[0]);
+    }
+    const managedRows = await this.sql<Row[]>`
+      SELECT * FROM projects WHERE manager_user_id = ${userId} AND status = 'active' ORDER BY created_at ASC LIMIT 1
+    `;
+    if (managedRows[0]) return mapProject(managedRows[0]);
+    const memberRows = await this.sql<Row[]>`
+      SELECT p.*
+      FROM project_members pm
+      JOIN projects p ON p.id = pm.project_id
+      WHERE pm.user_id = ${userId} AND p.status = 'active'
+      ORDER BY pm.joined_at ASC
+      LIMIT 1
+    `;
+    return memberRows[0] ? mapProject(memberRows[0]) : null;
+  }
+
+  async getProjectById(id: string): Promise<Project | null> {
+    const rows = await this.sql<Row[]>`SELECT * FROM projects WHERE id = ${id} LIMIT 1`;
+    return rows[0] ? mapProject(rows[0]) : null;
+  }
+
+  private async loadAnalyticsInputs(days: number, now: Date): Promise<{
+    projects: Project[];
+    usersById: Map<string, User>;
+    memberRecords: ProjectMemberRecord[];
+    buckets: UsageBucket[];
+  }> {
+    const cutoff = days > 0 ? new Date(now.getTime() - days * 86_400_000) : null;
+    const [projectRows, userRows, memberRows, bucketRows] = await Promise.all([
+      this.sql<Row[]>`SELECT * FROM projects ORDER BY name ASC`,
+      this.sql<Row[]>`SELECT * FROM users`,
+      this.sql<Row[]>`SELECT project_id, user_id, joined_at FROM project_members`,
+      cutoff
+        ? this.sql<Row[]>`
+            SELECT
+              COALESCE(l.project_id, u.default_project_id) AS project_id,
+              l.user_id,
+              l.model,
+              TO_CHAR(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+              COUNT(*)::int AS requests,
+              COUNT(*) FILTER (WHERE LOWER(l.status) IN ('success', 'ok'))::int AS success_requests,
+              COUNT(*) FILTER (WHERE LOWER(l.status) NOT IN ('success', 'ok'))::int AS error_requests,
+              COALESCE(SUM(l.prompt_tokens), 0)::bigint AS prompt_tokens,
+              COALESCE(SUM(l.completion_tokens), 0)::bigint AS completion_tokens,
+              COALESCE(SUM(l.total_tokens), 0)::bigint AS total_tokens,
+              COALESCE(SUM(
+                CASE WHEN l.cost_usd > 0 THEN l.cost_usd
+                ELSE (l.prompt_tokens::double precision / 1000000.0) * COALESCE(mp.input_cost_per_1m, 0)
+                   + (l.completion_tokens::double precision / 1000000.0) * COALESCE(mp.output_cost_per_1m, 0)
+                END
+              ), 0)::double precision AS cost_usd,
+              COALESCE(SUM(l.latency_ms), 0)::bigint AS total_latency_ms,
+              COALESCE(SUM(l.secrets_masked_count), 0)::bigint AS secrets_masked
+            FROM masked_io_logs l
+            LEFT JOIN users u ON u.id = l.user_id
+            LEFT JOIN model_pricing mp ON mp.model_name = l.model
+            WHERE l.created_at >= ${cutoff}
+            GROUP BY COALESCE(l.project_id, u.default_project_id), l.user_id, l.model, TO_CHAR(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+          `
+        : this.sql<Row[]>`
+            SELECT
+              COALESCE(l.project_id, u.default_project_id) AS project_id,
+              l.user_id,
+              l.model,
+              TO_CHAR(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+              COUNT(*)::int AS requests,
+              COUNT(*) FILTER (WHERE LOWER(l.status) IN ('success', 'ok'))::int AS success_requests,
+              COUNT(*) FILTER (WHERE LOWER(l.status) NOT IN ('success', 'ok'))::int AS error_requests,
+              COALESCE(SUM(l.prompt_tokens), 0)::bigint AS prompt_tokens,
+              COALESCE(SUM(l.completion_tokens), 0)::bigint AS completion_tokens,
+              COALESCE(SUM(l.total_tokens), 0)::bigint AS total_tokens,
+              COALESCE(SUM(
+                CASE WHEN l.cost_usd > 0 THEN l.cost_usd
+                ELSE (l.prompt_tokens::double precision / 1000000.0) * COALESCE(mp.input_cost_per_1m, 0)
+                   + (l.completion_tokens::double precision / 1000000.0) * COALESCE(mp.output_cost_per_1m, 0)
+                END
+              ), 0)::double precision AS cost_usd,
+              COALESCE(SUM(l.latency_ms), 0)::bigint AS total_latency_ms,
+              COALESCE(SUM(l.secrets_masked_count), 0)::bigint AS secrets_masked
+            FROM masked_io_logs l
+            LEFT JOIN users u ON u.id = l.user_id
+            LEFT JOIN model_pricing mp ON mp.model_name = l.model
+            GROUP BY COALESCE(l.project_id, u.default_project_id), l.user_id, l.model, TO_CHAR(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+          `,
+    ]);
+
+    const projects = projectRows.map(mapProject);
+    const usersById = new Map<string, User>();
+    for (const r of userRows) {
+      const u = mapUser(r);
+      usersById.set(u.id, u);
+    }
+    const memberRecords: ProjectMemberRecord[] = memberRows.map((r) => ({
+      project_id: String(r.project_id),
+      user_id: String(r.user_id),
+      joined_at: toDate(r.joined_at),
+    }));
+    const buckets: UsageBucket[] = bucketRows.map((r) => ({
+      project_id: r.project_id ? String(r.project_id) : null,
+      user_id: String(r.user_id),
+      model: String(r.model),
+      day: String(r.day),
+      requests: Number(r.requests ?? 0),
+      success_requests: Number(r.success_requests ?? 0),
+      error_requests: Number(r.error_requests ?? 0),
+      prompt_tokens: Number(r.prompt_tokens ?? 0),
+      completion_tokens: Number(r.completion_tokens ?? 0),
+      total_tokens: Number(r.total_tokens ?? 0),
+      cost_usd: Number(r.cost_usd ?? 0),
+      total_latency_ms: Number(r.total_latency_ms ?? 0),
+      secrets_masked: Number(r.secrets_masked ?? 0),
+    }));
+
+    return { projects, usersById, memberRecords, buckets };
+  }
+
+  async listProjectsWithCost(opts: { managerUserId?: string; days: number; now: Date }): Promise<ProjectCostSummary[]> {
+    const { projects, usersById, memberRecords, buckets } = await this.loadAnalyticsInputs(opts.days, opts.now);
+    return projects
+      .filter((p) => (!opts.managerUserId ? true : p.manager_user_id === opts.managerUserId))
+      .map((project) => buildProjectCostSummary({ project, usersById, memberRecords, buckets }))
+      .sort((a, b) => b.cost_usd - a.cost_usd || b.requests - a.requests || a.name.localeCompare(b.name));
+  }
+
+  async createProject(input: CreateProjectInput): Promise<Project> {
+    const code = input.code.trim().toUpperCase();
+    const name = input.name.trim();
+    try {
+      const rows = await this.sql<Row[]>`
+        INSERT INTO projects (id, code, name, description, manager_user_id, status, budget_usd, allowed_models)
+        VALUES (
+          ${input.id},
+          ${code},
+          ${name},
+          ${input.description.trim()},
+          ${input.manager_user_id},
+          ${input.status},
+          ${input.budget_usd},
+          ${this.sql.array(input.allowed_models, "TEXT")}
+        )
+        RETURNING *
+      `;
+      if (!rows[0]) throw new Error("Failed to insert project");
+      const created = mapProject(rows[0]);
+      const initialMembers = new Set<string>(input.member_user_ids ?? []);
+      if (created.manager_user_id) initialMembers.add(created.manager_user_id);
+      for (const uid of initialMembers) {
+        await this.addProjectMember(created.id, uid, true);
+      }
+      return created;
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ConflictError("Project code or name already exists");
+      }
+      throw err;
+    }
+  }
+
+  async updateProject(id: string, patch: UpdateProjectPatch): Promise<Project | null> {
+    const existing = await this.getProjectById(id);
+    if (!existing) return null;
+
+    const code = patch.code !== undefined ? patch.code.trim().toUpperCase() : existing.code;
+    const name = patch.name !== undefined ? patch.name.trim() : existing.name;
+    const description = patch.description !== undefined ? patch.description.trim() : existing.description;
+    const managerUserId = patch.manager_user_id !== undefined ? patch.manager_user_id : existing.manager_user_id;
+    const status = patch.status ?? existing.status;
+    const budgetUsd = patch.budget_usd !== undefined ? patch.budget_usd : existing.budget_usd;
+    const allowedModels = patch.allowed_models ?? existing.allowed_models;
+
+    try {
+      const rows = await this.sql<Row[]>`
+        UPDATE projects
+        SET code = ${code},
+            name = ${name},
+            description = ${description},
+            manager_user_id = ${managerUserId},
+            status = ${status},
+            budget_usd = ${budgetUsd},
+            allowed_models = ${this.sql.array(allowedModels, "TEXT")},
+            updated_at = NOW()
+        WHERE id = ${id}
+        RETURNING *
+      `;
+      if (!rows[0]) return null;
+      if (managerUserId) {
+        await this.addProjectMember(id, managerUserId, true);
+      }
+      return mapProject(rows[0]);
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ConflictError("Project code or name already exists");
+      }
+      throw err;
+    }
+  }
+
+  async deleteProject(id: string): Promise<boolean> {
+    const rows = await this.sql<Row[]>`DELETE FROM projects WHERE id = ${id} RETURNING id`;
+    return rows.length > 0;
+  }
+
+  async addProjectMember(projectId: string, userId: string, setAsDefaultIfUnset = true): Promise<boolean> {
+    const [p, u] = await Promise.all([this.getProjectById(projectId), this.getUserById(userId)]);
+    if (!p || !u) return false;
+    await this.sql`
+      INSERT INTO project_members (project_id, user_id)
+      VALUES (${projectId}, ${userId})
+      ON CONFLICT (project_id, user_id) DO NOTHING
+    `;
+    if (setAsDefaultIfUnset && !u.default_project_id) {
+      await this.sql`
+        UPDATE users SET default_project_id = ${projectId}, updated_at = NOW()
+        WHERE id = ${userId} AND default_project_id IS NULL
+      `;
+    }
+    return true;
+  }
+
+  async removeProjectMember(projectId: string, userId: string): Promise<boolean> {
+    const rows = await this.sql<Row[]>`
+      DELETE FROM project_members WHERE project_id = ${projectId} AND user_id = ${userId} RETURNING user_id
+    `;
+    const project = await this.getProjectById(projectId);
+    if (project?.manager_user_id !== userId) {
+      const fallbackRows = await this.sql<Row[]>`
+        SELECT project_id FROM project_members WHERE user_id = ${userId} ORDER BY joined_at ASC LIMIT 1
+      `;
+      const fallbackId = fallbackRows[0]?.project_id ? String(fallbackRows[0].project_id) : null;
+      await this.sql`
+        UPDATE users SET default_project_id = ${fallbackId}, updated_at = NOW()
+        WHERE id = ${userId} AND default_project_id = ${projectId}
+      `;
+    }
+    return rows.length > 0;
+  }
+
+  async getProjectDetailAnalytics(opts: {
+    projectId: string;
+    days: number;
+    now: Date;
+  }): Promise<ProjectDetailAnalytics | null> {
+    const { projects, usersById, memberRecords, buckets } = await this.loadAnalyticsInputs(opts.days, opts.now);
+    const project = projects.find((p) => p.id === opts.projectId);
+    if (!project) return null;
+    return buildProjectDetailAnalytics({
+      project,
+      usersById,
+      memberRecords,
+      buckets,
+      days: opts.days,
+      now: opts.now,
+    });
+  }
+
+  async getAnalyticsOverview(opts: { managerUserId?: string; days: number; now: Date }): Promise<AnalyticsOverview> {
+    const { projects, usersById, memberRecords, buckets } = await this.loadAnalyticsInputs(opts.days, opts.now);
+    return buildAnalyticsOverview({
+      projects,
+      usersById,
+      memberRecords,
+      buckets,
+      managerUserId: opts.managerUserId,
+      days: opts.days,
+      now: opts.now,
+    });
+  }
+
+  async listModelPricing(): Promise<ModelPricing[]> {
+    const rows = await this.sql<Row[]>`SELECT * FROM model_pricing ORDER BY model_name ASC`;
+    return rows.map((r) => ({
+      model_name: String(r.model_name),
+      input_cost_per_1m: Number(r.input_cost_per_1m ?? 0),
+      output_cost_per_1m: Number(r.output_cost_per_1m ?? 0),
+      updated_at: toDate(r.updated_at).toISOString(),
+    }));
+  }
+
+  async upsertModelPricing(input: {
+    model_name: string;
+    input_cost_per_1m: number;
+    output_cost_per_1m: number;
+  }): Promise<ModelPricing> {
+    const modelName = input.model_name.trim();
+    const rows = await this.sql<Row[]>`
+      INSERT INTO model_pricing (model_name, input_cost_per_1m, output_cost_per_1m, updated_at)
+      VALUES (${modelName}, ${input.input_cost_per_1m}, ${input.output_cost_per_1m}, NOW())
+      ON CONFLICT (model_name)
+      DO UPDATE SET
+        input_cost_per_1m = EXCLUDED.input_cost_per_1m,
+        output_cost_per_1m = EXCLUDED.output_cost_per_1m,
+        updated_at = NOW()
+      RETURNING *
+    `;
+    const r = rows[0]!;
+    return {
+      model_name: String(r.model_name),
+      input_cost_per_1m: Number(r.input_cost_per_1m ?? 0),
+      output_cost_per_1m: Number(r.output_cost_per_1m ?? 0),
+      updated_at: toDate(r.updated_at).toISOString(),
+    };
+  }
+
+  async deleteModelPricing(modelName: string): Promise<boolean> {
+    const rows = await this.sql<Row[]>`DELETE FROM model_pricing WHERE model_name = ${modelName.trim()} RETURNING model_name`;
+    return rows.length > 0;
   }
 
   async createCsrfToken(input: CreateCsrfTokenInput): Promise<void> {
@@ -867,7 +1265,7 @@ export class PostgresStore implements Store {
     const rows = await this.sql<Row[]>`
       SELECT s.id AS s_id, s.session_hash, s.csrf_token, s.user_id, s.expires_at AS s_expires_at,
              s.created_at AS s_created_at,
-             u.id, u.email, u.name, u.password_hash, u.role, u.status, u.team_id,
+             u.id, u.email, u.name, u.password_hash, u.role, u.status, u.team_id, u.default_project_id,
              u.allowed_models, u.max_budget_usd, u.rpm_limit, u.tpm_limit,
              u.last_login_at, u.created_at, u.updated_at
       FROM admin_sessions s
@@ -875,7 +1273,10 @@ export class PostgresStore implements Store {
       WHERE s.session_hash = ${sessionHash}
         AND s.expires_at > ${now}
         AND u.status = 'active'
-        AND u.role = 'admin'
+        AND (
+          u.role IN ('admin', 'manager')
+          OR EXISTS (SELECT 1 FROM projects p WHERE p.manager_user_id = u.id AND p.status = 'active')
+        )
       LIMIT 1
     `;
     const row = rows[0];
@@ -957,7 +1358,7 @@ export class PostgresStore implements Store {
   async insertMaskedIoLog(log: MaskedIoLog): Promise<void> {
     await this.sql`
       INSERT INTO masked_io_logs (
-        id, created_at, trace_id, status, user_id, user_email, team_id,
+        id, created_at, trace_id, status, user_id, user_email, team_id, project_id,
         key_alias, session_id, client_type, model, prompt_tokens,
         completion_tokens, total_tokens, cost_usd, latency_ms,
         secrets_masked_count, secrets_masked_rules, input_json,
@@ -971,6 +1372,7 @@ export class PostgresStore implements Store {
         ${log.user_id},
         ${log.user_email},
         ${log.team_id},
+        ${log.project_id ?? null},
         ${log.key_alias},
         ${log.session_id},
         ${log.client_type},
@@ -995,37 +1397,65 @@ export class PostgresStore implements Store {
 
     if (query.user_id) {
       params.push(query.user_id);
-      conditions.push(`user_id = $${params.length}`);
+      conditions.push(`l.user_id = $${params.length}`);
+    }
+    if (query.project_id) {
+      params.push(query.project_id);
+      conditions.push(`COALESCE(l.project_id, u.default_project_id) = $${params.length}`);
+    }
+    if (query.allowed_project_ids) {
+      if (query.allowed_project_ids.length === 0) {
+        return { logs: [], total: 0 };
+      }
+      const placeholders = query.allowed_project_ids.map((pid) => {
+        params.push(pid);
+        return `$${params.length}`;
+      });
+      conditions.push(`COALESCE(l.project_id, u.default_project_id) IN (${placeholders.join(", ")})`);
     }
     if (query.model) {
       params.push(query.model);
-      conditions.push(`model = $${params.length}`);
+      conditions.push(`l.model = $${params.length}`);
     }
     if (query.session_id) {
       params.push(query.session_id);
-      conditions.push(`session_id = $${params.length}`);
+      conditions.push(`l.session_id = $${params.length}`);
     }
     if (query.status) {
       params.push(query.status);
-      conditions.push(`status = $${params.length}`);
+      conditions.push(`l.status = $${params.length}`);
     }
     if (query.q && query.q.trim().length > 0) {
       params.push(`%${query.q.trim()}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `(COALESCE(user_email, '') ILIKE ${p} OR user_id ILIKE ${p} OR model ILIKE ${p} OR trace_id ILIKE ${p} OR COALESCE(session_id, '') ILIKE ${p} OR COALESCE(key_alias, '') ILIKE ${p} OR COALESCE(error_message, '') ILIKE ${p} OR input_json::text ILIKE ${p} OR COALESCE(output_json::text, '') ILIKE ${p})`,
+        `(COALESCE(l.user_email, '') ILIKE ${p} OR l.user_id ILIKE ${p} OR l.model ILIKE ${p} OR l.trace_id ILIKE ${p} OR COALESCE(l.session_id, '') ILIKE ${p} OR COALESCE(l.key_alias, '') ILIKE ${p} OR COALESCE(l.error_message, '') ILIKE ${p} OR l.input_json::text ILIKE ${p} OR COALESCE(l.output_json::text, '') ILIKE ${p})`,
       );
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const countRows = await this.sql.unsafe<Row[]>(`SELECT COUNT(*)::int AS total FROM masked_io_logs ${where}`, params);
+    const countRows = await this.sql.unsafe<Row[]>(
+      `SELECT COUNT(*)::int AS total FROM masked_io_logs l LEFT JOIN users u ON u.id = l.user_id ${where}`,
+      params,
+    );
     const total = Number(countRows[0]?.total ?? 0);
 
     const dataParams = [...params, query.limit, query.offset];
     const limitIdx = params.length + 1;
     const offsetIdx = params.length + 2;
     const rows = await this.sql.unsafe<Row[]>(
-      `SELECT * FROM masked_io_logs ${where} ORDER BY created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      `SELECT l.*,
+              COALESCE(l.project_id, u.default_project_id) AS effective_project_id,
+              CASE WHEN l.cost_usd > 0 THEN l.cost_usd
+              ELSE (l.prompt_tokens::double precision / 1000000.0) * COALESCE(mp.input_cost_per_1m, 0)
+                 + (l.completion_tokens::double precision / 1000000.0) * COALESCE(mp.output_cost_per_1m, 0)
+              END AS effective_cost_usd
+       FROM masked_io_logs l
+       LEFT JOIN users u ON u.id = l.user_id
+       LEFT JOIN model_pricing mp ON mp.model_name = l.model
+       ${where}
+       ORDER BY l.created_at DESC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       dataParams,
     );
 
@@ -1038,6 +1468,7 @@ export class PostgresStore implements Store {
         user_id: String(row.user_id),
         user_email: row.user_email ? String(row.user_email) : null,
         team_id: row.team_id ? String(row.team_id) : null,
+        project_id: row.effective_project_id ? String(row.effective_project_id) : null,
         key_alias: row.key_alias ? String(row.key_alias) : null,
         session_id: row.session_id ? String(row.session_id) : null,
         client_type: row.client_type ? String(row.client_type) : null,
@@ -1045,7 +1476,7 @@ export class PostgresStore implements Store {
         prompt_tokens: Number(row.prompt_tokens ?? 0),
         completion_tokens: Number(row.completion_tokens ?? 0),
         total_tokens: Number(row.total_tokens ?? 0),
-        cost_usd: Number(row.cost_usd ?? 0),
+        cost_usd: Number(row.effective_cost_usd ?? row.cost_usd ?? 0),
         latency_ms: Number(row.latency_ms ?? 0),
         secrets_masked_count: Number(row.secrets_masked_count ?? 0),
         secrets_masked_rules: toStringArray(row.secrets_masked_rules),
@@ -1061,16 +1492,18 @@ export class PostgresStore implements Store {
     const cutoff24h = new Date(now.getTime() - 24 * 3600 * 1000);
     const cutoff7d = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
 
-    const [userStatsRows, teamRows, activeSessionRows, logStatsRows] = await Promise.all([
+    const [userStatsRows, teamRows, projectRows, activeSessionRows, logStatsRows] = await Promise.all([
       this.sql<Row[]>`
         SELECT
           COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE status = 'active')::int AS active,
           COUNT(*) FILTER (WHERE status = 'disabled')::int AS disabled,
-          COUNT(*) FILTER (WHERE role = 'admin')::int AS admins
+          COUNT(*) FILTER (WHERE role = 'admin')::int AS admins,
+          COUNT(*) FILTER (WHERE role = 'manager')::int AS managers
         FROM users
       `,
       this.sql<Row[]>`SELECT COUNT(*)::int AS total FROM teams`,
+      this.sql<Row[]>`SELECT COUNT(*)::int AS total FROM projects`,
       this.sql<Row[]>`
         SELECT COUNT(*)::int AS active_sessions
         FROM issued_keys
@@ -1078,19 +1511,35 @@ export class PostgresStore implements Store {
       `,
       this.sql<Row[]>`
         SELECT
-          COUNT(*) FILTER (WHERE created_at >= ${cutoff24h})::int AS requests_24h,
-          COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= ${cutoff24h}), 0)::bigint AS tokens_24h,
-          COALESCE(SUM(cost_usd) FILTER (WHERE created_at >= ${cutoff24h}), 0)::double precision AS cost_usd_24h,
-          COALESCE(SUM(secrets_masked_count) FILTER (WHERE created_at >= ${cutoff24h}), 0)::bigint AS secrets_masked_24h,
-          COUNT(*) FILTER (WHERE created_at >= ${cutoff7d})::int AS requests_7d,
-          COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= ${cutoff7d}), 0)::bigint AS tokens_7d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE created_at >= ${cutoff7d}), 0)::double precision AS cost_usd_7d,
-          COALESCE(SUM(secrets_masked_count) FILTER (WHERE created_at >= ${cutoff7d}), 0)::bigint AS secrets_masked_7d,
+          COUNT(*) FILTER (WHERE l.created_at >= ${cutoff24h})::int AS requests_24h,
+          COALESCE(SUM(l.total_tokens) FILTER (WHERE l.created_at >= ${cutoff24h}), 0)::bigint AS tokens_24h,
+          COALESCE(SUM(
+            CASE WHEN l.cost_usd > 0 THEN l.cost_usd
+            ELSE (l.prompt_tokens::double precision / 1000000.0) * COALESCE(mp.input_cost_per_1m, 0)
+               + (l.completion_tokens::double precision / 1000000.0) * COALESCE(mp.output_cost_per_1m, 0)
+            END
+          ) FILTER (WHERE l.created_at >= ${cutoff24h}), 0)::double precision AS cost_usd_24h,
+          COALESCE(SUM(l.secrets_masked_count) FILTER (WHERE l.created_at >= ${cutoff24h}), 0)::bigint AS secrets_masked_24h,
+          COUNT(*) FILTER (WHERE l.created_at >= ${cutoff7d})::int AS requests_7d,
+          COALESCE(SUM(l.total_tokens) FILTER (WHERE l.created_at >= ${cutoff7d}), 0)::bigint AS tokens_7d,
+          COALESCE(SUM(
+            CASE WHEN l.cost_usd > 0 THEN l.cost_usd
+            ELSE (l.prompt_tokens::double precision / 1000000.0) * COALESCE(mp.input_cost_per_1m, 0)
+               + (l.completion_tokens::double precision / 1000000.0) * COALESCE(mp.output_cost_per_1m, 0)
+            END
+          ) FILTER (WHERE l.created_at >= ${cutoff7d}), 0)::double precision AS cost_usd_7d,
+          COALESCE(SUM(l.secrets_masked_count) FILTER (WHERE l.created_at >= ${cutoff7d}), 0)::bigint AS secrets_masked_7d,
           COUNT(*)::int AS total_requests,
-          COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
-          COALESCE(SUM(cost_usd), 0)::double precision AS total_cost_usd,
-          COALESCE(SUM(secrets_masked_count), 0)::bigint AS total_secrets_masked
-        FROM masked_io_logs
+          COALESCE(SUM(l.total_tokens), 0)::bigint AS total_tokens,
+          COALESCE(SUM(
+            CASE WHEN l.cost_usd > 0 THEN l.cost_usd
+            ELSE (l.prompt_tokens::double precision / 1000000.0) * COALESCE(mp.input_cost_per_1m, 0)
+               + (l.completion_tokens::double precision / 1000000.0) * COALESCE(mp.output_cost_per_1m, 0)
+            END
+          ), 0)::double precision AS total_cost_usd,
+          COALESCE(SUM(l.secrets_masked_count), 0)::bigint AS total_secrets_masked
+        FROM masked_io_logs l
+        LEFT JOIN model_pricing mp ON mp.model_name = l.model
       `,
     ]);
 
@@ -1102,8 +1551,10 @@ export class PostgresStore implements Store {
         active: Number(u.active ?? 0),
         disabled: Number(u.disabled ?? 0),
         admins: Number(u.admins ?? 0),
+        managers: Number(u.managers ?? 0),
       },
       teams: Number(teamRows[0]?.total ?? 0),
+      projects: Number(projectRows[0]?.total ?? 0),
       active_sessions: Number(activeSessionRows[0]?.active_sessions ?? 0),
       requests_24h: Number(l.requests_24h ?? 0),
       tokens_24h: Number(l.tokens_24h ?? 0),

@@ -167,6 +167,7 @@ async function issueTokenBundle(
   const effectiveMaxBudget = user.max_budget_usd ?? team?.max_budget_usd ?? null;
   const effectiveRpm = user.rpm_limit ?? team?.rpm_limit ?? null;
   const effectiveTpm = user.tpm_limit ?? team?.tpm_limit ?? null;
+  const primaryProject = await store.getPrimaryProjectForUser(user.id);
 
   await litellm.ensureUser({ id: user.id, email: user.email, name: user.name });
   if (team) {
@@ -190,6 +191,9 @@ async function issueTokenBundle(
         codevista_email: user.email,
         codevista_name: user.name,
         codevista_team: team ? team.name : null,
+        codevista_project_id: primaryProject ? primaryProject.id : null,
+        codevista_project_code: primaryProject ? primaryProject.code : null,
+        codevista_project_name: primaryProject ? primaryProject.name : null,
         codevista_role: user.role,
         device_id: opts.deviceId,
         client_type: opts.clientType,
@@ -272,6 +276,9 @@ async function issueTokenBundle(
       email: user.email,
       name: user.name,
       team: team ? team.name : null,
+      project: primaryProject
+        ? { id: primaryProject.id, code: primaryProject.code, name: primaryProject.name }
+        : null,
       role: user.role,
     },
     models: availableModels,
@@ -987,6 +994,7 @@ export async function handleOAuthRoute(
     }
 
     const team = user.team_id ? await store.getTeamById(user.team_id) : null;
+    const primaryProject = await store.getPrimaryProjectForUser(user.id);
     const effectiveModels = resolveEffectiveModels(user, team);
     let models = await fetchFilteredModelNames(litellm, effectiveModels);
     if (models.length === 0 && keyInfo.models.length > 0) {
@@ -999,6 +1007,9 @@ export async function handleOAuthRoute(
         email: user.email,
         name: user.name,
         team: team ? team.name : null,
+        project: primaryProject
+          ? { id: primaryProject.id, code: primaryProject.code, name: primaryProject.name }
+          : null,
         role: user.role,
       },
       gateway_url: config.publicGatewayUrl,

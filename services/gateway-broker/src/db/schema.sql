@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'manager', 'admin')),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
   team_id TEXT REFERENCES teams(id) ON DELETE SET NULL,
   allowed_models TEXT[] NOT NULL DEFAULT '{}',
@@ -23,6 +23,46 @@ CREATE TABLE IF NOT EXISTS users (
   tpm_limit INTEGER,
   last_login_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check') THEN
+    ALTER TABLE users DROP CONSTRAINT users_role_check;
+  END IF;
+  ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('user', 'manager', 'admin'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  manager_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  budget_usd DOUBLE PRECISION,
+  allowed_models TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_projects_manager ON projects (manager_user_id);
+
+CREATE TABLE IF NOT EXISTS project_members (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members (user_id);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS default_project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS model_pricing (
+  model_name TEXT PRIMARY KEY,
+  input_cost_per_1m DOUBLE PRECISION NOT NULL DEFAULT 0,
+  output_cost_per_1m DOUBLE PRECISION NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -134,6 +174,7 @@ CREATE TABLE IF NOT EXISTS masked_io_logs (
   user_id TEXT NOT NULL,
   user_email TEXT,
   team_id TEXT,
+  project_id TEXT,
   key_alias TEXT,
   session_id TEXT,
   client_type TEXT,
@@ -153,3 +194,6 @@ CREATE INDEX IF NOT EXISTS idx_masked_io_logs_user_created ON masked_io_logs (us
 CREATE INDEX IF NOT EXISTS idx_masked_io_logs_created ON masked_io_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_masked_io_logs_model ON masked_io_logs (model, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_masked_io_logs_session ON masked_io_logs (session_id, created_at DESC);
+
+ALTER TABLE masked_io_logs ADD COLUMN IF NOT EXISTS project_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_masked_io_logs_project_created ON masked_io_logs (project_id, created_at DESC);

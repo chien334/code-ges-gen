@@ -288,6 +288,7 @@ class IdentityExtractionTests(unittest.TestCase):
             "metadata": {
                 "headers": {
                     "x-user-id": "attacker",
+                    "x-project-id": "spoofed-project",
                     "x-codevista-session": "bad session with spaces; DROP TABLE",
                     "x-codevista-client": "x" * 200,
                 }
@@ -296,8 +297,32 @@ class IdentityExtractionTests(unittest.TestCase):
         ident = ml.extract_verified_identity(kwargs)
         self.assertIsNone(ident["user_id"])
         self.assertIsNone(ident["team_id"])
+        self.assertIsNone(ident["project_id"])
         self.assertIsNone(ident["session_id"])
         self.assertIsNone(ident["client_type"])
+
+    def test_project_id_comes_only_from_verified_key_metadata(self) -> None:
+        kwargs = {
+            "litellm_params": {
+                "metadata": {
+                    "user_api_key_user_id": "usr_proj_1",
+                    "user_api_key_metadata": {
+                        "codevista_email": "dev@company.internal",
+                        "codevista_project_id": "proj_verified_99",
+                    },
+                    "headers": {
+                        "X-Project-Id": "spoofed_proj",
+                        "X-CodeVista-Project-Id": "spoofed_proj_2",
+                    },
+                }
+            }
+        }
+        ident = ml.extract_verified_identity(kwargs)
+        self.assertEqual(ident["project_id"], "proj_verified_99")
+        record = ml.build_audit_record(status="success", kwargs=kwargs)
+        self.assertEqual(record["project_id"], "proj_verified_99")
+        batch = ml.build_langfuse_batch(record)
+        self.assertEqual(batch["batch"][0]["body"]["metadata"]["project_id"], "proj_verified_99")
 
 
 class LangfuseBatchAndHookTests(unittest.TestCase):

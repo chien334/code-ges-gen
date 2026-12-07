@@ -161,6 +161,7 @@ INSERT INTO masked_io_logs (
     user_id,
     user_email,
     team_id,
+    project_id,
     key_alias,
     session_id,
     client_type,
@@ -177,7 +178,7 @@ INSERT INTO masked_io_logs (
     error_message
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-    $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
+    $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22
 )
 """
 
@@ -190,6 +191,7 @@ INSERT INTO masked_io_logs (
     user_id,
     user_email,
     team_id,
+    project_id,
     key_alias,
     session_id,
     client_type,
@@ -206,7 +208,7 @@ INSERT INTO masked_io_logs (
     error_message
 ) VALUES (
     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
 )
 """
 
@@ -581,6 +583,7 @@ def extract_verified_identity(
         merged_meta.get("user_api_key_alias")
     ) or _as_optional_str(_read_attr_or_key(user_api_key_dict, "key_alias"))
     user_email = _as_optional_str(key_meta.get("codevista_email"))
+    project_id = _as_optional_str(key_meta.get("codevista_project_id"))
 
     # Only non-identity correlation headers are read from incoming HTTP headers.
     header_sources: list[Any] = [merged_meta.get("headers")]
@@ -604,6 +607,7 @@ def extract_verified_identity(
         "user_id": user_id,
         "user_email": user_email,
         "team_id": team_id,
+        "project_id": project_id,
         "key_alias": key_alias,
         "session_id": sanitize_header_token(raw_session),
         "client_type": sanitize_header_token(raw_client),
@@ -780,6 +784,7 @@ def build_langfuse_batch(record: Mapping[str, Any]) -> dict[str, Any]:
     shared_metadata = {
         "user_email": record["user_email"],
         "team_id": record["team_id"],
+        "project_id": record.get("project_id"),
         "key_alias": record["key_alias"],
         "client_type": record["client_type"],
         "status": status,
@@ -912,6 +917,7 @@ def build_audit_record(
         "user_id": identity["user_id"],
         "user_email": identity["user_email"],
         "team_id": identity["team_id"],
+        "project_id": identity["project_id"],
         "key_alias": identity["key_alias"],
         "session_id": identity["session_id"],
         "client_type": identity["client_type"],
@@ -1142,6 +1148,7 @@ class MaskedLangfuseLogger(CustomLogger):
                         record["user_id"],
                         record["user_email"],
                         record["team_id"],
+                        record.get("project_id"),
                         record["key_alias"],
                         record["session_id"],
                         record["client_type"],
@@ -1201,6 +1208,7 @@ class MaskedLangfuseLogger(CustomLogger):
                                 record["user_id"],
                                 record["user_email"],
                                 record["team_id"],
+                                record.get("project_id"),
                                 record["key_alias"],
                                 record["session_id"],
                                 record["client_type"],

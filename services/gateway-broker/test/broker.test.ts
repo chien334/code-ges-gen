@@ -225,8 +225,9 @@ async function createTestHarness(overrides: Partial<BrokerConfig> = {}) {
       email: string;
       name: string;
       password: string;
-      role?: "user" | "admin";
+      role?: "user" | "manager" | "admin";
       team_id?: string | null;
+      default_project_id?: string | null;
       allowed_models?: string[];
       max_budget_usd?: number | null;
       rpm_limit?: number | null;
@@ -1600,4 +1601,461 @@ describe("CodeVista Gateway Broker", () => {
     // 9Router internal Docker service name is always allowed
     expect(validateInternalApiBase("http://9router:20128/v1").ok).toBe(true);
   });
+
+  test("Projects CRUD, member management, model pricing cost fallback, analytics, and formula-safe CSV export", async () => {
+    const h = await createTestHarness();
+    const admin = await h.loginAsAdmin();
+
+    const pm = await h.createUserViaAdmin(admin, {
+      email: "pm@codevista.local",
+      name: "Alice Manager",
+      password: "PmPassword123!",
+      role: "manager",
+    });
+    const dev1 = await h.createUserViaAdmin(admin, {
+      email: "dev1@codevista.local",
+      name: "=HYPERLINK(\"http://evil\")",
+      password: "DevPassword123!",
+    });
+    const dev2 = await h.createUserViaAdmin(admin, {
+      email: "dev2@codevista.local",
+      name: "Bob Dev",
+      password: "DevPassword123!",
+    });
+
+    // Create project with 1 manager + initial member dev1
+    const createRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({
+          code: "core-ai",
+          name: "Core AI Platform",
+          description: "Internal coding assistant rollout",
+          manager_user_id: pm.id,
+          budget_usd: 10,
+          member_user_ids: [dev1.id],
+        }),
+      }),
+    );
+    expect(createRes.status).toBe(201);
+    const { project } = (await createRes.json()) as { project: { id: string; code: string; manager_user_id: string } };
+    expect(project.code).toBe("CORE-AI");
+    expect(project.manager_user_id).toBe(pm.id);
+
+    // Duplicate code returns 409
+    const dupRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({ code: "CORE-AI", name: "Another Name", manager_user_id: pm.id }),
+      }),
+    );
+    expect(dupRes.status).toBe(409);
+
+    // Add dev2 as member & default project
+    const addMemRes = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${project.id}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({ user_id: dev2.id, set_as_default: true }),
+      }),
+    );
+    expect(addMemRes.status).toBe(200);
+
+    // Cannot remove current project manager directly
+    const remMgrRes = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${project.id}/members/${pm.id}`, {
+        method: "DELETE",
+        headers: { Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+      }),
+    );
+    expect(remMgrRes.status).toBe(400);
+
+    // Insert logs: dev1 has cost_usd = 0 (upstream didn't report cost), dev2 has explicit cost_usd
+    const now = new Date(h.config.now());
+    await h.store.insertMaskedIoLog({
+      id: "log-proj-1",
+      created_at: now,
+      trace_id: "trace-p1",
+      status: "success",
+      user_id: dev1.id,
+      user_email: dev1.email,
+      team_id: null,
+      project_id: null, // Should auto-attribute via dev1.default_project_id!
+      key_alias: "dev1-key",
+      session_id: "s1",
+      client_type: "vscode",
+      model: "qwen4-35b-a3b",
+      prompt_tokens: 1_000_000,
+      completion_tokens: 500_000,
+      total_tokens: 1_500_000,
+      cost_usd: 0,
+      latency_ms: 1200,
+      secrets_masked_count: 2,
+      secrets_masked_rules: ["generic-secret"],
+      input_json: {},
+      output_json: {},
+      error_message: null,
+    });
+    await h.store.insertMaskedIoLog({
+      id: "log-proj-2",
+      created_at: now,
+      trace_id: "trace-p2",
+      status: "success",
+      user_id: dev2.id,
+      user_email: dev2.email,
+      team_id: null,
+      project_id: project.id,
+      key_alias: "dev2-key",
+      session_id: "s2",
+      client_type: "cli",
+      model: "deepseek-r1",
+      prompt_tokens: 100_000,
+      completion_tokens: 50_000,
+      total_tokens: 150_000,
+      cost_usd: 1.25,
+      latency_ms: 800,
+      secrets_masked_count: 0,
+      secrets_masked_rules: [],
+      input_json: {},
+      output_json: {},
+      error_message: null,
+    });
+
+    // Configure model pricing for qwen4-35b-a3b: $0.40/1M in, $1.20/1M out => $0.40 + $0.60 = $1.00
+    const priceRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/model-pricing", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({
+          model_name: "qwen4-35b-a3b",
+          input_cost_per_1m: 0.4,
+          output_cost_per_1m: 1.2,
+        }),
+      }),
+    );
+    expect(priceRes.status).toBe(200);
+
+    // Project detail analytics computes exact cost, budget utilization, and per-member share
+    const detailRes = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${project.id}/analytics?days=30`, {
+        headers: { Cookie: admin.cookieHeader },
+      }),
+    );
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as {
+      project: {
+        cost_usd: number;
+        budget_utilization_pct: number;
+        requests: number;
+        avg_latency_ms: number;
+        secrets_masked: number;
+      };
+      members: Array<{ user_id: string; is_manager: boolean; cost_usd: number; cost_share_pct: number }>;
+    };
+    expect(detail.project.cost_usd).toBeCloseTo(2.25, 5);
+    expect(detail.project.budget_utilization_pct).toBeCloseTo(22.5, 1);
+    expect(detail.project.requests).toBe(2);
+    expect(detail.project.avg_latency_ms).toBe(1000);
+    expect(detail.project.secrets_masked).toBe(2);
+    expect(detail.members[0]!.user_id).toBe(pm.id);
+    expect(detail.members[0]!.is_manager).toBe(true);
+    const d1Row = detail.members.find((m) => m.user_id === dev1.id)!;
+    const d2Row = detail.members.find((m) => m.user_id === dev2.id)!;
+    expect(d1Row.cost_usd).toBeCloseTo(1.0, 5);
+    expect(d2Row.cost_usd).toBeCloseTo(1.25, 5);
+    expect(d1Row.cost_share_pct + d2Row.cost_share_pct).toBeCloseTo(100, 0);
+
+    // Overview zero-double-counting check
+    const ovRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/analytics/overview?days=30", {
+        headers: { Cookie: admin.cookieHeader },
+      }),
+    );
+    expect(ovRes.status).toBe(200);
+    const ov = (await ovRes.json()) as { total_cost_usd: number; unassigned_cost_usd: number; total_projects: number };
+    expect(ov.total_cost_usd).toBeCloseTo(2.25, 5);
+    expect(ov.unassigned_cost_usd).toBe(0);
+    expect(ov.total_projects).toBe(1);
+
+    // CSV export includes UTF-8 BOM and neutralizes formula injection
+    const csvRes = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${project.id}/export.csv?days=30`, {
+        headers: { Cookie: admin.cookieHeader },
+      }),
+    );
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.headers.get("content-type")).toContain("text/csv");
+    const csvText = await csvRes.text();
+    expect(csvText.charCodeAt(0)).toBe(0xfeff);
+    expect(csvText).toContain("CORE-AI");
+    expect(csvText).toContain("'=HYPERLINK");
+
+    // Adding a model with unit pricing persists model_pricing rule
+    const addModelRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({
+          model_name: "local-priced-llm",
+          litellm_model: "openai/local-priced-llm",
+          api_base: "http://192.168.82.50:11434/v1",
+          input_cost_per_1m: 0.2,
+          output_cost_per_1m: 0.8,
+        }),
+      }),
+    );
+    expect(addModelRes.status).toBe(201);
+    const pricingList = await h.store.listModelPricing();
+    expect(pricingList.some((p) => p.model_name === "local-priced-llm" && p.input_cost_per_1m === 0.2)).toBe(true);
+
+    // Remove dev2 and delete project
+    const remDev2 = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${project.id}/members/${dev2.id}`, {
+        method: "DELETE",
+        headers: { Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+      }),
+    );
+    expect(remDev2.status).toBe(200);
+
+    const delProj = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${project.id}`, {
+        method: "DELETE",
+        headers: { Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+      }),
+    );
+    expect(delProj.status).toBe(200);
+  }, 15_000);
+
+  test("Project Manager RBAC scoping, OAuth project metadata, and Admin Console strict CSP & JS syntax", async () => {
+    const h = await createTestHarness();
+    const admin = await h.loginAsAdmin();
+
+    const pm1 = await h.createUserViaAdmin(admin, {
+      email: "pm1@codevista.local",
+      name: "PM One",
+      password: "Pm1Password123!",
+      role: "manager",
+    });
+    const pm2 = await h.createUserViaAdmin(admin, {
+      email: "pm2@codevista.local",
+      name: "PM Two",
+      password: "Pm2Password123!",
+      role: "manager",
+    });
+    const plain = await h.createUserViaAdmin(admin, {
+      email: "plain@codevista.local",
+      name: "Plain Dev",
+      password: "PlainPassword123!",
+      role: "user",
+    });
+
+    // Regular non-manager user cannot sign into /admin/login
+    const plainLogin = await h.app.fetch(
+      new Request("http://broker.local/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.91" },
+        body: JSON.stringify({ email: plain.email, password: "PlainPassword123!" }),
+      }),
+    );
+    expect(plainLogin.status).toBe(401);
+
+    // Create Project A (pm1) & Project B (pm2)
+    const pARes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({ code: "PROJ-A", name: "Alpha", manager_user_id: pm1.id, member_user_ids: [plain.id] }),
+      }),
+    );
+    const { project: projA } = (await pARes.json()) as { project: { id: string } };
+
+    const pBRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin.cookieHeader, "X-CSRF-Token": admin.csrfToken },
+        body: JSON.stringify({ code: "PROJ-B", name: "Beta", manager_user_id: pm2.id }),
+      }),
+    );
+    const { project: projB } = (await pBRes.json()) as { project: { id: string } };
+
+    // Insert 1 log in Project A and 1 log in Project B
+    const now = new Date(h.config.now());
+    await h.store.insertMaskedIoLog({
+      id: "log-a",
+      created_at: now,
+      trace_id: "trace-a",
+      status: "success",
+      user_id: plain.id,
+      user_email: plain.email,
+      team_id: null,
+      project_id: projA.id,
+      key_alias: "k-a",
+      session_id: "sa",
+      client_type: "vscode",
+      model: "qwen2.5-coder",
+      prompt_tokens: 100,
+      completion_tokens: 50,
+      total_tokens: 150,
+      cost_usd: 0.5,
+      latency_ms: 300,
+      secrets_masked_count: 0,
+      secrets_masked_rules: [],
+      input_json: {},
+      output_json: {},
+      error_message: null,
+    });
+    await h.store.insertMaskedIoLog({
+      id: "log-b",
+      created_at: now,
+      trace_id: "trace-b",
+      status: "success",
+      user_id: pm2.id,
+      user_email: pm2.email,
+      team_id: null,
+      project_id: projB.id,
+      key_alias: "k-b",
+      session_id: "sb",
+      client_type: "cli",
+      model: "qwen2.5-coder",
+      prompt_tokens: 200,
+      completion_tokens: 100,
+      total_tokens: 300,
+      cost_usd: 1.5,
+      latency_ms: 400,
+      secrets_masked_count: 0,
+      secrets_masked_rules: [],
+      input_json: {},
+      output_json: {},
+      error_message: null,
+    });
+
+    // PM1 signs in to /admin/login
+    const pm1Auth = await h.loginAsAdmin(pm1.email, "Pm1Password123!");
+
+    // PM1 sees ONLY Project A in /projects and /analytics/overview
+    const pmProjectsRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/projects", { headers: { Cookie: pm1Auth.cookieHeader } }),
+    );
+    expect(pmProjectsRes.status).toBe(200);
+    const pmProjects = (await pmProjectsRes.json()) as { projects: Array<{ id: string }> };
+    expect(pmProjects.projects.map((p) => p.id)).toEqual([projA.id]);
+
+    const pmOvRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/analytics/overview?days=30", {
+        headers: { Cookie: pm1Auth.cookieHeader },
+      }),
+    );
+    const pmOv = (await pmOvRes.json()) as { scope: string; total_cost_usd: number; total_projects: number };
+    expect(pmOv.scope).toBe("manager");
+    expect(pmOv.total_projects).toBe(1);
+    expect(pmOv.total_cost_usd).toBeCloseTo(0.5, 5);
+
+    // PM1 can update description of Project A, but NOT budget_usd
+    const pmDescRes = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${projA.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: pm1Auth.cookieHeader, "X-CSRF-Token": pm1Auth.csrfToken },
+        body: JSON.stringify({ description: "Updated by PM1" }),
+      }),
+    );
+    expect(pmDescRes.status).toBe(200);
+
+    const pmBudgetRes = await h.app.fetch(
+      new Request(`http://broker.local/admin/api/projects/${projA.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: pm1Auth.cookieHeader, "X-CSRF-Token": pm1Auth.csrfToken },
+        body: JSON.stringify({ budget_usd: 9999 }),
+      }),
+    );
+    expect(pmBudgetRes.status).toBe(403);
+
+    // PM1 is denied (403) on Project B and all admin-only routes
+    for (const [method, path] of [
+      ["GET", `/admin/api/projects/${projB.id}/analytics`],
+      ["GET", `/admin/api/projects/${projB.id}/export.csv`],
+      ["GET", `/admin/api/audit-logs?project_id=${projB.id}`],
+      ["GET", "/admin/api/users"],
+      ["GET", "/admin/api/models"],
+      ["GET", "/admin/api/model-pricing"],
+      ["GET", "/admin/api/admin-events"],
+      ["GET", "/admin/api/stats"],
+      ["DELETE", `/admin/api/projects/${projA.id}`],
+    ] as const) {
+      const r = await h.app.fetch(
+        new Request(`http://broker.local${path}`, {
+          method,
+          headers: { Cookie: pm1Auth.cookieHeader, "X-CSRF-Token": pm1Auth.csrfToken },
+        }),
+      );
+      expect(r.status).toBe(403);
+    }
+
+    // PM1 audit-logs without project_id returns ONLY Project A logs
+    const pmLogsRes = await h.app.fetch(
+      new Request("http://broker.local/admin/api/audit-logs", { headers: { Cookie: pm1Auth.cookieHeader } }),
+    );
+    expect(pmLogsRes.status).toBe(200);
+    const pmLogs = (await pmLogsRes.json()) as { logs: Array<{ id: string }> };
+    expect(pmLogs.logs.map((l) => l.id)).toEqual(["log-a"]);
+
+    // OAuth device token for plain embeds codevista_project_id in LiteLLM metadata
+    const dcRes = await h.app.fetch(
+      new Request("http://broker.local/oauth/device/code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client_id: "codevista" }),
+      }),
+    );
+    const dc = (await dcRes.json()) as { device_code: string; user_code: string };
+    const devPage = await h.app.fetch(new Request("http://broker.local/device"));
+    const devCsrf = extractHiddenInput(await devPage.text(), "csrf_token");
+    const devCookie = extractCookiePair(devPage, "cv_device_nonce");
+    await h.app.fetch(
+      new Request("http://broker.local/device/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: devCookie, "X-Forwarded-For": "10.0.0.92" },
+        body: new URLSearchParams({
+          csrf_token: devCsrf,
+          user_code: dc.user_code,
+          email: plain.email,
+          password: "PlainPassword123!",
+          action: "approve",
+        }),
+      }),
+    );
+    const tokRes = await h.app.fetch(
+      new Request("http://broker.local/oauth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: dc.device_code }),
+      }),
+    );
+    expect(tokRes.status).toBe(200);
+    const tokBody = (await tokRes.json()) as {
+      access_token: string;
+      user: { project: { id: string; code: string } | null };
+    };
+    expect(tokBody.user.project?.id).toBe(projA.id);
+    expect(tokBody.user.project?.code).toBe("PROJ-A");
+    const keyInfo = await h.litellm.getKeyInfo(tokBody.access_token);
+    expect(keyInfo?.metadata?.codevista_project_id).toBe(projA.id);
+
+    // GET /admin HTML strict CSP compliance (zero inline style attributes) + valid JS syntax
+    const adminPageRes = await h.app.fetch(new Request("http://broker.local/admin"));
+    expect(adminPageRes.status).toBe(200);
+    const csp = adminPageRes.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("style-src 'nonce-");
+    expect(csp).not.toContain("unsafe-inline");
+    const html = await adminPageRes.text();
+    expect(html).not.toMatch(/\sstyle=/i);
+    expect(html).toContain("Projects & Costs");
+    expect(html).toContain('closedby="any"');
+    const scriptMatches = Array.from(html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g));
+    expect(scriptMatches.length).toBeGreaterThanOrEqual(2);
+    for (const m of scriptMatches) {
+      expect(() => new Function(m[1]!)).not.toThrow();
+    }
+  }, 15_000);
 });

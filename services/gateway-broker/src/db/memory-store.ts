@@ -1,19 +1,36 @@
 import type {
   AdminEvent,
   AdminSession,
+  AnalyticsOverview,
   CsrfTokenRecord,
   DeviceCode,
+  DirectoryUser,
   IssuedKey,
   IssuedKeyView,
   MaskedIoLog,
   MaskedIoLogQuery,
+  ModelPricing,
   OAuthCode,
+  Project,
+  ProjectCostSummary,
+  ProjectDetailAnalytics,
+  ProjectMemberRecord,
   PublicUser,
   RefreshToken,
   StatsSummary,
   Team,
   User,
 } from "../types.ts";
+import {
+  buildAnalyticsOverview,
+  buildProjectCostSummary,
+  buildProjectDetailAnalytics,
+  computeEffectiveCostUsd,
+  isSuccessStatus,
+  roundMoney,
+  utcDayKey,
+  type UsageBucket,
+} from "./analytics-helper.ts";
 import {
   ConflictError,
   type ClaimRefreshResult,
@@ -22,18 +39,23 @@ import {
   type CreateDeviceCodeInput,
   type CreateIssuedKeyInput,
   type CreateOAuthCodeInput,
+  type CreateProjectInput,
   type CreateRefreshTokenInput,
   type CreateTeamInput,
   type CreateUserInput,
   type PollDeviceCodeResult,
   type RevokeUserResult,
   type Store,
+  type UpdateProjectPatch,
   type UpdateTeamPatch,
   type UpdateUserPatch,
 } from "./store.ts";
 
 export class MemoryStore implements Store {
   private readonly teams = new Map<string, Team>();
+  private readonly projects = new Map<string, Project>();
+  private readonly projectMembers = new Map<string, ProjectMemberRecord>();
+  private readonly modelPricing = new Map<string, ModelPricing>();
   private readonly users = new Map<string, User>();
   private readonly oauthCodes = new Map<string, OAuthCode>();
   private readonly deviceCodes = new Map<string, DeviceCode>();
@@ -49,6 +71,18 @@ export class MemoryStore implements Store {
 
   private toPublicUser(user: User): PublicUser {
     const team = user.team_id ? this.teams.get(user.team_id) ?? null : null;
+    const defProj = user.default_project_id ? this.projects.get(user.default_project_id) ?? null : null;
+    let managedCount = 0;
+    const projectIds = new Set<string>();
+    for (const p of this.projects.values()) {
+      if (p.manager_user_id === user.id) {
+        managedCount++;
+        projectIds.add(p.id);
+      }
+    }
+    for (const m of this.projectMembers.values()) {
+      if (m.user_id === user.id) projectIds.add(m.project_id);
+    }
     return {
       id: user.id,
       email: user.email,
@@ -57,6 +91,10 @@ export class MemoryStore implements Store {
       status: user.status,
       team_id: user.team_id,
       team_name: team ? team.name : null,
+      default_project_id: user.default_project_id,
+      default_project_name: defProj ? defProj.name : null,
+      managed_project_count: managedCount,
+      project_ids: Array.from(projectIds),
       allowed_models: [...user.allowed_models],
       max_budget_usd: user.max_budget_usd,
       rpm_limit: user.rpm_limit,
@@ -112,6 +150,7 @@ export class MemoryStore implements Store {
       role: input.role,
       status: input.status,
       team_id: input.team_id,
+      default_project_id: input.default_project_id ?? null,
       allowed_models: [...input.allowed_models],
       max_budget_usd: input.max_budget_usd,
       rpm_limit: input.rpm_limit,
@@ -131,6 +170,7 @@ export class MemoryStore implements Store {
     if (patch.role !== undefined) user.role = patch.role;
     if (patch.status !== undefined) user.status = patch.status;
     if (patch.team_id !== undefined) user.team_id = patch.team_id;
+    if (patch.default_project_id !== undefined) user.default_project_id = patch.default_project_id;
     if (patch.allowed_models !== undefined) user.allowed_models = [...patch.allowed_models];
     if (patch.max_budget_usd !== undefined) user.max_budget_usd = patch.max_budget_usd;
     if (patch.rpm_limit !== undefined) user.rpm_limit = patch.rpm_limit;
@@ -214,6 +254,280 @@ export class MemoryStore implements Store {
     if (patch.tpm_limit !== undefined) team.tpm_limit = patch.tpm_limit;
     team.updated_at = new Date();
     return { ...team, allowed_models: [...team.allowed_models] };
+  }
+
+  async listUserDirectory(): Promise<DirectoryUser[]> {
+    return Array.from(this.users.values())
+      .sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email))
+      .map((u) => ({
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        role: u.role,
+        status: u.status,
+        default_project_id: u.default_project_id,
+      }));
+  }
+
+  async listManagedProjectIds(userId: string): Promise<string[]> {
+    const ids: string[] = [];
+    for (const p of this.projects.values()) {
+      if (p.manager_user_id === userId) ids.push(p.id);
+    }
+    return ids;
+  }
+
+  async getPrimaryProjectForUser(userId: string): Promise<Project | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    if (user.default_project_id) {
+      const def = this.projects.get(user.default_project_id);
+      if (def && def.status === "active") return { ...def, allowed_models: [...def.allowed_models] };
+    }
+    for (const p of this.projects.values()) {
+      if (p.status === "active" && p.manager_user_id === userId) {
+        return { ...p, allowed_models: [...p.allowed_models] };
+      }
+    }
+    for (const m of this.projectMembers.values()) {
+      if (m.user_id === userId) {
+        const p = this.projects.get(m.project_id);
+        if (p && p.status === "active") return { ...p, allowed_models: [...p.allowed_models] };
+      }
+    }
+    return null;
+  }
+
+  async getProjectById(id: string): Promise<Project | null> {
+    const p = this.projects.get(id);
+    return p ? { ...p, allowed_models: [...p.allowed_models] } : null;
+  }
+
+  private buildBuckets(days: number, now: Date): UsageBucket[] {
+    const cutoffMs = days > 0 ? now.getTime() - days * 86_400_000 : 0;
+    const agg = new Map<string, UsageBucket>();
+
+    for (const log of this.maskedIoLogs) {
+      if (days > 0 && log.created_at.getTime() < cutoffMs) continue;
+      const user = this.users.get(log.user_id);
+      const effectiveProjectId = log.project_id ?? user?.default_project_id ?? null;
+      const day = utcDayKey(log.created_at);
+      const key = `${effectiveProjectId ?? ""}|${log.user_id}|${log.model}|${day}`;
+      const ok = isSuccessStatus(log.status);
+      const effCost = computeEffectiveCostUsd(log, this.modelPricing);
+
+      let cur = agg.get(key);
+      if (!cur) {
+        cur = {
+          project_id: effectiveProjectId,
+          user_id: log.user_id,
+          model: log.model,
+          day,
+          requests: 0,
+          success_requests: 0,
+          error_requests: 0,
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          total_tokens: 0,
+          cost_usd: 0,
+          total_latency_ms: 0,
+          secrets_masked: 0,
+        };
+        agg.set(key, cur);
+      }
+      cur.requests++;
+      if (ok) cur.success_requests++;
+      else cur.error_requests++;
+      cur.prompt_tokens += log.prompt_tokens;
+      cur.completion_tokens += log.completion_tokens;
+      cur.total_tokens += log.total_tokens;
+      cur.cost_usd += effCost;
+      cur.total_latency_ms += log.latency_ms;
+      cur.secrets_masked += log.secrets_masked_count;
+    }
+    return Array.from(agg.values());
+  }
+
+  async listProjectsWithCost(opts: { managerUserId?: string; days: number; now: Date }): Promise<ProjectCostSummary[]> {
+    const buckets = this.buildBuckets(opts.days, opts.now);
+    const memberRecords = Array.from(this.projectMembers.values());
+    return Array.from(this.projects.values())
+      .filter((p) => (!opts.managerUserId ? true : p.manager_user_id === opts.managerUserId))
+      .map((project) => buildProjectCostSummary({ project, usersById: this.users, memberRecords, buckets }))
+      .sort((a, b) => b.cost_usd - a.cost_usd || b.requests - a.requests || a.name.localeCompare(b.name));
+  }
+
+  async createProject(input: CreateProjectInput): Promise<Project> {
+    const code = input.code.trim().toUpperCase();
+    const name = input.name.trim();
+    for (const existing of this.projects.values()) {
+      if (existing.code.toLowerCase() === code.toLowerCase()) {
+        throw new ConflictError("Project code already exists");
+      }
+      if (existing.name.toLowerCase() === name.toLowerCase()) {
+        throw new ConflictError("Project name already exists");
+      }
+    }
+    const now = new Date();
+    const project: Project = {
+      id: input.id,
+      code,
+      name,
+      description: input.description.trim(),
+      manager_user_id: input.manager_user_id,
+      status: input.status,
+      budget_usd: input.budget_usd,
+      allowed_models: [...input.allowed_models],
+      created_at: now,
+      updated_at: now,
+    };
+    this.projects.set(project.id, project);
+
+    const initialMembers = new Set<string>(input.member_user_ids ?? []);
+    if (project.manager_user_id) initialMembers.add(project.manager_user_id);
+    for (const uid of initialMembers) {
+      await this.addProjectMember(project.id, uid, true);
+    }
+
+    return { ...project, allowed_models: [...project.allowed_models] };
+  }
+
+  async updateProject(id: string, patch: UpdateProjectPatch): Promise<Project | null> {
+    const project = this.projects.get(id);
+    if (!project) return null;
+
+    if (patch.code !== undefined) {
+      const nextCode = patch.code.trim().toUpperCase();
+      for (const existing of this.projects.values()) {
+        if (existing.id !== id && existing.code.toLowerCase() === nextCode.toLowerCase()) {
+          throw new ConflictError("Project code already exists");
+        }
+      }
+      project.code = nextCode;
+    }
+    if (patch.name !== undefined) {
+      const nextName = patch.name.trim();
+      for (const existing of this.projects.values()) {
+        if (existing.id !== id && existing.name.toLowerCase() === nextName.toLowerCase()) {
+          throw new ConflictError("Project name already exists");
+        }
+      }
+      project.name = nextName;
+    }
+    if (patch.description !== undefined) project.description = patch.description.trim();
+    if (patch.manager_user_id !== undefined) {
+      project.manager_user_id = patch.manager_user_id;
+      if (patch.manager_user_id) {
+        await this.addProjectMember(id, patch.manager_user_id, true);
+      }
+    }
+    if (patch.status !== undefined) project.status = patch.status;
+    if (patch.budget_usd !== undefined) project.budget_usd = patch.budget_usd;
+    if (patch.allowed_models !== undefined) project.allowed_models = [...patch.allowed_models];
+    project.updated_at = new Date();
+    return { ...project, allowed_models: [...project.allowed_models] };
+  }
+
+  async deleteProject(id: string): Promise<boolean> {
+    if (!this.projects.has(id)) return false;
+    this.projects.delete(id);
+    for (const [key, rec] of this.projectMembers.entries()) {
+      if (rec.project_id === id) this.projectMembers.delete(key);
+    }
+    for (const user of this.users.values()) {
+      if (user.default_project_id === id) user.default_project_id = null;
+    }
+    return true;
+  }
+
+  async addProjectMember(projectId: string, userId: string, setAsDefaultIfUnset = true): Promise<boolean> {
+    if (!this.projects.has(projectId) || !this.users.has(userId)) return false;
+    const key = `${projectId}:${userId}`;
+    if (!this.projectMembers.has(key)) {
+      this.projectMembers.set(key, { project_id: projectId, user_id: userId, joined_at: new Date() });
+    }
+    const user = this.users.get(userId);
+    if (user && setAsDefaultIfUnset && !user.default_project_id) {
+      user.default_project_id = projectId;
+      user.updated_at = new Date();
+    }
+    return true;
+  }
+
+  async removeProjectMember(projectId: string, userId: string): Promise<boolean> {
+    const key = `${projectId}:${userId}`;
+    const existed = this.projectMembers.delete(key);
+    const user = this.users.get(userId);
+    const project = this.projects.get(projectId);
+    if (user && user.default_project_id === projectId && project?.manager_user_id !== userId) {
+      let fallback: string | null = null;
+      for (const m of this.projectMembers.values()) {
+        if (m.user_id === userId) {
+          fallback = m.project_id;
+          break;
+        }
+      }
+      user.default_project_id = fallback;
+      user.updated_at = new Date();
+    }
+    return existed;
+  }
+
+  async getProjectDetailAnalytics(opts: {
+    projectId: string;
+    days: number;
+    now: Date;
+  }): Promise<ProjectDetailAnalytics | null> {
+    const project = this.projects.get(opts.projectId);
+    if (!project) return null;
+    const buckets = this.buildBuckets(opts.days, opts.now);
+    const memberRecords = Array.from(this.projectMembers.values());
+    return buildProjectDetailAnalytics({
+      project,
+      usersById: this.users,
+      memberRecords,
+      buckets,
+      days: opts.days,
+      now: opts.now,
+    });
+  }
+
+  async getAnalyticsOverview(opts: { managerUserId?: string; days: number; now: Date }): Promise<AnalyticsOverview> {
+    const buckets = this.buildBuckets(opts.days, opts.now);
+    const memberRecords = Array.from(this.projectMembers.values());
+    return buildAnalyticsOverview({
+      projects: Array.from(this.projects.values()),
+      usersById: this.users,
+      memberRecords,
+      buckets,
+      managerUserId: opts.managerUserId,
+      days: opts.days,
+      now: opts.now,
+    });
+  }
+
+  async listModelPricing(): Promise<ModelPricing[]> {
+    return Array.from(this.modelPricing.values()).sort((a, b) => a.model_name.localeCompare(b.model_name));
+  }
+
+  async upsertModelPricing(input: {
+    model_name: string;
+    input_cost_per_1m: number;
+    output_cost_per_1m: number;
+  }): Promise<ModelPricing> {
+    const modelName = input.model_name.trim();
+    const rec: ModelPricing = {
+      model_name: modelName,
+      input_cost_per_1m: input.input_cost_per_1m,
+      output_cost_per_1m: input.output_cost_per_1m,
+      updated_at: new Date().toISOString(),
+    };
+    this.modelPricing.set(modelName, rec);
+    return { ...rec };
+  }
+
+  async deleteModelPricing(modelName: string): Promise<boolean> {
+    return this.modelPricing.delete(modelName.trim());
   }
 
   async createCsrfToken(input: CreateCsrfTokenInput): Promise<void> {
@@ -546,7 +860,12 @@ export class MemoryStore implements Store {
       if (session.session_hash === sessionHash) {
         if (session.expires_at.getTime() <= now.getTime()) return null;
         const user = this.users.get(session.user_id);
-        if (!user || user.status !== "active" || user.role !== "admin") return null;
+        if (!user || user.status !== "active") return null;
+        const canAccess =
+          user.role === "admin" ||
+          user.role === "manager" ||
+          Array.from(this.projects.values()).some((p) => p.manager_user_id === user.id && p.status === "active");
+        if (!canAccess) return null;
         return {
           session: { ...session },
           user: { ...user, allowed_models: [...user.allowed_models] },
@@ -594,9 +913,18 @@ export class MemoryStore implements Store {
 
   async queryMaskedIoLogs(query: MaskedIoLogQuery): Promise<{ logs: MaskedIoLog[]; total: number }> {
     const needle = query.q?.trim().toLowerCase() ?? "";
+    const allowedSet = query.allowed_project_ids ? new Set(query.allowed_project_ids) : null;
     const filtered = this.maskedIoLogs
+      .map((row) => {
+        const user = this.users.get(row.user_id);
+        const effProject = row.project_id ?? user?.default_project_id ?? null;
+        const effCost = roundMoney(computeEffectiveCostUsd(row, this.modelPricing));
+        return { ...row, project_id: effProject, cost_usd: effCost };
+      })
       .filter((row) => {
         if (query.user_id && row.user_id !== query.user_id) return false;
+        if (query.project_id && row.project_id !== query.project_id) return false;
+        if (allowedSet && (!row.project_id || !allowedSet.has(row.project_id))) return false;
         if (query.model && row.model !== query.model) return false;
         if (query.session_id && row.session_id !== query.session_id) return false;
         if (query.status && row.status !== query.status) return false;
@@ -630,10 +958,12 @@ export class MemoryStore implements Store {
     let activeUsers = 0;
     let disabledUsers = 0;
     let adminUsers = 0;
+    let managerUsers = 0;
     for (const user of this.users.values()) {
       if (user.status === "active") activeUsers++;
       else disabledUsers++;
       if (user.role === "admin") adminUsers++;
+      if (user.role === "manager") managerUsers++;
     }
 
     let activeSessions = 0;
@@ -659,19 +989,20 @@ export class MemoryStore implements Store {
 
     for (const log of this.maskedIoLogs) {
       const ts = log.created_at.getTime();
+      const effCost = computeEffectiveCostUsd(log, this.modelPricing);
       totalTokens += log.total_tokens;
-      totalCost += log.cost_usd;
+      totalCost += effCost;
       totalMasked += log.secrets_masked_count;
       if (ts >= cutoff7d) {
         requests7d++;
         tokens7d += log.total_tokens;
-        cost7d += log.cost_usd;
+        cost7d += effCost;
         masked7d += log.secrets_masked_count;
       }
       if (ts >= cutoff24h) {
         requests24h++;
         tokens24h += log.total_tokens;
-        cost24h += log.cost_usd;
+        cost24h += effCost;
         masked24h += log.secrets_masked_count;
       }
     }
@@ -682,20 +1013,22 @@ export class MemoryStore implements Store {
         active: activeUsers,
         disabled: disabledUsers,
         admins: adminUsers,
+        managers: managerUsers,
       },
       teams: this.teams.size,
+      projects: this.projects.size,
       active_sessions: activeSessions,
       requests_24h: requests24h,
       tokens_24h: tokens24h,
-      cost_usd_24h: cost24h,
+      cost_usd_24h: roundMoney(cost24h),
       secrets_masked_24h: masked24h,
       requests_7d: requests7d,
       tokens_7d: tokens7d,
-      cost_usd_7d: cost7d,
+      cost_usd_7d: roundMoney(cost7d),
       secrets_masked_7d: masked7d,
       total_requests: this.maskedIoLogs.length,
       total_tokens: totalTokens,
-      total_cost_usd: totalCost,
+      total_cost_usd: roundMoney(totalCost),
       total_secrets_masked: totalMasked,
     };
   }

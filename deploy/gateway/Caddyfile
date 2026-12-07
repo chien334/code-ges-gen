@@ -28,6 +28,8 @@
 			flush_interval -1
 			header_up -X-User-Id
 			header_up -X-Team-Id
+			header_up -X-Project-Id
+			header_up -X-CodeVista-Project-Id
 			header_up -X-LiteLLM-User-Id
 			header_up -X-Auth-User
 			transport http {
