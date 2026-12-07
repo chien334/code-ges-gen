@@ -47,18 +47,6 @@ const APP_IDS = {
   prod: "ai.codevista.desktop",
 } as const
 
-// The update service answers a multi-range request that carries electron-updater's `Cache-Control: no-cache` with the
-// whole file instead of `multipart/byteranges`, so every differential download failed and fell back to the full
-// installer. One range per request keeps it differential.
-function updateFeed(feed: "dev" | "beta" | "latest") {
-  return {
-    provider: "generic",
-    url: `https://opencode.ai/update/api/${feed}/desktop/opencode/`,
-    channel: "latest",
-    useMultipleRangeRequest: false,
-  }
-}
-
 // libappimage (used by AppImageLauncher) resolves the .desktop entry inside an
 // AppImage by globbing `*.desktop` at the squashfs root. If the main
 // executable itself ends in `.desktop` (prod appId `ai.codevista.desktop`), the
@@ -255,7 +243,7 @@ export function getConfig() {
         ...base,
         appId,
         productName: "CodeVista Dev",
-        publish: updateFeed("dev"),
+        publish: null,
         deb: { fpm: [...previewCompressionFpm("deb"), metainfoFpm(appId)] },
         rpm: {
           packageName: "codevista-dev",
@@ -270,7 +258,7 @@ export function getConfig() {
         appId,
         productName: "CodeVista Beta",
         protocols: { name: "CodeVista Beta", schemes: ["codevista"] },
-        publish: updateFeed("beta"),
+        publish: null,
         deb: { fpm: [...previewCompressionFpm("deb"), metainfoFpm(appId)] },
         rpm: {
           packageName: "codevista-beta",
@@ -290,7 +278,7 @@ export function getConfig() {
         mac: { ...base.mac, icon: "resources/icons/icon.icon" },
         // The DMG volume icon would otherwise use the same actool-generated ICNS.
         dmg: { icon: "resources/icons/icon.icns" },
-        publish: updateFeed("latest"),
+        publish: null,
         deb: { fpm: [metainfoFpm(appId), legacyDesktopEntryFpm] },
         rpm: { packageName: "codevista", fpm: [rpmNoBuildIdLinksFpm, metainfoFpm(appId), legacyDesktopEntryFpm] },
       }

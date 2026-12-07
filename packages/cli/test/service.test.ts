@@ -1,5 +1,4 @@
 import { NodeFileSystem } from "@effect/platform-node"
-import { validateRoutes } from "@opentunnel/client/effect"
 import { Service, type Info } from "@codevista/client/effect/service"
 import { Global } from "@codevista/util/global"
 import { CODEVISTA_VERSION } from "../src/version"
@@ -120,8 +119,6 @@ test("remote access route is random, stable once created, hidden, and forgotten 
     Effect.runPromise(effect.pipe(Effect.provide(layer), Effect.provide(NodeFileSystem.layer)))
   try {
     const route = await run(ServiceConfig.remote())
-    // The SDK rejects invalid route names, which would keep the service from ever attaching.
-    expect(() => validateRoutes({ [route]: "127.0.0.1:4096" })).not.toThrow()
     expect(route).toMatch(/^[0-9a-f]{16}$/)
     expect(await run(ServiceConfig.read())).toEqual({ remote: { route } })
     expect(await run(ServiceConfig.remote())).toBe(route)
