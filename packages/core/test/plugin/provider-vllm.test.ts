@@ -10,6 +10,7 @@ import { Provider } from "@codevista/core/provider"
 import { Document, Event, Info } from "@codevista/schema/config"
 import { describe, expect } from "bun:test"
 import { Duration, Effect, Layer, Logger, Schema } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import { eventually } from "../lib/eventually"
 import { testEffect } from "../lib/effect"
@@ -36,6 +37,69 @@ const remoteModel = (id: string, max_model_len = 32_768, owned_by = "vllm") => (
 })
 
 describe("VLLMPlugin", () => {
+  it.effect("performs zero HTTP probes when baseURL is not configured", () =>
+    Effect.gen(function* () {
+      const plugin = yield* Plugin.Service
+      const host = yield* PluginHost.make(plugin, "test")
+      const providers = yield* Provider.Service
+      const requests: string[] = []
+      const http = HttpClient.make((request) => {
+        requests.push(request.url)
+        return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 500 })))
+      })
+      yield* VLLMPlugin.effect(host).pipe(Effect.provideService(HttpClient.HttpClient, http))
+      yield* TestClock.adjust("5 minutes")
+      expect(requests).toEqual([])
+      expect(yield* providers.get(Provider.ID.make("vllm"))).toBeUndefined()
+    }),
+  )
+
+  it.live("enables discovery when baseURL is configured and stops polling when cleared", () =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const requests = { count: 0 }
+        return {
+          requests,
+          server: Bun.serve({
+            port: 0,
+            fetch: (request) => {
+              requests.count++
+              if (new URL(request.url).pathname === "/health") return new Response()
+              return Response.json({ object: "list", data: [remoteModel("optin-model")] })
+            },
+          }),
+        }
+      }),
+      ({ requests, server }) =>
+        Effect.gen(function* () {
+          const bus = yield* Bus.Service
+          const config = yield* Config.Test
+          const plugin = yield* Plugin.Service
+          const host = yield* PluginHost.make(plugin, "test")
+          const providers = yield* Provider.Service
+          const modelState = yield* Model.Service
+          const providerID = Provider.ID.make("vllm")
+          yield* make(undefined, "5 millis").effect(host)
+          yield* Effect.promise(() => Bun.sleep(20))
+          expect(requests.count).toBe(0)
+          expect(yield* providers.get(providerID)).toBeUndefined()
+
+          yield* config.setEntries([configuration({ baseURL: `${server.url.origin}/v1` })])
+          yield* bus.publish(Event.Updated, {})
+          yield* eventually(modelState.get(providerID, Model.ID.make("optin-model")), (model) => model !== undefined)
+          expect(requests.count).toBeGreaterThan(0)
+
+          yield* config.setEntries([])
+          yield* bus.publish(Event.Updated, {})
+          yield* eventually(providers.get(providerID), (provider) => provider === undefined)
+          const settled = requests.count
+          yield* Effect.promise(() => Bun.sleep(30))
+          expect(requests.count).toBe(settled)
+        }),
+      ({ server }) => Effect.promise(() => server.stop(true)),
+    ),
+  )
+
   it.live("waits for readiness and discovers official vLLM model metadata", () =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
@@ -65,8 +129,8 @@ describe("VLLMPlugin", () => {
           const providers = yield* Provider.Service
           const modelState = yield* Model.Service
           const providerID = Provider.ID.make("vllm")
-          expect(VLLMPlugin.id).toBe("opencode.provider.vllm")
-          expect(ProviderPlugins.map((item) => item.id)).toContain("opencode.provider.vllm")
+          expect(VLLMPlugin.id).toBe("codevista.provider.vllm")
+          expect(ProviderPlugins.map((item) => item.id)).toContain("codevista.provider.vllm")
           yield* addPlugin(server.url.origin, "5 millis")
           yield* Effect.promise(() => Bun.sleep(20))
           expect(yield* providers.get(providerID)).toBeUndefined()

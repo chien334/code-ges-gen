@@ -1,9 +1,8 @@
 import { define } from "@codevista/plugin/effect/plugin"
 import type { Entry } from "@codevista/schema/config"
-import { Duration, Effect, FiberHandle, FiberSet, Option, Schedule, type Schema, Semaphore, Stream } from "effect"
+import { Duration, Effect, FiberHandle, FiberSet, Schedule, type Schema, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Config } from "../../config.js"
-import { Environment } from "../../environment/index.js"
 import { Model } from "../../model.js"
 import type { PluginInternal } from "../internal.js"
 import { foldSettings } from "./configured.js"
@@ -31,7 +30,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
   readonly id: string
   readonly providerID: string
   readonly name: string
-  readonly origin: string
+  readonly origin?: string
   readonly stripPathSuffix?: RegExp
   readonly discover: (client: LocalDiscoveryClient) => Effect.Effect<readonly Discovered[], unknown>
   readonly model: (item: NoInfer<Discovered>) => LocalModel
@@ -47,10 +46,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
       effect: Effect.fn(function* (ctx) {
         const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
         const config = yield* Config.Service
-        const environment = yield* Effect.serviceOption(Environment.Service)
-        const remote = Option.isSome(environment) && !environment.value.local
-        const defaultOrigin = origin ?? (remote ? undefined : input.origin)
-        const source = { current: configured(yield* config.entries(), input.providerID, defaultOrigin, suffix) }
+        const source = { current: configured(yield* config.entries(), input.providerID, origin, suffix) }
         const loaded = { models: [] as readonly Discovered[], connected: false, hash: "[]", failing: false }
 
         yield* ctx.integration.transform((integrations) => {
@@ -168,7 +164,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
         const background = yield* FiberSet.make()
         yield* ProviderRefresh.onSwitch(input.providerID, FiberSet.run(background, attempt))
         const reload = Effect.fn("LocalProviderPlugin.reload")(function* () {
-          const next = configured(yield* config.entries(), input.providerID, defaultOrigin, suffix)
+          const next = configured(yield* config.entries(), input.providerID, origin, suffix)
           if (
             next.baseURL === source.current.baseURL &&
             next.apiKey === source.current.apiKey &&
@@ -180,6 +176,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
           loaded.connected = false
           loaded.hash = "[]"
           loaded.failing = false
+          if (!source.current.endpoint) yield* FiberHandle.clear(polling)
           yield* ctx.integration.reload()
           yield* ctx.provider.reload()
           if (source.current.endpoint) yield* FiberSet.run(background, attempt)
@@ -229,15 +226,16 @@ function createClient(
 
 function configured(entries: readonly Entry[], providerID: string, origin: string | undefined, suffix: RegExp) {
   const settings = foldSettings(entries, providerID, undefined)
+  const configuredBaseURL = typeof settings?.baseURL === "string" ? settings.baseURL.trim() : undefined
+  const explicit = configuredBaseURL !== undefined && configuredBaseURL.length > 0
   const baseURL = (
-    typeof settings?.baseURL === "string"
-      ? settings.baseURL
+    configuredBaseURL !== undefined
+      ? configuredBaseURL
       : origin !== undefined
         ? `${origin.replace(/\/+$/, "")}/v1`
         : ""
   ).replace(/\/+$/, "")
   const apiKey = typeof settings?.apiKey === "string" ? settings.apiKey : undefined
-  const explicit = typeof settings?.baseURL === "string"
   if (!URL.canParse(baseURL)) return { baseURL, apiKey, explicit }
   const url = new URL(baseURL)
   if (url.protocol !== "http:" && url.protocol !== "https:") return { baseURL, apiKey, explicit }
