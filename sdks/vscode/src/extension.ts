@@ -1,12 +1,79 @@
 import * as vscode from "vscode";
 import { buildCliArgs, buildTerminalEnv, formatShellCommand, resolveBinaryPath } from "./binary.js";
-import { getConfig } from "./config.js";
+import { IdeBridge } from "./bridge.js";
+import { getConfig, resolveLocale } from "./config.js";
+import { CODEVISTA_DIFF_SCHEME, CodeVistaDiffProvider, DiffRequest } from "./diff.js";
+import { LocalServerManager, validateServerUrl } from "./server.js";
+import { CodeVistaSidebarProvider } from "./sidebar.js";
 
 export const TERMINAL_NAME = "CodeVista";
+export const ACP_TERMINAL_NAME = "CodeVista ACP";
 
-export function deactivate() {}
+let activeServerManager: LocalServerManager | undefined;
+
+export function deactivate() {
+  activeServerManager?.dispose();
+  activeServerManager = undefined;
+}
 
 export function activate(context: vscode.ExtensionContext) {
+  const outputChannel = vscode.window.createOutputChannel("CodeVista");
+
+  const serverManager = new LocalServerManager({
+    extensionPath: context.extensionPath,
+    getConfig,
+    resolveBinaryPath,
+    buildEnv: (config) => buildTerminalEnv(config),
+    getWorkspaceRoot: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    outputChannel,
+  });
+  activeServerManager = serverManager;
+
+  const diffProvider = new CodeVistaDiffProvider();
+  const diffRegistration = vscode.workspace.registerTextDocumentContentProvider(
+    CODEVISTA_DIFF_SCHEME,
+    diffProvider,
+  );
+
+  let bridge: IdeBridge | undefined;
+
+  const sidebarProvider = new CodeVistaSidebarProvider({
+    serverManager,
+    onWebviewMessage: async (message) => {
+      await bridge?.handleWebviewMessage(message);
+    },
+  });
+
+  const sidebarRegistration = vscode.window.registerWebviewViewProvider(
+    CodeVistaSidebarProvider.viewType,
+    sidebarProvider,
+    {
+      webviewOptions: {
+        retainContextWhenHidden: true,
+      },
+    },
+  );
+
+  bridge = new IdeBridge({
+    vscodeApi: vscode,
+    getConfig,
+    getServerStatus: () => serverManager.getStatus(),
+    getResolvedLocale: () => resolveLocale(getConfig().locale),
+    isSidebarVisible: () => sidebarProvider.isVisible(),
+    postToSidebar: (message) => sidebarProvider.postMessage(message),
+    openDiff: (request) => diffProvider.openDiff(request),
+    openTerminal,
+    openSidebar: () => sidebarProvider.reveal(),
+    findCodeVistaTerminal,
+    restartServer: () => serverManager.restart(),
+    getFileReference,
+    log: (message) => outputChannel.appendLine(`[bridge] ${message}`),
+  });
+
+  const openSidebarDisposable = vscode.commands.registerCommand("codevista.openSidebar", async () => {
+    await sidebarProvider.reveal();
+  });
+
   const openNewTerminalDisposable = vscode.commands.registerCommand("codevista.openNewTerminal", async () => {
     await openTerminal();
   });
@@ -24,35 +91,71 @@ export function activate(context: vscode.ExtensionContext) {
   const addFilepathDisposable = vscode.commands.registerCommand(
     "codevista.addFilepathToTerminal",
     async (uri?: vscode.Uri) => {
-      const fileRef = getFileReference(uri);
-      if (!fileRef) {
-        vscode.window.showInformationMessage(
-          vscode.l10n.t("Select a file inside the current workspace to add its reference."),
-        );
-        return;
-      }
-
-      const terminal = findCodeVistaTerminal();
-      if (!terminal) {
-        const openLabel = vscode.l10n.t("Open CodeVista");
-        const choice = await vscode.window.showWarningMessage(
-          vscode.l10n.t("No active CodeVista terminal found. Open CodeVista first."),
-          openLabel,
-        );
-        if (choice === openLabel) {
-          await openTerminal();
-        }
-        return;
-      }
-
-      terminal.sendText(fileRef, false);
-      terminal.show();
+      await bridge?.sendSelection(uri);
     },
   );
 
-  context.subscriptions.push(openNewTerminalDisposable, openTerminalDisposable, addFilepathDisposable);
+  const sendDiagnosticsDisposable = vscode.commands.registerCommand(
+    "codevista.sendDiagnostics",
+    async () => {
+      await bridge?.sendDiagnostics("auto");
+    },
+  );
 
-  async function openTerminal() {
+  const restartServerDisposable = vscode.commands.registerCommand("codevista.restartServer", async () => {
+    const status = await serverManager.restart();
+    if (status.status === "ready") {
+      vscode.window.showInformationMessage(vscode.l10n.t("CodeVista server restarted."));
+      return;
+    }
+    if (status.status === "error") {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t("Failed to restart CodeVista server: {0}", status.message ?? status.errorCode ?? "unknown"),
+      );
+    }
+  });
+
+  const openDiffDisposable = vscode.commands.registerCommand(
+    "codevista.openDiff",
+    async (request?: Partial<DiffRequest>) => {
+      if (!request || typeof request.before !== "string" || typeof request.after !== "string") {
+        vscode.window.showInformationMessage(
+          vscode.l10n.t("No diff payload provided. Open a diff from the CodeVista sidebar or pass before/after content."),
+        );
+        return;
+      }
+
+      await diffProvider.openDiff({
+        title: typeof request.title === "string" ? request.title : undefined,
+        filePath: typeof request.filePath === "string" ? request.filePath : undefined,
+        before: request.before,
+        after: request.after,
+      });
+    },
+  );
+
+  const startAcpDisposable = vscode.commands.registerCommand("codevista.startAcp", async () => {
+    await startAcpSession();
+  });
+
+  context.subscriptions.push(
+    outputChannel,
+    serverManager,
+    diffProvider,
+    diffRegistration,
+    sidebarProvider,
+    sidebarRegistration,
+    openSidebarDisposable,
+    openNewTerminalDisposable,
+    openTerminalDisposable,
+    addFilepathDisposable,
+    sendDiagnosticsDisposable,
+    restartServerDisposable,
+    openDiffDisposable,
+    startAcpDisposable,
+  );
+
+  async function requireBinaryPath(): Promise<string | undefined> {
     const config = getConfig();
     const binaryPath = resolveBinaryPath(config, context.extensionPath);
 
@@ -67,6 +170,31 @@ export function activate(context: vscode.ExtensionContext) {
       if (choice === openSettingsLabel) {
         await vscode.commands.executeCommand("workbench.action.openSettings", "codevista.binaryPath");
       }
+      return undefined;
+    }
+
+    return binaryPath;
+  }
+
+  async function openTerminal() {
+    const config = getConfig();
+    if (config.serverUrl) {
+      const check = validateServerUrl(config.serverUrl, config.allowedHosts);
+      if (!check.ok) {
+        const openSettingsLabel = vscode.l10n.t("Open Settings");
+        const choice = await vscode.window.showErrorMessage(
+          vscode.l10n.t("Invalid CodeVista server URL: {0}", check.reason),
+          openSettingsLabel,
+        );
+        if (choice === openSettingsLabel) {
+          await vscode.commands.executeCommand("workbench.action.openSettings", "codevista.allowedHosts");
+        }
+        return;
+      }
+    }
+
+    const binaryPath = await requireBinaryPath();
+    if (!binaryPath) {
       return;
     }
 
@@ -90,6 +218,34 @@ export function activate(context: vscode.ExtensionContext) {
 
     terminal.show();
     terminal.sendText(formatShellCommand(binaryPath, buildCliArgs(config)));
+  }
+
+  async function startAcpSession() {
+    const config = getConfig();
+    const binaryPath = await requireBinaryPath();
+    if (!binaryPath) {
+      return;
+    }
+
+    const existing = vscode.window.terminals.find((t) => t.name === ACP_TERMINAL_NAME);
+    if (existing) {
+      existing.show();
+      return;
+    }
+
+    const terminal = vscode.window.createTerminal({
+      name: ACP_TERMINAL_NAME,
+      iconPath: {
+        light: vscode.Uri.file(context.asAbsolutePath("images/button-dark.svg")),
+        dark: vscode.Uri.file(context.asAbsolutePath("images/button-light.svg")),
+      },
+      location: vscode.TerminalLocation.Panel,
+      env: buildTerminalEnv(config),
+    });
+
+    terminal.show();
+    terminal.sendText(formatShellCommand(binaryPath, ["acp"]));
+    vscode.window.showInformationMessage(vscode.l10n.t("Started CodeVista ACP server in terminal."));
   }
 }
 

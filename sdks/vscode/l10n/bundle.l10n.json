@@ -1,7 +1,19 @@
 {
+  "Blocked opening path outside the current workspace: {0}": "Blocked opening path outside the current workspace: {0}",
+  "CodeVista Diff: {0}": "CodeVista Diff: {0}",
   "CodeVista binary not found. Install the CodeVista CLI or set \"codevista.binaryPath\" in settings.": "CodeVista binary not found. Install the CodeVista CLI or set \"codevista.binaryPath\" in settings.",
-  "Open Settings": "Open Settings",
-  "No active CodeVista terminal found. Open CodeVista first.": "No active CodeVista terminal found. Open CodeVista first.",
+  "CodeVista server restarted.": "CodeVista server restarted.",
+  "Copied to clipboard.": "Copied to clipboard.",
+  "Failed to restart CodeVista server: {0}": "Failed to restart CodeVista server: {0}",
+  "Invalid CodeVista server URL: {0}": "Invalid CodeVista server URL: {0}",
+  "No active CodeVista sidebar or terminal found. Open CodeVista first.": "No active CodeVista sidebar or terminal found. Open CodeVista first.",
+  "No diff payload provided. Open a diff from the CodeVista sidebar or pass before/after content.": "No diff payload provided. Open a diff from the CodeVista sidebar or pass before/after content.",
+  "No errors or warnings found to send to CodeVista.": "No errors or warnings found to send to CodeVista.",
   "Open CodeVista": "Open CodeVista",
-  "Select a file inside the current workspace to add its reference.": "Select a file inside the current workspace to add its reference."
+  "Open Settings": "Open Settings",
+  "Open Sidebar": "Open Sidebar",
+  "Open a workspace folder before opening files from CodeVista.": "Open a workspace folder before opening files from CodeVista.",
+  "Select a file inside the current workspace to add its reference.": "Select a file inside the current workspace to add its reference.",
+  "Started CodeVista ACP server in terminal.": "Started CodeVista ACP server in terminal.",
+  "Unable to open file \"{0}\": {1}": "Unable to open file \"{0}\": {1}"
 }

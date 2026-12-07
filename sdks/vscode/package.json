@@ -24,7 +24,33 @@
   "activationEvents": [],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codevista",
+          "title": "%view.container.title%",
+          "icon": "images/button-light.svg"
+        }
+      ]
+    },
+    "views": {
+      "codevista": [
+        {
+          "type": "webview",
+          "id": "codevista.chatView",
+          "name": "%view.chat.name%"
+        }
+      ]
+    },
     "commands": [
+      {
+        "command": "codevista.openSidebar",
+        "title": "%cmd.openSidebar.title%",
+        "icon": {
+          "light": "images/button-dark.svg",
+          "dark": "images/button-light.svg"
+        }
+      },
       {
         "command": "codevista.openTerminal",
         "title": "%cmd.openTerminal.title%",
@@ -44,6 +70,23 @@
       {
         "command": "codevista.addFilepathToTerminal",
         "title": "%cmd.addFilepathToTerminal.title%"
+      },
+      {
+        "command": "codevista.sendDiagnostics",
+        "title": "%cmd.sendDiagnostics.title%"
+      },
+      {
+        "command": "codevista.restartServer",
+        "title": "%cmd.restartServer.title%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codevista.openDiff",
+        "title": "%cmd.openDiff.title%"
+      },
+      {
+        "command": "codevista.startAcp",
+        "title": "%cmd.startAcp.title%"
       }
     ],
     "menus": {
@@ -56,7 +99,11 @@
       "editor/context": [
         {
           "command": "codevista.addFilepathToTerminal",
-          "group": "navigation"
+          "group": "navigation@100"
+        },
+        {
+          "command": "codevista.sendDiagnostics",
+          "group": "navigation@101"
         }
       ],
       "explorer/context": [
@@ -64,9 +111,28 @@
           "command": "codevista.addFilepathToTerminal",
           "group": "navigation"
         }
+      ],
+      "view/title": [
+        {
+          "command": "codevista.restartServer",
+          "when": "view == codevista.chatView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codevista.openTerminal",
+          "when": "view == codevista.chatView",
+          "group": "navigation@2"
+        }
       ]
     },
     "keybindings": [
+      {
+        "command": "codevista.openSidebar",
+        "key": "cmd+alt+c",
+        "mac": "cmd+alt+c",
+        "win": "ctrl+alt+c",
+        "linux": "ctrl+alt+c"
+      },
       {
         "command": "codevista.openTerminal",
         "key": "cmd+escape",
@@ -87,6 +153,14 @@
         "mac": "cmd+alt+k",
         "win": "ctrl+alt+k",
         "linux": "ctrl+alt+k"
+      },
+      {
+        "command": "codevista.sendDiagnostics",
+        "key": "cmd+alt+d",
+        "mac": "cmd+alt+d",
+        "win": "ctrl+alt+d",
+        "linux": "ctrl+alt+d",
+        "when": "editorTextFocus"
       }
     ],
     "configuration": {
