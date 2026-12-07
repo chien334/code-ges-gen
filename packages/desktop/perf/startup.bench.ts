@@ -62,7 +62,7 @@ export default bench({
     install: app("opencode", { gpuCache: "cold" }),
     // A contributor's `bun dev:desktop` in each variant's checkout, isolated under the launch's home.
     dev: command("bun dev:desktop", {
-      unset: ["CODEVISTA_*", "OTEL_*", "SENTRY_*"],
+      unset: ["CODEVISTA_*", "OTEL_*"],
       env: {
         CODEVISTA_CONFIG_DIR: "{home}/config",
         CODEVISTA_DB: "{home}/data/opencode.db",

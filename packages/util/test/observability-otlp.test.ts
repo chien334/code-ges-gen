@@ -1,6 +1,53 @@
-import { expect, test } from "bun:test"
-import { Effect, Tracer } from "effect"
+import { afterEach, describe, expect, test } from "bun:test"
+import { Effect, Layer, Tracer } from "effect"
 import { Otlp } from "../src/observability/otlp.js"
+
+const originalAllowedHosts = process.env.CODEVISTA_ALLOWED_HOSTS
+
+afterEach(() => {
+  if (originalAllowedHosts === undefined) {
+    delete process.env.CODEVISTA_ALLOWED_HOSTS
+    return
+  }
+  process.env.CODEVISTA_ALLOWED_HOSTS = originalAllowedHosts
+})
+
+describe("Otlp.resource", () => {
+  test("defaults client to codevista", () => {
+    expect(Otlp.resource().attributes["opencode.client"]).toBe("codevista")
+  })
+})
+
+describe("Otlp.resolveEndpoint", () => {
+  test("allows loopback endpoints by default", () => {
+    delete process.env.CODEVISTA_ALLOWED_HOSTS
+    expect(Otlp.resolveEndpoint("http://localhost:4318")).toBe("http://localhost:4318")
+    expect(Otlp.resolveEndpoint("http://127.0.0.1:4318")).toBe("http://127.0.0.1:4318")
+    expect(Otlp.resolveEndpoint("http://[::1]:4318")).toBe("http://[::1]:4318")
+    expect(Otlp.resolveEndpoint("http://otel.localhost:4318")).toBe("http://otel.localhost:4318")
+  })
+
+  test("blocks external endpoints by default", () => {
+    delete process.env.CODEVISTA_ALLOWED_HOSTS
+    expect(Otlp.resolveEndpoint("https://otel.example.com")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://10.0.1.20:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("://invalid")).toBeUndefined()
+    expect(Otlp.loggers({ endpoint: "https://otel.example.com" }, { client: "codevista", version: "1.0.0", channel: "local" })).toEqual([])
+    expect(Otlp.tracingLayer({ endpoint: "https://otel.example.com" }, { client: "codevista", version: "1.0.0", channel: "local" })).toBe(
+      Layer.empty,
+    )
+  })
+
+  test("allows external endpoints listed in CODEVISTA_ALLOWED_HOSTS", () => {
+    process.env.CODEVISTA_ALLOWED_HOSTS = "otel.internal.local, *.corp.local, 10.20.0.0/16"
+    expect(Otlp.resolveEndpoint("https://otel.internal.local:4318")).toBe("https://otel.internal.local:4318")
+    expect(Otlp.resolveEndpoint("https://traces.corp.local")).toBe("https://traces.corp.local")
+    expect(Otlp.resolveEndpoint("http://10.20.5.12:4318")).toBe("http://10.20.5.12:4318")
+    expect(Otlp.resolveEndpoint("https://corp.local")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("https://evil.example.com")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://10.21.0.1:4318")).toBeUndefined()
+  })
+})
 
 test("exports a span through the configured OTLP trace endpoint", async () => {
   const requests: unknown[] = []
