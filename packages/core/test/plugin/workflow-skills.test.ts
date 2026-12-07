@@ -44,16 +44,18 @@ describe("generated workflow barrels", () => {
     expect(COMPACT_CORE_SKILLS.size).toBe(10)
   })
 
-  test("all bundled entries have non-empty metadata/content and zero @opencode/ strings", () => {
+  test("all bundled entries have non-empty metadata/content and zero legacy scope strings", () => {
+    const legacyScope = ["@", "opencode/"].join("")
+
     for (const skill of WORKFLOW_SKILLS) {
       expect(skill.id.length).toBeGreaterThan(0)
       expect(skill.name.length).toBeGreaterThan(0)
       expect(skill.description.length).toBeGreaterThan(0)
       expect(skill.content.length).toBeGreaterThan(0)
-      expect(skill.content).not.toContain("@opencode/")
+      expect(skill.content).not.toContain(legacyScope)
       for (const fileBody of Object.values(skill.files ?? {})) {
         expect(fileBody.length).toBeGreaterThan(0)
-        expect(fileBody).not.toContain("@opencode/")
+        expect(fileBody).not.toContain(legacyScope)
       }
     }
 
@@ -62,14 +64,14 @@ describe("generated workflow barrels", () => {
       expect(agent.name.length).toBeGreaterThan(0)
       expect(agent.description.length).toBeGreaterThan(0)
       expect(agent.system.length).toBeGreaterThan(0)
-      expect(agent.system).not.toContain("@opencode/")
+      expect(agent.system).not.toContain(legacyScope)
     }
 
     for (const cmd of WORKFLOW_COMMANDS) {
       expect(cmd.name.length).toBeGreaterThan(0)
       expect(cmd.description.length).toBeGreaterThan(0)
       expect(cmd.prompt.length).toBeGreaterThan(0)
-      expect(cmd.prompt).not.toContain("@opencode/")
+      expect(cmd.prompt).not.toContain(legacyScope)
     }
 
     const sdd = WORKFLOW_SKILLS.find((skill) => skill.id === "source-driven-development")

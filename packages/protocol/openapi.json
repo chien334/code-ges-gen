@@ -20371,6 +20371,45 @@
             },
             "additionalProperties": false
           },
+          "workflows": {
+            "type": "object",
+            "properties": {
+              "profile": {
+                "type": "string",
+                "enum": ["full", "compact", "off"]
+              },
+              "approvalMode": {
+                "type": "string",
+                "enum": ["semi-auto", "step", "auto"]
+              },
+              "secretScan": {
+                "type": "boolean"
+              },
+              "simplifyIgnore": {
+                "type": "boolean"
+              },
+              "sddCache": {
+                "type": "boolean"
+              },
+              "outputLocale": {
+                "type": "string",
+                "enum": ["auto", "en", "vi"]
+              },
+              "disabledSkills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "disabledAgents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
           "providers": {
             "type": "object",
             "additionalProperties": {

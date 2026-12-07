@@ -13,6 +13,7 @@ import { Environment } from "../../environment/index.js"
 import { EnvironmentPath } from "../../environment/path.js"
 import { SessionCwd } from "../../session/cwd.js"
 import { QualityGate } from "./quality-gate.js"
+import { readWorkflowSettings } from "./profiles.js"
 import { SecretScan } from "./secret-scan.js"
 import { SimplifyIgnore } from "./simplify-ignore.js"
 
@@ -74,19 +75,14 @@ type GateOutputValue = typeof GateOutput.Type
 const readWorkflowHookFlags = (config: Config.Interface | undefined): Effect.Effect<WorkflowHookFlags> =>
   Effect.gen(function* () {
     if (!config) return { secretScan: true, simplifyIgnore: true }
-    const entries = yield* config.entries()
-    let secretScan = true
-    let simplifyIgnore = true
-    for (const entry of entries) {
-      if (entry.type !== "document") continue
-      const info: unknown = entry.info
-      const workflows = isRecord(info) ? info.workflows : undefined
-      if (!isRecord(workflows)) continue
-      const hooksConfig = isRecord(workflows.hooks) ? workflows.hooks : workflows
-      if (typeof hooksConfig.secretScan === "boolean") secretScan = hooksConfig.secretScan
-      if (typeof hooksConfig.simplifyIgnore === "boolean") simplifyIgnore = hooksConfig.simplifyIgnore
+
+    const settings = readWorkflowSettings(yield* config.entries())
+
+    return {
+      // Fail-closed safe: secretScan remains active even when profile is "off" unless explicitly disabled.
+      secretScan: settings.secretScan,
+      simplifyIgnore: settings.profile === "off" ? false : settings.simplifyIgnore,
     }
-    return { secretScan, simplifyIgnore }
   })
 
 function extractLocalPath(raw: string): { readonly local: boolean; readonly value: string } {

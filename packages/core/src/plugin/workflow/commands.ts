@@ -6,6 +6,13 @@ import { Clock, Effect, Option, Stream } from "effect"
 import { Config } from "../../config.js"
 import { WORKFLOW_COMMANDS, type BundledCommand } from "./generated-commands.js"
 import {
+  MAINTENANCE_PRESETS,
+  buildAutomationCreateInput,
+  formatPresetsSummary,
+  getMaintenancePreset,
+} from "./automations.js"
+import { setSimplifyGuardActive } from "./hooks.js"
+import {
   buildLocaleDirective,
   readWorkflowSettings,
   resolveOutputLocale,
@@ -36,6 +43,9 @@ export type ParsedWorkflowCommand =
   | { readonly kind: "pause"; readonly reason?: string }
   | { readonly kind: "resume" }
   | { readonly kind: "abort"; readonly reason?: string }
+  | { readonly kind: "automations"; readonly action: "list" }
+  | { readonly kind: "automations"; readonly action: "install"; readonly target: string }
+  | { readonly kind: "missing_automation_target" }
   | { readonly kind: "missing_objective"; readonly subcommand: "feature" | "bugfix" | "migrate" }
   | { readonly kind: "unknown"; readonly subcommand: string }
 
@@ -50,13 +60,13 @@ const DESCRIPTIONS_VI: Readonly<Record<string, string>> = {
   a11y: "Kiểm tra khả năng tiếp cận (WCAG) qua persona accessibility-auditor",
   webperf: "Kiểm tra hiệu năng web (Core Web Vitals) qua persona web-performance-auditor",
   ship: "Chạy danh sách kiểm tra trước phát hành song song nhiều persona và ra quyết định GO/NO-GO",
-  workflow: "Điều phối quy trình SDLC bán tự động [feature|bugfix|maintain|migrate|approve|status|pause|resume|abort]",
+  workflow:
+    "Điều phối quy trình SDLC bán tự động [feature|bugfix|maintain|migrate|approve|status|pause|resume|abort|automations]",
 }
 
 const WORKFLOW_DESCRIPTION_EN =
-  "Orchestrate semi-auto SDLC pipelines [feature|bugfix|maintain|migrate|approve|status|pause|resume|abort]"
+  "Orchestrate semi-auto SDLC pipelines [feature|bugfix|maintain|migrate|approve|status|pause|resume|abort|automations]"
 
-// AS-09 will extend parseWorkflowCommand with "automations" (list | install <preset>).
 export function parseWorkflowCommand(rawText: string): ParsedWorkflowCommand {
   const trimmed = rawText.trim()
   if (!trimmed) return { kind: "help" }
@@ -72,6 +82,20 @@ export function parseWorkflowCommand(rawText: string): ParsedWorkflowCommand {
   if (subcommand === "resume") return { kind: "resume" }
   if (subcommand === "pause") return { kind: "pause", ...(rest ? { reason: rest } : {}) }
   if (subcommand === "abort") return { kind: "abort", ...(rest ? { reason: rest } : {}) }
+  if (subcommand === "automations") {
+    if (!rest || rest.toLowerCase() === "list") return { kind: "automations", action: "list" }
+
+    const subMatch = rest.match(/^(\S+)(?:\s+([\s\S]*))?$/)
+    const action = subMatch?.[1]?.toLowerCase()
+    const target = (subMatch?.[2] ?? "").trim()
+
+    if (action === "install") {
+      if (!target) return { kind: "missing_automation_target" }
+      return { kind: "automations", action: "install", target }
+    }
+
+    return { kind: "unknown", subcommand: `automations ${rest}` }
+  }
   if (subcommand === "maintain") return { kind: "maintain", scope: rest || "entire repository" }
   if (subcommand === "feature" || subcommand === "bugfix" || subcommand === "migrate") {
     if (!rest) return { kind: "missing_objective", subcommand }
@@ -129,6 +153,7 @@ function workflowHelpText(locale: WorkflowLocale): string {
       "- `/workflow maintain [phạm vi]` — Kiểm tra chỉ đọc (`code-reviewer`, `security-auditor`, `test-engineer`), không sửa tệp",
       "- `/workflow migrate <mục tiêu>` — Khảo sát ngừng hỗ trợ & lập kế hoạch chuyển đổi, dừng chờ `/workflow approve`",
       "- `/workflow approve` — Phê duyệt kế hoạch và chạy vòng triển khai tự động → gate → review → `/ship`",
+      "- `/workflow automations [list|install <preset-id|all>]` — Xem hoặc cài đặt lịch cron bảo trì chỉ đọc (opt-in)",
       "- `/workflow status | pause [lý do] | resume | abort [lý do] | help`",
     ].join("\n")
   }
@@ -139,6 +164,7 @@ function workflowHelpText(locale: WorkflowLocale): string {
     "- `/workflow maintain [scope]` — Strictly read-only audit (`code-reviewer`, `security-auditor`, `test-engineer`)",
     "- `/workflow migrate <objective>` — Deprecation/migration plan, then pause for `/workflow approve`",
     "- `/workflow approve` — Approve plan and execute build → `workflow_gate` → review → `/ship`",
+    "- `/workflow automations [list|install <preset-id|all>]` — List or opt-in install read-only maintenance cron presets",
     "- `/workflow status | pause [reason] | resume | abort [reason] | help`",
   ].join("\n")
 }
@@ -298,14 +324,21 @@ export const Plugin = define({
           name: command.name,
           description: commandDescription(command, locale),
           execute: (input) =>
-            ctx.session
-              .prompt({
-                ...input.prompt,
-                sessionID: input.sessionID,
-                text: appendCommandPrompt(command, input.prompt.text, resolveOutputLocale(state.settings.outputLocale)),
-                delivery: input.delivery,
-              })
-              .pipe(Effect.asVoid),
+            Effect.sync(() => {
+              if (command.name === "code-simplify") {
+                setSimplifyGuardActive(input.sessionID, true)
+              }
+            }).pipe(
+              Effect.andThen(
+                ctx.session.prompt({
+                  ...input.prompt,
+                  sessionID: input.sessionID,
+                  text: appendCommandPrompt(command, input.prompt.text, resolveOutputLocale(state.settings.outputLocale)),
+                  delivery: input.delivery,
+                }),
+              ),
+              Effect.asVoid,
+            ),
         })
       }
 
@@ -338,6 +371,93 @@ export const Plugin = define({
                     : `Missing objective for \`/workflow ${parsed.subcommand} <objective>\`.`,
                 ),
               )
+            }
+
+            if (parsed.kind === "missing_automation_target") {
+              const ids = MAINTENANCE_PRESETS.map((preset) => preset.id).join(", ")
+              return yield* Effect.fail(
+                new Error(
+                  activeLocale === "vi"
+                    ? `Thiếu ID preset cho \`/workflow automations install <${ids}|all>\`.`
+                    : `Missing preset ID for \`/workflow automations install <${ids}|all>\`.`,
+                ),
+              )
+            }
+
+            if (parsed.kind === "automations") {
+              if (parsed.action === "list") {
+                const heading =
+                  activeLocale === "vi"
+                    ? "Các preset cron bảo trì chỉ đọc (mặc định tắt, cài đặt tùy chọn qua `/workflow automations install <id|all>`):"
+                    : "Opt-in read-only maintenance cron presets (disabled by default; install via `/workflow automations install <id|all>`):"
+
+                yield* ctx.session.synthetic({
+                  sessionID: input.sessionID,
+                  text: `${heading}\n\n${formatPresetsSummary(activeLocale)}`,
+                  description:
+                    activeLocale === "vi"
+                      ? "Danh sách preset automation bảo trì"
+                      : "Workflow maintenance automation presets",
+                  metadata: { source: "workflow", kind: "automations.list" },
+                  delivery: input.delivery,
+                  resume: false,
+                })
+                return
+              }
+
+              const target = parsed.target.toLowerCase()
+              const selected =
+                target === "all"
+                  ? [...MAINTENANCE_PRESETS]
+                  : (() => {
+                      const matched = getMaintenancePreset(target)
+                      return matched ? [matched] : undefined
+                    })()
+
+              if (!selected) {
+                const validIds = MAINTENANCE_PRESETS.map((preset) => preset.id).join(", ")
+                return yield* Effect.fail(
+                  new Error(
+                    activeLocale === "vi"
+                      ? `Preset automation không hợp lệ '${parsed.target}'. Chọn một trong: ${validIds}, hoặc 'all'.`
+                      : `Unknown automation preset '${parsed.target}'. Choose one of: ${validIds}, or 'all'.`,
+                  ),
+                )
+              }
+
+              const installed: { readonly id: string; readonly name: string; readonly cron: string; readonly automationID: string }[] = []
+
+              for (const preset of selected) {
+                const createInput = buildAutomationCreateInput(preset, { locale: activeLocale })
+                const createdAutomation = yield* ctx.experimental.automation.create(createInput)
+                installed.push({
+                  id: preset.id,
+                  name: createdAutomation.name,
+                  cron: preset.cron,
+                  automationID: createdAutomation.id,
+                })
+              }
+
+              const lines = installed.map(
+                (item) => `- \`${item.id}\` (${item.name}, cron \`${item.cron}\`, id \`${item.automationID}\`)`,
+              )
+              const header =
+                activeLocale === "vi"
+                  ? `Đã cài đặt ${installed.length} lịch cron bảo trì chỉ đọc:`
+                  : `Installed ${installed.length} read-only maintenance cron automation${installed.length === 1 ? "" : "s"}:`
+
+              yield* ctx.session.synthetic({
+                sessionID: input.sessionID,
+                text: `${header}\n${lines.join("\n")}`,
+                description:
+                  activeLocale === "vi"
+                    ? `Đã cài đặt ${installed.length} automation bảo trì`
+                    : `Installed ${installed.length} maintenance automation(s)`,
+                metadata: { source: "workflow", kind: "automations.install" },
+                delivery: input.delivery,
+                resume: false,
+              })
+              return
             }
 
             if (parsed.kind === "unknown") {
@@ -447,6 +567,7 @@ export const Plugin = define({
             }
 
             if (parsed.kind === "abort") {
+              setSimplifyGuardActive(input.sessionID, false)
               const current = yield* readState(input.sessionID)
               if (!current) {
                 return yield* Effect.fail(
@@ -472,6 +593,7 @@ export const Plugin = define({
             }
 
             const objective = parsed.kind === "maintain" ? parsed.scope : parsed.objective
+            setSimplifyGuardActive(input.sessionID, false)
             const created = createWorkflowState({
               id: crypto.randomUUID(),
               kind: parsed.kind,

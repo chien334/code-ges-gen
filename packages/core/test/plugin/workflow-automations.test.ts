@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Cron, Result, Schema } from "effect"
+import { Agent } from "@codevista/schema/agent"
 import { CreateInput } from "@codevista/schema/automation"
 import {
   MAINTENANCE_PRESETS,
@@ -88,7 +89,7 @@ describe("workflow maintenance automation presets", () => {
       expect(decodedDefault.action.type).toBe("prompt")
       if (decodedDefault.action.type === "prompt") {
         expect(decodedDefault.action.prompt).toBe(preset.buildPrompt("en"))
-        expect(decodedDefault.action.to).toEqual({ subagent: preset.subagent })
+        expect(decodedDefault.action.to).toEqual({ subagent: Agent.ID.make(preset.subagent) })
       }
 
       const viWithTz = buildAutomationCreateInput(preset, { locale: "vi", tz: "Asia/Ho_Chi_Minh" })
@@ -98,7 +99,7 @@ describe("workflow maintenance automation presets", () => {
       expect(decodedVi.trigger).toEqual({ type: "cron", cron: preset.cron, tz: "Asia/Ho_Chi_Minh" })
       if (decodedVi.action.type === "prompt") {
         expect(decodedVi.action.prompt).toBe(preset.buildPrompt("vi"))
-        expect(decodedVi.action.to).toEqual({ subagent: preset.subagent })
+        expect(decodedVi.action.to).toEqual({ subagent: Agent.ID.make(preset.subagent) })
       }
     }
   })

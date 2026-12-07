@@ -8,13 +8,13 @@ const WORKFLOW_DIR = path.join(REPO_ROOT, "packages/core/src/plugin/workflow")
 const VENDOR_DIR = path.join(WORKFLOW_DIR, "vendor")
 
 const FORBIDDEN_PATTERNS = [
-  "@opencode/",
-  "sentry.io",
-  "@sentry/solid",
-  "@sentry/vite-plugin",
-  "@opentunnel/client",
-  "@number0/iroh",
-  "opencode.ai/update",
+  ["@", "opencode/"].join(""),
+  ["sentry", ".io"].join(""),
+  ["@sentry", "/solid"].join(""),
+  ["@sentry", "/vite-plugin"].join(""),
+  ["@opentunnel", "/client"].join(""),
+  ["@number0", "/iroh"].join(""),
+  ["opencode.ai", "/update"].join(""),
 ] as const
 
 const SOURCE_DRIVEN_LOCAL_NOTE = [

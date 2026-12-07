@@ -8,6 +8,7 @@ import {
   WorkflowCommandsPlugin,
   parseWorkflowCommand,
 } from "@codevista/core/plugin/workflow/commands"
+import { WorkflowHooksPlugin } from "@codevista/core/plugin/workflow/hooks"
 import { type WorkflowSettings } from "@codevista/core/plugin/workflow/profiles"
 import {
   WORKFLOW_PIPELINES,
@@ -21,7 +22,9 @@ import {
   resumeWorkflow,
   workflowStorageKey,
 } from "@codevista/core/plugin/workflow/state"
+import { Automation as AutomationSchema } from "@codevista/schema/automation"
 import { Document, Info } from "@codevista/schema/config"
+import { Project } from "@codevista/schema/project"
 import { Session } from "@codevista/schema/session"
 import { SessionInbox } from "@codevista/schema/session-inbox"
 import { SessionMessage } from "@codevista/schema/session-message"
@@ -51,8 +54,32 @@ function makeHarness(command: Command.Interface) {
     readonly description?: string
     readonly resume?: boolean
   }[] = []
+  const createdAutomations: AutomationSchema.CreateInput[] = []
+  const baseHost = host({})
 
   const ctx = host({
+    experimental: {
+      ...baseHost.experimental,
+      automation: {
+        ...baseHost.experimental.automation,
+        create: (input) =>
+          Effect.sync(() => {
+            createdAutomations.push(input)
+            return {
+              id: AutomationSchema.ID.make(`aut_test_${createdAutomations.length}`),
+              name: input.name,
+              projectID: Project.ID.make("test"),
+              directory: "/tmp/test",
+              trigger: { type: "cron", cron: "0 9 * * 1" },
+              tz: "UTC",
+              action: { type: "prompt", prompt: "audit", to: { session: Session.ID.make("ses_wf_test") } },
+              status: "active",
+              runCount: 0,
+              time: { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) },
+            }
+          }),
+      },
+    },
     command: {
       list: () => Effect.die("unused command.list"),
       transform: command.transform,
@@ -97,7 +124,7 @@ function makeHarness(command: Command.Interface) {
     },
   })
 
-  return { ctx, store, prompts, synthetics }
+  return { ctx, store, prompts, synthetics, createdAutomations }
 }
 
 describe("workflow state machine", () => {
@@ -250,6 +277,19 @@ describe("parseWorkflowCommand", () => {
     expect(parseWorkflowCommand("pause waiting on CI")).toEqual({ kind: "pause", reason: "waiting on CI" })
     expect(parseWorkflowCommand("resume")).toEqual({ kind: "resume" })
     expect(parseWorkflowCommand("abort not needed")).toEqual({ kind: "abort", reason: "not needed" })
+    expect(parseWorkflowCommand("automations")).toEqual({ kind: "automations", action: "list" })
+    expect(parseWorkflowCommand("automations list")).toEqual({ kind: "automations", action: "list" })
+    expect(parseWorkflowCommand("automations install weekly-security-audit")).toEqual({
+      kind: "automations",
+      action: "install",
+      target: "weekly-security-audit",
+    })
+    expect(parseWorkflowCommand("automations install all")).toEqual({
+      kind: "automations",
+      action: "install",
+      target: "all",
+    })
+    expect(parseWorkflowCommand("automations install")).toEqual({ kind: "missing_automation_target" })
     expect(parseWorkflowCommand("feature   ")).toEqual({ kind: "missing_objective", subcommand: "feature" })
     expect(parseWorkflowCommand("bugfix")).toEqual({ kind: "missing_objective", subcommand: "bugfix" })
     expect(parseWorkflowCommand("migrate")).toEqual({ kind: "missing_objective", subcommand: "migrate" })
@@ -273,10 +313,13 @@ describe("WorkflowCommandsPlugin.Plugin", () => {
       expect(names.has("workflow")).toBe(true)
 
       const sessionID = Session.ID.make("ses_wf_test")
+      WorkflowHooksPlugin.clearSimplifyGuards()
+      expect(WorkflowHooksPlugin.isSimplifyGuardActive(sessionID)).toBe(false)
       yield* command.execute({
         name: "code-simplify",
         invocation: { sessionID, prompt: { text: "src/app.ts" }, delivery: "steer" },
       })
+      expect(WorkflowHooksPlugin.isSimplifyGuardActive(sessionID)).toBe(true)
       expect(harness.prompts[0]?.text).toContain(".simplifyignore")
       expect(harness.prompts[0]?.text).toContain("Vietnamese")
 
@@ -347,6 +390,38 @@ describe("WorkflowCommandsPlugin.Plugin", () => {
       expect(stored?.readOnly).toBe(true)
       expect(stored?.status).toBe("running")
       expect(harness.prompts.at(-1)?.text).toContain("STRICT READ-ONLY")
+    }),
+  )
+
+  it.effect("lists and installs read-only maintenance cron presets via /workflow automations", () =>
+    Effect.gen(function* () {
+      const command = yield* Command.Service
+      const harness = makeHarness(command)
+      yield* WorkflowCommandsPlugin.Plugin.effect(harness.ctx).pipe(
+        Effect.provide(configLayer({ profile: "full", outputLocale: "en" })),
+      )
+
+      const sessionID = Session.ID.make("ses_wf_auto")
+      yield* command.execute({
+        name: "workflow",
+        invocation: { sessionID, prompt: { text: "automations list" }, delivery: "steer" },
+      })
+
+      const listOutput = harness.synthetics.at(-1)?.text ?? ""
+      expect(listOutput).toContain("weekly-security-audit")
+      expect(listOutput).toContain("weekly-code-hygiene")
+      expect(listOutput).toContain("weekly-test-coverage")
+      expect(listOutput).toContain("monthly-deprecation-check")
+      expect(harness.createdAutomations).toHaveLength(0)
+
+      yield* command.execute({
+        name: "workflow",
+        invocation: { sessionID, prompt: { text: "automations install weekly-security-audit" }, delivery: "steer" },
+      })
+
+      expect(harness.createdAutomations).toHaveLength(1)
+      expect(harness.createdAutomations[0]?.trigger).toEqual({ type: "cron", cron: "0 9 * * 1" })
+      expect(harness.synthetics.at(-1)?.text).toContain("Installed 1 read-only maintenance cron automation")
     }),
   )
 })

@@ -498,11 +498,11 @@ describe("WorkflowHooksPlugin", () => {
       expect(blockedCommit.message).toContain("secret.ts:1 (github-token)")
       expect(blockedCommit.message).not.toContain(stagedSecret)
 
-      // 3. Disabling workflows.hooks.secretScan via Config lets commit check bypass cleanly.
+      // 3. Disabling workflows.secretScan via Config lets commit check bypass cleanly.
       yield* config.setEntries([
         new Document({
           type: "document",
-          info: Object.assign(new Info({}), { workflows: { hooks: { secretScan: false, simplifyIgnore: true } } }),
+          info: Object.assign(new Info({}), { workflows: { secretScan: false, simplifyIgnore: true } }),
         }),
       ])
       const toggledOff = yield* hooks

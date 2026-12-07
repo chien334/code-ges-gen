@@ -2809,6 +2809,16 @@ export type ConfigEntry =
         worktree?: ConfigWorktree
         warming?: boolean | { prompt?: string; interval?: "auto" | (string & {}); duration?: string }
         network?: { allowedHosts?: Array<string> }
+        workflows?: {
+          profile?: "full" | "compact" | "off"
+          approvalMode?: "semi-auto" | "step" | "auto"
+          secretScan?: boolean
+          simplifyIgnore?: boolean
+          sddCache?: boolean
+          outputLocale?: "auto" | "en" | "vi"
+          disabledSkills?: Array<string>
+          disabledAgents?: Array<string>
+        }
         providers?: {
           [x: string]: {
             canonical?: ProviderID

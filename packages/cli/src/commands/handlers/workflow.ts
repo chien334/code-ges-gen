@@ -14,18 +14,10 @@ export interface WorkflowPipelinePreset {
   readonly summaryKey: CliMessageKey
 }
 
-export interface WorkflowCronPreset {
-  readonly id:
-    | "weekly-security-audit"
-    | "weekly-code-hygiene"
-    | "weekly-test-coverage"
-    | "monthly-deprecation-check"
-  readonly schedule: string
-  readonly readOnly: true
-  readonly enabledByDefault: false
-  readonly command: string
-  readonly summaryKey: CliMessageKey
-}
+import {
+  MAINTENANCE_PRESETS,
+  type MaintenancePresetID,
+} from "../../../../core/src/plugin/workflow/automations"
 
 export interface WorkflowPresetsReport {
   readonly pipelines: readonly {
@@ -95,40 +87,26 @@ const PIPELINES: readonly WorkflowPipelinePreset[] = [
   },
 ]
 
-const CRON_PRESETS: readonly WorkflowCronPreset[] = [
-  {
-    id: "weekly-security-audit",
-    schedule: "0 9 * * 1",
-    readOnly: true,
-    enabledByDefault: false,
+const CRON_METADATA: Readonly<
+  Record<MaintenancePresetID, { readonly command: string; readonly summaryKey: CliMessageKey }>
+> = {
+  "weekly-security-audit": {
     command: "/review",
     summaryKey: "cli.workflow.cron.weeklySecurityAudit",
   },
-  {
-    id: "weekly-code-hygiene",
-    schedule: "0 10 * * 1",
-    readOnly: true,
-    enabledByDefault: false,
+  "weekly-code-hygiene": {
     command: "/code-simplify",
     summaryKey: "cli.workflow.cron.weeklyCodeHygiene",
   },
-  {
-    id: "weekly-test-coverage",
-    schedule: "0 11 * * 1",
-    readOnly: true,
-    enabledByDefault: false,
+  "weekly-test-coverage": {
     command: "/test",
     summaryKey: "cli.workflow.cron.weeklyTestCoverage",
   },
-  {
-    id: "monthly-deprecation-check",
-    schedule: "0 9 1 * *",
-    readOnly: true,
-    enabledByDefault: false,
+  "monthly-deprecation-check": {
     command: "/constraints check",
     summaryKey: "cli.workflow.cron.monthlyDeprecationCheck",
   },
-]
+}
 
 export function buildWorkflowPresetsReport(): WorkflowPresetsReport {
   return {
@@ -148,14 +126,17 @@ export function buildWorkflowPresetsReport(): WorkflowPresetsReport {
       name: agent.name,
       description: agent.description,
     })),
-    cronPresets: CRON_PRESETS.map((cron) => ({
-      id: cron.id,
-      schedule: cron.schedule,
-      readOnly: cron.readOnly,
-      enabledByDefault: cron.enabledByDefault,
-      command: cron.command,
-      summary: t(cron.summaryKey),
-    })),
+    cronPresets: MAINTENANCE_PRESETS.map((preset) => {
+      const meta = CRON_METADATA[preset.id]
+      return {
+        id: preset.id,
+        schedule: preset.cron,
+        readOnly: preset.readOnly,
+        enabledByDefault: !preset.defaultEnabled ? false : false,
+        command: meta.command,
+        summary: t(meta.summaryKey),
+      }
+    }),
     configSnippet: {
       workflows: {
         profile: "full",

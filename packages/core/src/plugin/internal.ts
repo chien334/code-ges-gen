@@ -118,6 +118,10 @@ import { ProviderPlugins } from "./provider.js"
 import { DynamicProviderPlugin } from "./provider/dynamic.js"
 import { WebSearchPlugins } from "./websearch/index.js"
 import { SkillPlugin } from "./skill.js"
+import { WorkflowAgentsPlugin } from "./workflow/agents.js"
+import { WorkflowCommandsPlugin } from "./workflow/commands.js"
+import { WorkflowHooksPlugin } from "./workflow/hooks.js"
+import { WorkflowSkillsPlugin } from "./workflow/skills.js"
 import { McpSkillPlugin } from "./mcp-skill.js"
 import { VcsHgPlugin } from "./vcs/hg.js"
 import { ToolInputRepairPlugin } from "./tool-input-repair.js"
@@ -215,6 +219,10 @@ const pre = [
   CommandPlugin.Plugin,
   GoalPlugin.Plugin,
   SkillPlugin.Plugin,
+  WorkflowSkillsPlugin.Plugin,
+  WorkflowAgentsPlugin.Plugin,
+  WorkflowCommandsPlugin.Plugin,
+  WorkflowHooksPlugin.Plugin,
   VcsHgPlugin.Plugin,
   ModelsDevPlugin,
   ...ProviderPlugins,

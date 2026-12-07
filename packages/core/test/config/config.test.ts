@@ -26,7 +26,6 @@ import { Project } from "@codevista/core/project"
 import { Provider } from "@codevista/core/provider"
 import { AbsolutePath } from "@codevista/core/schema"
 import { WellKnown } from "@codevista/core/wellknown"
-import { KV } from "@codevista/core/kv"
 import { ManagedPolicy } from "@codevista/core/managed-policy"
 import { Wildcard } from "@codevista/core/util/wildcard"
 import { Integration } from "@codevista/schema/integration"
@@ -1107,143 +1106,32 @@ describe("Config", () => {
     ),
   )
 
-  it.live("keeps the last resolved wellknown config across failures and restarts while a credential exists", () =>
-    withTempDir((tmp) => {
-      let manifestStatus = 200
-      let configStatus = 200
-      let requests = 0
-      let key: string | undefined = "secret"
-      const server = Bun.serve({
-        port: 0,
-        fetch(request) {
-          const url = new URL(request.url)
-          if (url.pathname === "/.well-known/opencode") {
-            if (manifestStatus !== 200) return new Response("Unavailable", { status: manifestStatus })
-            return Response.json({
-              auth: { command: ["login"], env: "TOKEN" },
-              remote_config: { url: `${url.origin}/config`, headers: { authorization: "Bearer {env:TOKEN}" } },
-            })
-          }
-          requests++
-          if (configStatus !== 200) return new Response("Unavailable", { status: configStatus })
-          return Response.json({
-            config: {
-              enabled_providers: ["remote"],
-              provider: { remote: { npm: "@ai-sdk/openai-compatible", models: { chat: {} } } },
-            },
-          })
-        },
-      })
-      const origin = server.url.origin
-      const integrationID = Integration.ID.make(origin)
-      const credentialNode = makeGlobalNode({
-        service: Credential.Service,
-        layer: Layer.mock(Credential.Service)({
-          list: () =>
-            Effect.succeed(
-              key === undefined
-                ? []
-                : [
-                    new Credential.Info({
-                      id: Credential.ID.create(),
-                      integrationID,
-                      label: "default",
-                      value: Credential.Key.make({ type: "key", key }),
-                    }),
-                  ],
-            ),
-        }),
-        deps: [],
-      })
-      const global = path.join(tmp.path, "global")
-      const project = path.join(tmp.path, "project")
-      const remote = (entries: readonly Entry[]) => ({
-        provider: Config.latest(entries, "providers")?.remote?.package,
-        policies: Config.latest(entries, "policies"),
-      })
-      const loaded = {
-        provider: "aisdk:@ai-sdk/openai-compatible",
-        policies: [
-          { action: "provider.use", resource: "*", effect: "deny" },
-          { action: "provider.use", resource: "remote", effect: "allow" },
-        ],
-      } as const
-      const removed = { provider: undefined, policies: undefined }
-      return Effect.gen(function* () {
+  it.live("keeps wellknown remote discovery disabled in CodeVista local-only mode", () =>
+    withTempDir((tmp) =>
+      Effect.gen(function* () {
+        const global = path.join(tmp.path, "global")
+        const project = path.join(tmp.path, "project")
         yield* Effect.promise(() => fs.mkdir(project, { recursive: true }))
-        const kv = Layer.succeedContext(yield* Layer.build(LayerNode.compile(KV.node)))
-        // Each build is a fresh process sharing one persisted KV store.
-        const instance = () =>
-          AppNodeBuilder.build(LayerNode.group([Config.node, Bus.node, WellKnown.node]), [
-            Config.node.replace(Config.configured({ system: false })),
-            Location.node.replace(
-              Layer.succeed(Location.Service, Location.Service.of(location({ directory: AbsolutePath.make(project) }))),
-            ),
-            Global.node.replace(Global.layerWith({ config: global, home: path.join(global, "home") })),
-            Credential.node.replace(credentialNode),
-            KV.node.replace(kv),
-            Watcher.node.replace(Watcher.testLayer),
-          ])
-        const services = Effect.gen(function* () {
-          const config = yield* Config.Service
-          const bus = yield* Bus.Service
-          // Each reload also rewrites a local file so Config publishes an update to wait on.
-          const reload = Effect.fnUntraced(function* (shell: string, trigger: Effect.Effect<unknown, Error>) {
-            const updated = yield* bus
-              .subscribe(Event.Updated)
-              .pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped({ startImmediately: true }))
-            yield* Effect.promise(() => fs.writeFile(path.join(project, "codevista.json"), JSON.stringify({ shell })))
-            yield* trigger
-            yield* Fiber.join(updated)
-            return remote(yield* config.entries())
-          })
-          const switched = bus.publish(
-            Credential.Event.Switched,
-            { credentialID: Credential.ID.create(), integrationID },
-            { global: true },
-          )
-          return { config, bus, wellknown: yield* WellKnown.Service, reload, switched }
-        })
+        const layer = AppNodeBuilder.build(LayerNode.group([Config.node, Bus.node, WellKnown.node]), [
+          Config.node.replace(Config.configured({ system: false })),
+          Location.node.replace(
+            Layer.succeed(Location.Service, Location.Service.of(location({ directory: AbsolutePath.make(project) }))),
+          ),
+          Global.node.replace(Global.layerWith({ config: global, home: path.join(global, "home") })),
+          Credential.node.replace(emptyCredentialNode),
+          Watcher.node.replace(Watcher.testLayer),
+        ])
 
         yield* Effect.gen(function* () {
-          const warm = yield* services
-          expect(yield* warm.reload("initial", warm.wellknown.add(origin))).toEqual(loaded)
-
-          configStatus = 503
-          const before = requests
-          expect(yield* warm.reload("unavailable", warm.switched)).toEqual(loaded)
-          expect(requests).toBeGreaterThan(before)
-
-          key = undefined
-          expect(yield* warm.reload("logged-out", warm.switched)).toEqual(removed)
-
-          // Logging out drops the saved config, so logging back in while the remote is down supplies nothing.
-          key = "secret"
-          expect(yield* warm.reload("logged-in-unavailable", warm.switched)).toEqual(removed)
-          configStatus = 200
-          expect(yield* warm.reload("logged-in", warm.switched)).toEqual(loaded)
-          configStatus = 503
-
-          manifestStatus = 503
-          const updated = yield* warm.bus
-            .subscribe(WellKnown.Event.Updated)
-            .pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped({ startImmediately: true }))
-          expect(yield* warm.wellknown.refresh()).toBe(false)
-          yield* Effect.sleep("50 millis")
-          expect(updated.pollUnsafe()).toBeUndefined()
-        }).pipe(Effect.scoped, Effect.provide(instance()))
-
-        yield* Effect.gen(function* () {
-          const cold = yield* services
-          expect(remote(yield* cold.config.entries())).toEqual(loaded)
-          // The wellknown plugin loads these entries at startup and dies if they fail.
-          expect(yield* cold.wellknown.entries()).toHaveLength(1)
-          expect(yield* cold.reload("removed", cold.wellknown.remove(origin))).toEqual(removed)
-          manifestStatus = 200
-          expect(yield* cold.reload("re-added", cold.wellknown.add(origin))).toEqual(removed)
-        }).pipe(Effect.scoped, Effect.provide(instance()))
-      }).pipe(Effect.ensuring(Effect.promise(() => server.stop(true))))
-    }),
+          const wellknown = yield* WellKnown.Service
+          const err = yield* wellknown.add("https://example.invalid").pipe(Effect.flip)
+          expect(err.message).toContain("disabled in CodeVista local-only mode")
+          expect(yield* wellknown.entries()).toEqual([])
+          expect(wellknown.snapshot()).toEqual([])
+          expect(yield* wellknown.refresh()).toBe(false)
+        }).pipe(Effect.scoped, Effect.provide(layer))
+      }),
+    ),
   )
 
   it.live("logs redacted source-aware diagnostics for every config source", () => {
