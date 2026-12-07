@@ -1,14 +1,23 @@
 import { expect } from "bun:test"
 import { Effect, Schema } from "effect"
-import { ai, Message, ToolCallPart, ToolDefinition, ToolNamespace } from "../../src/effect.js"
-import { compileRequest } from "../../src/route/client.js"
-import { OpenAI } from "../../src/providers/openai.js"
-import { Azure } from "../../src/providers/azure.js"
-import { XAI } from "../../src/providers/xai.js"
+import { ai, Message } from "../../src/effect.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
+import { openAIDefaultOptions, type OpenAIOptionsInput } from "../../src/providers/openai-options.js"
 import { testEffect } from "../lib/effect.js"
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
 import { generateResponse } from "../lib/response.js"
+
+const responsesProvider = (id: string) =>
+  Provider.make({
+    id,
+    baseURL: "https://api.openai.com/v1",
+    auth: Provider.apiKey("OPENAI_API_KEY"),
+    apis: { language: OpenAIResponses.api.with<OpenAIOptionsInput>({}) },
+  })({ apiKey: "test" })
+const openai = responsesProvider("openai")
+const other = responsesProvider("other")
 
 const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "opaque" }
 const response = sseEvents(
@@ -19,10 +28,7 @@ const response = sseEvents(
   },
 )
 
-for (const model of [
-  OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"),
-  Azure.azure({ apiKey: "test", resourceName: "test" }).model("deployment"),
-]) {
+for (const model of [openai.model("gpt-5.3-codex")]) {
   testEffect(
     dynamicResponse(({ text, respond }) =>
       Effect.sync(() => {
@@ -38,7 +44,7 @@ for (const model of [
       const request = ai.request({
         model,
         prompt: "hello",
-        native: { contextManagement: [{ type: "compaction", compactThreshold: 100000 }] },
+        native: { ...openAIDefaultOptions(model.id), contextManagement: [{ type: "compaction", compactThreshold: 100000 }] },
       })
       const first = yield* generateResponse(request)
       expect(first.message.content).toHaveLength(1)
@@ -50,7 +56,7 @@ for (const model of [
       const rejected = yield* ai
         .generate({
           ...request,
-          model: XAI.xai({ apiKey: "test" }).model("grok-4.6"),
+          model: other.model("other-model"),
           native: {},
           messages: [message],
         })
@@ -65,7 +71,7 @@ testEffect(fixedResponse(sseEvents({ type: "response.completed", response: { out
   () =>
     Effect.gen(function* () {
       const result = yield* generateResponse(
-        ai.request({ model: OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"), prompt: "hello" }),
+        ai.request({ model: openai.model("gpt-5.3-codex"), prompt: "hello" }),
       )
       expect(result.message.content).toHaveLength(1)
       expect(result.message.content[0]?.type).toBe("compaction")
@@ -77,7 +83,7 @@ testEffect(
 ).effect("rejects incomplete compaction payloads without publishing a checkpoint", () =>
   Effect.gen(function* () {
     const error = yield* ai
-      .generate(ai.request({ model: OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"), prompt: "hello" }))
+      .generate(ai.request({ model: openai.model("gpt-5.3-codex"), prompt: "hello" }))
       .pipe(Effect.flip)
     expect(error.reason._tag).toBe("InvalidProviderOutput")
     expect(error.reason.body).toContain("cmp_bad")
@@ -106,7 +112,7 @@ for (const completed of [false, true]) {
   ).effect(completed ? "keeps streamed checkpoints before later text" : "rejects order-unsafe terminal recovery", () =>
     Effect.gen(function* () {
       const request = ai.request({
-        model: OpenAI.openai({ apiKey: "test" }).model("fixture"),
+        model: openai.model("fixture"),
         prompt: "hello",
       })
       if (completed) {
@@ -133,53 +139,12 @@ testEffect(
 ).effect("mints an id for terminal checkpoints that omit one", () =>
   Effect.gen(function* () {
     const response = yield* generateResponse(
-      ai.request({ model: OpenAI.openai({ apiKey: "test" }).model("fixture"), prompt: "hello" }),
+      ai.request({ model: openai.model("fixture"), prompt: "hello" }),
     )
     const part = response.message.content[0]
     expect(part?.type).toBe("compaction")
     if (part?.type !== "compaction") return
     expect(part.id).toMatch(/^cmp_[0-9a-f]{32}$/)
     expect(part.encrypted).toBe("opaque")
-  }),
-)
-
-// /compact must send the same history and tools as the steps before it, so it reads the prefix they cached.
-const flatRequest = ai.request({
-  model: XAI.xai({ apiKey: "test" }).model("grok-4.6"),
-  tools: [
-    ToolNamespace.make({
-      name: "crm",
-      description: "CRM tools",
-      tools: [ToolDefinition.make({ name: "lookup", description: "Look up", inputSchema: {} })],
-    }),
-  ],
-  messages: [
-    Message.user("Look up Ada"),
-    Message.assistant(ToolCallPart.make({ id: "call_1", name: "lookup", namespace: "crm", input: {} })),
-    Message.tool({ id: "call_1", name: "lookup", namespace: "crm", result: { output: "found" } }),
-  ],
-})
-const names = (body: {
-  input: ReadonlyArray<Record<string, unknown>>
-  tools?: ReadonlyArray<Record<string, unknown>>
-}) => ({
-  calls: body.input.flatMap((item) => (item.type === "function_call" ? [item.name] : [])),
-  tools: (body.tools ?? []).map((tool) => tool.name),
-})
-const compactBodies: Array<{ input: ReadonlyArray<Record<string, unknown>> }> = []
-
-testEffect(
-  dynamicResponse(({ text, respond }) =>
-    Effect.sync(() => {
-      compactBodies.push(JSON.parse(text))
-      return respond(JSON.stringify({ object: "response.compaction", output: [checkpoint] }))
-    }),
-  ),
-).effect("xAI compaction sends namespaced tools and past calls under the names every step uses", () =>
-  Effect.gen(function* () {
-    const step = names((yield* compileRequest(flatRequest)).body as Parameters<typeof names>[0])
-    expect(step).toEqual({ calls: ["crm_lookup"], tools: ["crm_lookup"] })
-    yield* ai.compact(flatRequest, { mechanism: "endpoint" })
-    expect(names(compactBodies[0] as Parameters<typeof names>[0])).toEqual(step)
   }),
 )

@@ -7,8 +7,9 @@ import { ai, LanguageModel, StreamEvent, Message } from "../src/effect.js"
 import * as OpenAIChat from "../src/protocols/openai-chat.js"
 import { Auth } from "../src/route/auth.js"
 import { compileRequest } from "../src/route/client.js"
-import { Anthropic } from "../src/providers/anthropic.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
+import { OpenAICompatibleResponses } from "../src/providers/openai-compatible-responses.js"
 import { toDefinitions, tool } from "../src/tool.js"
 import { TestLLM } from "../src/testing.js"
 import { it, testEffect } from "./lib/effect.js"
@@ -354,9 +355,16 @@ describe("schema on ai.stream and ai.loop", () => {
       const messages = [Message.user("Pick a city."), answer.message, Message.user("Why that one?")]
 
       for (const target of [
-        OpenAI.openai({ apiKey: "test" }).model("gpt-4o-mini", { api: "chat-completions" }),
-        OpenAI.openai({ apiKey: "test" }).model("gpt-5"),
-        Anthropic.anthropic({ apiKey: "test" }).model("claude-sonnet-4-5"),
+        OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1", apiKey: "test" }).model(
+          "gpt-4o-mini",
+        ),
+        OpenAICompatibleResponses.openaiCompatibleResponses({
+          baseURL: "http://localhost:11434/v1",
+          apiKey: "test",
+        }).model("gpt-5"),
+        AnthropicCompatible.anthropicCompatible({ baseURL: "http://localhost:8080/v1", apiKey: "test" }).model(
+          "claude-sonnet-4-5",
+        ),
       ]) {
         const body = encodeJson((yield* compileRequest(ai.request({ model: target, messages }))).body)
         expect(body).not.toContain("generate_object")

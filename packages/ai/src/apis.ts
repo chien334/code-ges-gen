@@ -1,10 +1,5 @@
 import type { Api } from "./api.js"
 import { AnthropicMessages } from "./protocols/anthropic-messages.js"
-import { BedrockConverse } from "./protocols/bedrock-converse.js"
-import { CohereChat } from "./protocols/cohere-chat.js"
-import { Gemini } from "./protocols/gemini.js"
-import { GoogleInteractions } from "./protocols/google-interactions.js"
-import { MistralChat } from "./protocols/mistral-chat.js"
 import { OpenAIChat } from "./protocols/openai-chat.js"
 import { OpenAIEmbeddings } from "./protocols/openai-embeddings.js"
 import { OpenAIImages } from "./protocols/openai-images.js"
@@ -17,11 +12,6 @@ const chatCompletions: Api.Public<typeof OpenAIChat.api> = OpenAIChat.api
 const responses: Api.Public<typeof OpenAIResponses.api> = OpenAIResponses.api
 const openResponses: Api.Public<typeof OpenResponses.api> = OpenResponses.api
 const messages: Api.Public<typeof AnthropicMessages.api> = AnthropicMessages.api
-const gemini: Api.Public<typeof Gemini.api> = Gemini.api
-const interactions: Api.Public<typeof GoogleInteractions.api> = GoogleInteractions.api
-const converse: Api.Public<typeof BedrockConverse.api> = BedrockConverse.api
-const cohereChat: Api.Public<typeof CohereChat.api> = CohereChat.api
-const mistralChat: Api.Public<typeof MistralChat.api> = MistralChat.api
 const openAIImages: Api.Public<typeof OpenAIImages.api> = OpenAIImages.api
 const openAIEmbeddings: Api.Public<typeof OpenAIEmbeddings.api> = OpenAIEmbeddings.api
 const systemOne: Api.Public<typeof SystemOne.api> = SystemOne.api
@@ -35,11 +25,6 @@ export {
   responses as Responses,
   openResponses as OpenResponses,
   messages as Messages,
-  gemini as Gemini,
-  interactions as Interactions,
-  converse as Converse,
-  cohereChat as CohereChat,
-  mistralChat as MistralChat,
   openAIImages as OpenAIImages,
   openAIEmbeddings as OpenAIEmbeddings,
   systemOne as SystemOne,

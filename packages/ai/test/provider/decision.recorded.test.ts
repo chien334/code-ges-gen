@@ -1,15 +1,8 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { ai, type DecisionModel, type DecisionOptions } from "../../src/effect.js"
-import { Baseten } from "../../src/providers/baseten.js"
-import { CloudflareAIGateway } from "../../src/providers/cloudflare-ai-gateway.js"
-import { CloudflareWorkersAI } from "../../src/providers/cloudflare-workers-ai.js"
-import { DigitalOcean } from "../../src/providers/digitalocean.js"
-import { Google } from "../../src/providers/google.js"
-import { OpenAI } from "../../src/providers/openai.js"
-import { OpenCode } from "../../src/providers/opencode.js"
-import { OpenRouter } from "../../src/providers/openrouter.js"
-import { TypeSafeAI } from "../../src/providers/typesafe-ai.js"
+import * as Provider from "../../src/provider.js"
+import * as OpenAIDecisions from "../../src/protocols/openai-decisions.js"
 import { recordedTests } from "../recorded-test.js"
 
 const questions = [
@@ -38,30 +31,6 @@ const questions = [
 
 const ticket = "I was charged twice for the same invoice. Please refund the duplicate payment today."
 
-const typesafe = recordedTests({
-  prefix: "typesafe-decision",
-  provider: "typesafe-ai",
-  protocol: "system-one",
-  requires: ["TYPESAFE_API_KEY"],
-  metadata: { model: "jev-latest" },
-})
-
-const opencode = recordedTests({
-  prefix: "opencode-decision",
-  provider: "opencode",
-  protocol: "system-one",
-  requires: ["CODEVISTA_API_KEY"],
-  metadata: { model: "jev-1.13-free" },
-})
-
-const openrouter = recordedTests({
-  prefix: "openrouter-decision",
-  provider: "openrouter",
-  protocol: "system-one",
-  requires: ["OPENROUTER_API_KEY"],
-  metadata: { model: "typesafe/jev-1.13" },
-})
-
 const openai = recordedTests({
   prefix: "openai-decision",
   provider: "openai",
@@ -70,80 +39,17 @@ const openai = recordedTests({
   metadata: { model: "gpt-6-luna" },
 })
 
-const google = recordedTests({
-  prefix: "google-decision",
-  provider: "google",
-  protocol: "google-decisions",
-  requires: ["GOOGLE_API_KEY"],
-  metadata: { model: "gemini-decision-1" },
-})
-
-const cloudflareOptions = {
-  redact: { url: (url: string) => url.replace(/\/client\/v4\/accounts\/[^/]+\//, "/client/v4/accounts/{account}/") },
-}
-
-const cloudflareWorkersAI = recordedTests({
-  prefix: "cloudflare-workers-ai-decision",
-  provider: "cloudflare-workers-ai",
-  protocol: "system-one",
-  requires: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_KEY"],
-  metadata: { model: "@cf/cloudflare/clef" },
-  options: cloudflareOptions,
-})
-
-const cloudflareAIGateway = recordedTests({
-  prefix: "cloudflare-ai-gateway-decision",
-  provider: "cloudflare-ai-gateway",
-  protocol: "system-one",
-  requires: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"],
-  metadata: { model: "typesafe/jev" },
-  options: cloudflareOptions,
-})
-
-const baseten = recordedTests({
-  prefix: "baseten-decision",
-  provider: "baseten",
-  protocol: "system-one",
-  requires: ["BASETEN_API_KEY"],
-  metadata: { model: "decision-models/baseten-elephant-9b-latest" },
-})
-
-const digitalocean = recordedTests({
-  prefix: "digitalocean-decision",
-  provider: "digitalocean",
-  protocol: "system-one",
-  requires: ["DIGITALOCEAN_API_KEY"],
-  metadata: { model: "typesafe-jev-1.13.0" },
+const openaiProvider = Provider.make({
+  id: "openai",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  baseURL: "https://api.openai.com/v1",
+  apis: { decision: OpenAIDecisions.api },
 })
 
 describe("Decision recorded", () => {
-  typesafe.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      TypeSafeAI.typesafeAI({ apiKey: process.env.TYPESAFE_API_KEY ?? "fixture" }).model("jev-latest", {
-        api: "system-one",
-      }),
-    ),
-  )
-
-  opencode.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      OpenCode.opencode({ apiKey: process.env.CODEVISTA_API_KEY ?? "fixture" }).model("jev-1.13-free", {
-        api: "system-one",
-      }),
-    ),
-  )
-
-  openrouter.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      OpenRouter.openrouter({ apiKey: process.env.OPENROUTER_API_KEY ?? "fixture" }).model("typesafe/jev-1.13", {
-        api: "system-one",
-      }),
-    ),
-  )
-
   openai.effect("decides choice score and predicate questions about JSON state", () =>
     assertDecision(
-      OpenAI.openai({ apiKey: process.env.OPENAI_API_KEY ?? "fixture" }).model("gpt-6-luna", {
+      openaiProvider({ apiKey: process.env.OPENAI_API_KEY ?? "fixture" }).model("gpt-6-luna", {
         api: "openai-decisions",
       }),
       {
@@ -155,57 +61,6 @@ describe("Decision recorded", () => {
         expect(response.providerMetadata?.openai).toMatchObject({ model: "gpt-6-luna", usage: { input_tokens: 430 } })
         expect(response.usage?.outputTokens).toBe(0)
       }),
-    ),
-  )
-
-  google.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      Google.google({ apiKey: process.env.GOOGLE_API_KEY ?? "fixture" }).model("gemini-decision-1", {
-        api: "google-decisions",
-      }),
-    ).pipe(
-      Effect.map((response) => {
-        expect(response.usage?.outputTokens).toBe(0)
-        expect(response.providerMetadata?.google?.usage).toMatchObject({ input_tokens_by_modality: expect.any(Array) })
-      }),
-    ),
-  )
-
-  cloudflareWorkersAI.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      CloudflareWorkersAI.cloudflareWorkersAI({
-        accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "fixture-account",
-        apiKey: process.env.CLOUDFLARE_API_KEY ?? "fixture",
-      }).model("@cf/cloudflare/clef", { api: "cloudflare-run-decisions" }),
-    ),
-  )
-
-  cloudflareAIGateway.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      CloudflareAIGateway.cloudflareAIGateway({
-        accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "fixture-account",
-        gatewayApiKey: process.env.CLOUDFLARE_API_TOKEN ?? "fixture",
-      }).model("typesafe/jev", { api: "cloudflare-run-decisions" }),
-    ),
-  )
-
-  baseten.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      Baseten.baseten({ apiKey: process.env.BASETEN_API_KEY ?? "fixture" }).model(
-        "decision-models/baseten-elephant-9b-latest",
-        { api: "baseten-system-one" },
-      ),
-    ),
-  )
-
-  digitalocean.effect("decides choice score and predicate questions", () =>
-    assertDecision(
-      DigitalOcean.digitalocean({ apiKey: process.env.DIGITALOCEAN_API_KEY ?? "fixture" }).model(
-        "typesafe-jev-1.13.0",
-        {
-          api: "system-one",
-        },
-      ),
     ),
   )
 })

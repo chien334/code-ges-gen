@@ -13,12 +13,20 @@ import {
   ProviderID,
   RateLimitError,
 } from "../src/effect.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { XAI } from "../src/providers/xai.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
+import { OpenAIResponses } from "../src/protocols/openai-responses.js"
+import { Provider } from "../src/provider.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { TestAI, TestLLM } from "../src/testing.js"
 import { Cause, Effect, Exit, Fiber, Latch, Stream } from "effect"
 import { testEffect } from "./lib/effect.js"
+
+const responsesProvider = Provider.make({
+  id: "openai",
+  baseURL: "http://localhost:8080/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})
 
 const request = ai.request({
   model: LanguageModel.make({ id: "fictional-model", provider: "fixture", api: OpenAIChat.api }),
@@ -30,7 +38,7 @@ describe("TestLLM first-class client", () => {
   it.effect("returns scripted checkpoints only for trigger compaction", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
-      const request = ai.request({ model: OpenAI.openai().model("fixture"), prompt: "hello" })
+      const request = ai.request({ model: responsesProvider().model("fixture"), prompt: "hello" })
       const checkpoint = new CompactionCheckpointResponse({
         checkpoint: { type: "compaction", provider: ProviderID.make("openai"), encrypted: "opaque" },
         responseID: "resp_fixture",
@@ -56,7 +64,7 @@ describe("TestLLM first-class client", () => {
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
       const request = ai.request({
-        model: OpenAI.openai({ apiKey: "test" }).model("fixture"),
+        model: responsesProvider({ apiKey: "test" }).model("fixture"),
         prompt: "hello",
       })
       yield* client.push(TestLLM.stop(), new CompactionResponse({ replacement: [] }))
@@ -73,7 +81,7 @@ describe("TestLLM first-class client", () => {
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
       const request = ai.request({
-        model: OpenAI.openai({ apiKey: "test" }).model("fixture"),
+        model: responsesProvider({ apiKey: "test" }).model("fixture"),
         prompt: "hello",
       })
       const compacted = new CompactionResponse({
@@ -385,14 +393,16 @@ describe("TestAI", () => {
         defect(
           yield* Effect.exit(
             AI.Service.use((client) =>
-              client.video.status(
-                XAI.xai({ apiKey: "fixture" }).model("grok-imagine-video-1.5", { api: "xai-video" }),
+              client.image.status(
+                OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:8080/v1", apiKey: "fixture" }).image(
+                  "gpt-image-2",
+                ),
                 "id",
               ),
             ),
           ),
         ),
-      ).toContain("AI.video.status is not implemented in this test")
+      ).toContain("AI.image.status is not implemented in this test")
     }).pipe(Effect.provide(TestAI.layer({ stream: () => Stream.fromIterable(TestLLM.text("mocked", "text-1")) }))),
   )
 })

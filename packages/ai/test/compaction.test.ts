@@ -9,14 +9,27 @@ import {
   ProviderID,
 } from "../src/schema/index.js"
 import { ai, LanguageModel } from "../src/effect.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { Anthropic } from "../src/providers/anthropic.js"
+import { OpenAIResponses } from "../src/protocols/openai-responses.js"
+import { Provider } from "../src/provider.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
 import { testEffect } from "./lib/effect.js"
 import { fixedResponse } from "./lib/http.js"
 
+const responsesProvider = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.test/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})
+const anthropicProvider = AnthropicCompatible.anthropicCompatible({
+  provider: "anthropic",
+  baseURL: "https://api.anthropic.test/v1",
+  apiKey: "test",
+})
+
 test("runtime capability checks follow model and route updates", () => {
-  const supported = OpenAI.openai({ apiKey: "test" }).model("fixture")
-  const unsupported = Anthropic.anthropic({ apiKey: "test" }).model("fixture")
+  const supported = responsesProvider({ apiKey: "test" }).model("fixture")
+  const unsupported = anthropicProvider.model("fixture")
   const request = ai.request({ model: supported, prompt: "hello" })
   expect(ai.canCompact(request)).toBe(true)
   expect(ai.canCompact({ ...request, messages: [] })).toBe(true)
@@ -96,7 +109,7 @@ testEffect(fixedResponse("")).effect(
   () =>
     Effect.gen(function* () {
       const request = ai.request({
-        model: Anthropic.anthropic({ apiKey: "test" }).model("fixture"),
+        model: anthropicProvider.model("fixture"),
         prompt: "hello",
       })
       expect(ai.canCompact(request)).toBe(false)

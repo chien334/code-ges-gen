@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test"
 import { Effect, Layer, Schema } from "effect"
 import type { HttpClientResponse } from "effect/http"
 import { AI, ai, ImageModel, ImageResponse, Media, type ImageRequest } from "../src/effect.js"
-import { Google } from "../src/providers/google.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { Auth } from "../src/route/auth.js"
 import { MediaProtocol } from "../src/route/media-protocol.js"
 import { it } from "./lib/effect.js"
@@ -174,7 +174,10 @@ describe("ai.image.start / status / result / cancel", () => {
 
   it.effect("every job call fails with UnsupportedOperation on an inline route before sending", () =>
     Effect.gen(function* () {
-      const inline = Google.google({ apiKey: "test" }).model("gemini-3.1-flash-image", { api: "google-images" })
+      const inline = OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:8080/v1", apiKey: "test" }).model(
+        "gpt-image-2",
+        { api: "openai-images" },
+      )
       const errors = yield* Effect.all(
         [
           ai.image.start({ model: inline, prompt: "A lighthouse" }),

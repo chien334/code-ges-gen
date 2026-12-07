@@ -6,17 +6,15 @@ import {
   LanguageModel,
   type LLMRequest,
 } from "../../src/effect.js"
-import { Anthropic } from "../../src/providers/anthropic.js"
-import { Azure } from "../../src/providers/azure.js"
-import { AmazonBedrock } from "../../src/providers/amazon-bedrock.js"
-import { OpenAI } from "../../src/providers/openai.js"
+import { Api } from "../../src/api.js"
+import { OpenAIChat } from "../../src/protocols/openai-chat.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
+import { AnthropicCompatible } from "../../src/providers/anthropic-compatible.js"
 import { OpenAICompatibleResponses } from "../../src/providers/openai-compatible-responses.js"
-import { XAI } from "../../src/providers/xai.js"
 import { Service } from "../../src/ai.js"
 import { AI } from "../../src/index.js"
 import type { WebSocketChannelExecutor } from "../../src/route/transport/index.js"
-import { Api } from "../../src/api.js"
-import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
 
 declare const webSocket: WebSocketChannelExecutor
 const responses = {
@@ -26,7 +24,27 @@ const responses = {
   path: OpenAIResponses.PATH,
   transport: OpenAIResponses.transport,
 } as const
-const model = OpenAI.openai().model("fixture")
+const responsesProvider = Provider.make({
+  id: "responses-local",
+  baseURL: "http://localhost:8080/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: {
+    language: OpenAIResponses.api,
+    chat: OpenAIChat.api,
+  },
+})
+const endpointOnlyProvider = Provider.make({
+  id: "endpoint-only",
+  baseURL: "http://localhost:8080/v1",
+  auth: Provider.apiKey("API_KEY"),
+  apis: {
+    language: Api.http({ ...responses, compact: { endpoint: OpenAIResponses.api.compact.endpoint } }),
+  },
+})
+
+const responsesModelEntry = Provider.entrypoint(responsesProvider)
+const endpointOnlyEntry = Provider.entrypoint(endpointOnlyProvider)
+const model = responsesProvider().model("fixture")
 const request = ai.request({ model, prompt: "hello" })
 ai.compact(request, { mechanism: "endpoint" }).pipe(Effect.map((result) => result satisfies CompactionResponse))
 ai.compact(request, { mechanism: "trigger", webSocket }).pipe(
@@ -47,8 +65,8 @@ ai.compact(request, { mechanism: "other" })
 
 for (const selected of [
   model,
-  OpenAI.model("fixture", {}),
-  LanguageModel.make({ id: "fixture", provider: "openai", api: model.api.with({ baseURL: "https://fixture.test" }) }),
+  responsesModelEntry("fixture", {}),
+  LanguageModel.make({ id: "fixture", provider: "responses-local", api: model.api.with({ baseURL: "https://fixture.test" }) }),
   LanguageModel.make(LanguageModel.input(model)),
   LanguageModel.update(model, { options: { maxTokens: 100 } }),
 ]) {
@@ -57,51 +75,34 @@ for (const selected of [
 ai.compact({ ...request }, { mechanism: "trigger" })
 ai.compact({ ...request, messages: [] }, { mechanism: "trigger" })
 
-const azure = Azure.azure({ resourceName: "fixture" }).model("fixture")
-const xai = XAI.xai().model("fixture", { api: "responses" })
-// @ts-expect-error Azure must not inherit OpenAI's trigger operation.
-ai.compact(ai.request({ model: azure, prompt: "Hello" }), { mechanism: "trigger" })
-ai.compact(ai.request({ model: Azure.model("fixture", { resourceName: "fixture" }), prompt: "Hello" }), {
-  // @ts-expect-error Azure's package entrypoint must preserve its narrower capability.
+const endpointOnly = endpointOnlyProvider().model("fixture")
+// @ts-expect-error Endpoint-only support must not inherit trigger operation.
+ai.compact(ai.request({ model: endpointOnly, prompt: "Hello" }), { mechanism: "trigger" })
+ai.compact(ai.request({ model: endpointOnlyEntry("fixture", {}), prompt: "Hello" }), {
+  // @ts-expect-error Package entrypoint must preserve narrower capability.
   mechanism: "trigger",
 })
-// @ts-expect-error xAI endpoint support does not imply trigger support.
-ai.compact(ai.request({ model: xai, prompt: "Hello" }), { mechanism: "trigger" })
-// @ts-expect-error xAI's package entrypoint must preserve its narrower capability.
-ai.compact(ai.request({ model: XAI.model("fixture", {}), prompt: "Hello" }), { mechanism: "trigger" })
 
 const unsupported = {
-  bedrock: ai.request({ model: AmazonBedrock.amazonBedrock().model("fixture"), prompt: "Hello" }),
-  mantle: ai.request({ model: AmazonBedrock.amazonBedrock().model("fixture", { api: "responses" }), prompt: "Hello" }),
-  anthropic: ai.request({ model: Anthropic.anthropic().model("fixture"), prompt: "Hello" }),
-  openai: ai.request({ model: OpenAI.openai().model("fixture", { api: "chat-completions" }), prompt: "Hello" }),
-  azure: ai.request({
-    model: Azure.azure({ resourceName: "fixture" }).model("fixture", { api: "chat-completions" }),
+  anthropic: ai.request({
+    model: AnthropicCompatible.anthropicCompatible({ baseURL: "https://example.com" }).model("fixture"),
     prompt: "Hello",
   }),
-  xai: ai.request({ model: XAI.xai().model("fixture", { api: "chat-completions" }), prompt: "Hello" }),
+  chat: ai.request({ model: responsesProvider().model("fixture", { api: "chat-completions" }), prompt: "Hello" }),
   compatible: ai.request({
     model: OpenAICompatibleResponses.openaiCompatibleResponses({ baseURL: "https://example.com" }).model("fixture"),
     prompt: "Hello",
   }),
 }
-// @ts-expect-error Bedrock does not expose trigger compaction.
-ai.compact(unsupported.bedrock, { mechanism: "trigger" })
-// @ts-expect-error Mantle must not inherit trigger support from OpenAI's protocol.
-ai.compact(unsupported.mantle, { mechanism: "trigger" })
 // @ts-expect-error Anthropic does not expose trigger compaction.
 ai.compact(unsupported.anthropic, { mechanism: "trigger" })
-// @ts-expect-error OpenAI Chat does not expose trigger compaction.
-ai.compact(unsupported.openai, { mechanism: "trigger" })
-// @ts-expect-error Azure Chat does not expose trigger compaction.
-ai.compact(unsupported.azure, { mechanism: "trigger" })
-// @ts-expect-error xAI Chat does not expose trigger compaction.
-ai.compact(unsupported.xai, { mechanism: "trigger" })
+// @ts-expect-error Chat Completions does not expose trigger compaction.
+ai.compact(unsupported.chat, { mechanism: "trigger" })
 // @ts-expect-error Generic protocol compatibility does not grant trigger support.
 ai.compact(unsupported.compatible, { mechanism: "trigger" })
 // @ts-expect-error Changing the model replaces its capability.
-ai.compact({ ...request, model: azure }, { mechanism: "trigger" })
-ai.compact(ai.request({ model: LanguageModel.update(model, { api: azure.api }), prompt: "Hello" }), {
+ai.compact({ ...request, model: endpointOnly }, { mechanism: "trigger" })
+ai.compact(ai.request({ model: LanguageModel.update(model, { api: endpointOnly.api }), prompt: "Hello" }), {
   // @ts-expect-error Changing the API replaces its capability.
   mechanism: "trigger",
 })
@@ -109,8 +110,8 @@ ai.compact(
   ai.request({
     model: LanguageModel.make({
       id: "fixture",
-      provider: "openai",
-      api: Api.http({ ...responses, compact: { endpoint: Api.record(model.api).compact.endpoint } }),
+      provider: "responses-local",
+      api: Api.http({ ...responses, compact: { endpoint: OpenAIResponses.api.compact.endpoint } }),
     }),
     prompt: "Hello",
   }),
@@ -121,7 +122,7 @@ ai.compact(
 declare const dynamic: LLMRequest
 declare const patch: Partial<LLMRequest>
 const withoutOperations = ai.request({
-  model: LanguageModel.make({ id: "fixture", provider: "openai", api: Api.http(responses) }),
+  model: LanguageModel.make({ id: "fixture", provider: "responses-local", api: Api.http(responses) }),
   prompt: "Hello",
 })
 // @ts-expect-error An API without operations has no trigger support.
@@ -150,10 +151,10 @@ void client.compact(request, { mechanism: "trigger", signal: AbortSignal.timeout
 })
 // @ts-expect-error The Promise API takes no Effect-typed WebSocket executor.
 void client.compact(request, { mechanism: "trigger", webSocket })
-// @ts-expect-error Azure must not inherit OpenAI's trigger operation.
-void client.compact(ai.request({ model: azure, prompt: "Hello" }), { mechanism: "trigger" })
-// @ts-expect-error OpenAI Chat does not expose explicit compaction.
-void client.compact(unsupported.openai)
+// @ts-expect-error Endpoint-only API must not inherit trigger operation.
+void client.compact(ai.request({ model: endpointOnly, prompt: "Hello" }), { mechanism: "trigger" })
+// @ts-expect-error Chat Completions does not expose explicit compaction.
+void client.compact(unsupported.chat)
 // @ts-expect-error Dynamic models must be narrowed.
 void client.compact(dynamic)
 if (ai.canCompact(dynamic, { mechanism: "trigger" })) void client.compact(dynamic, { mechanism: "trigger" })

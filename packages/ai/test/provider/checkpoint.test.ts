@@ -1,15 +1,38 @@
 import { expect } from "bun:test"
 import { Effect, Stream } from "effect"
 import { AI, ai } from "../../src/effect.js"
-import { Azure } from "../../src/providers/azure.js"
-import { OpenAI } from "../../src/providers/openai.js"
+import { Api } from "../../src/api.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
 import { testEffect } from "../lib/effect.js"
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
 
+const responsesProvider = Provider.make({
+  id: "openai",
+  baseURL: "http://localhost:8080/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})
+const endpointOnlyProvider = Provider.make({
+  id: "endpoint-only",
+  baseURL: "http://localhost:8080/v1",
+  auth: Provider.apiKey("API_KEY"),
+  apis: {
+    language: Api.http({
+      name: "responses",
+      kind: "language",
+      protocol: OpenAIResponses.protocol,
+      path: OpenAIResponses.PATH,
+      transport: OpenAIResponses.transport,
+      compact: { endpoint: OpenAIResponses.api.compact.endpoint },
+    }),
+  },
+})
+
 const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "opaque" }
 const request = ai.request({
-  model: OpenAI.openai({ apiKey: "fixture" }).model("fixture"),
+  model: responsesProvider({ apiKey: "fixture" }).model("fixture"),
   prompt: "hello",
 })
 const trigger = { mechanism: "trigger" } as const
@@ -136,7 +159,7 @@ testEffect(
 ).effect("keeps explicit verbosity on a trigger checkpoint for prompt cache reuse", () =>
   ai.compact(
     ai.request({
-      model: OpenAI.openai({ apiKey: "fixture" }).model("gpt-5.5"),
+      model: responsesProvider({ apiKey: "fixture" }).model("gpt-5.5"),
       prompt: "Hello.",
       native: { textVerbosity: "low" },
       http: { body: { text: { format: { type: "json_object" } } } },
@@ -159,7 +182,7 @@ testEffect(
 ).effect("keeps the effective body-overlay verbosity and text formatting", () =>
   ai.compact(
     ai.request({
-      model: OpenAI.openai({ apiKey: "fixture" }).model("gpt-5.5"),
+      model: responsesProvider({ apiKey: "fixture" }).model("gpt-5.5"),
       prompt: "Hello.",
       maxTokens: 20_000,
       native: { textVerbosity: "low" },
@@ -184,7 +207,7 @@ testEffect(
     const error = yield* ai
       .compact(
         ai.request({
-          model: OpenAI.openai({ apiKey: "fixture" }).model("gpt-5.5"),
+          model: responsesProvider({ apiKey: "fixture" }).model("gpt-5.5"),
           prompt: "Hello.",
           maxTokens: 128,
         }),
@@ -282,7 +305,7 @@ testEffect(dynamicResponse(() => Effect.die("Must reject before sending"))).effe
     Effect.gen(function* () {
       const client = yield* AI.Service
       const unsupported = ai.request({
-        model: Azure.azure({ resourceName: "fixture" }).model("fixture"),
+        model: endpointOnlyProvider({ apiKey: "fixture" }).model("fixture"),
         prompt: "Hello",
       })
       expect(ai.canCompact(unsupported)).toBe(true)

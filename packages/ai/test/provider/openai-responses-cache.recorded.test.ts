@@ -1,13 +1,23 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { ai } from "../../src/effect.js"
-import * as OpenAI from "../../src/providers/openai.js"
+import * as Provider from "../../src/provider.js"
+import * as OpenAIResponses from "../../src/protocols/openai-responses.js"
 import { LARGE_CACHEABLE_SYSTEM } from "../recorded-scenarios.js"
 import { recordedTests } from "../recorded-test.js"
 
-const model = OpenAI.openai({
+const openai = Provider.make({
+  id: "openai",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  baseURL: "https://api.openai.com/v1",
+  apis: { "openai-responses": OpenAIResponses.api },
+})({
   apiKey: process.env.OPENAI_API_KEY ?? "fixture",
-}).model("gpt-4.1-mini")
+  store: false,
+  include: ["reasoning.encrypted_content"],
+})
+
+const model = openai.model("gpt-4.1-mini")
 
 // OpenAI caches prefixes automatically once they cross the 1024-token threshold;
 // `CacheHint` is a no-op for the wire body. The stable signal is the
@@ -24,7 +34,7 @@ const cacheRequest = ai.request({
 
 // GPT-6.2 never caches top-level `instructions`; a system prompt this size caches only as a developer message.
 const frontierRequest = ai.request({
-  model: OpenAI.openai({ apiKey: process.env.OPENAI_API_KEY ?? "fixture" }).model("gpt-6.2-sol"),
+  model: openai.model("gpt-6.2-sol"),
   system: LARGE_CACHEABLE_SYSTEM,
   prompt: "Say hi.",
   maxTokens: 64,

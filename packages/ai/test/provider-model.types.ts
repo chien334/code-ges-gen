@@ -1,35 +1,29 @@
-import { Anthropic } from "../src/providers/anthropic.js"
-import { Google } from "../src/providers/google.js"
-import { Groq } from "../src/providers/groq.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
 import { OpenAICompatible } from "../src/providers/openai-compatible.js"
-import { OpenCode } from "../src/providers/opencode.js"
-import { OpenRouter } from "../src/providers/openrouter.js"
-import { VercelAIGateway } from "../src/providers/vercel-ai-gateway.js"
-import { XAI } from "../src/providers/xai.js"
+import { OpenAICompatibleResponses } from "../src/providers/openai-compatible-responses.js"
 
-OpenAI.model("gpt-5")
-OpenAI.openai().model("gpt-5", { api: "chat-completions" })
-OpenAI.openai().model("gpt-image-1", { api: "openai-images" })
-Anthropic.model("claude-sonnet-4-6")
-Google.model("gemini-2.5-flash")
-Groq.model("llama-3.3-70b-versatile")
-OpenRouter.openrouter().model("openai/gpt-5", { api: "system-one" })
-XAI.model("grok-4")
-OpenCode.opencode().model("decision", { api: "system-one" })
+OpenAICompatible.model("gpt-oss-120b", { baseURL: "http://localhost:11434/v1" })
+OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1" }).model("gpt-image-1", {
+  api: "openai-images",
+})
+OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1" }).model("decision", { api: "system-one" })
+OpenAICompatibleResponses.model("gpt-oss-120b", { baseURL: "http://localhost:11434/v1" })
+AnthropicCompatible.model("claude-sonnet-4-6", { baseURL: "http://localhost:8080/v1" })
 
-OpenAI.model("gpt-5", { apiKey: "key" })
-Anthropic.model("claude-sonnet-4-6", { apiKey: "key" })
+OpenAICompatible.model("gpt-oss-120b", { baseURL: "http://localhost:11434/v1", apiKey: "key" })
+AnthropicCompatible.model("claude-sonnet-4-6", { baseURL: "http://localhost:8080/v1", apiKey: "key" })
 
 // @ts-expect-error OpenAI-compatible models still require a base URL.
 OpenAICompatible.model("model")
+// @ts-expect-error OpenAI-compatible responses models still require a base URL.
+OpenAICompatibleResponses.model("model")
+// @ts-expect-error Anthropic-compatible models still require a base URL.
+AnthropicCompatible.model("model")
 
-const groqConfig: Groq.Settings = { apiKey: "key" }
-const xaiConfig: XAI.Settings = { apiKey: "key" }
-const gatewayConfig: VercelAIGateway.Settings = { apiKey: "key" }
 const compatibleConfig: OpenAICompatible.Settings = { baseURL: "https://example.com/v1" }
+const responsesConfig: OpenAICompatibleResponses.Settings = { baseURL: "https://example.com/v1" }
+const anthropicConfig: AnthropicCompatible.Settings = { baseURL: "https://example.com/v1" }
 
-Groq.groq(groqConfig)
-XAI.xai(xaiConfig)
-VercelAIGateway.vercelAIGateway(gatewayConfig)
 OpenAICompatible.openaiCompatible(compatibleConfig)
+OpenAICompatibleResponses.openaiCompatibleResponses(responsesConfig)
+AnthropicCompatible.anthropicCompatible(anthropicConfig)

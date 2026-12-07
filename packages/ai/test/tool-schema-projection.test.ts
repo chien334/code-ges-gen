@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Schema, SchemaGetter } from "effect"
 import { ai, LanguageModel } from "../src/effect.js"
 import * as AnthropicMessages from "../src/protocols/anthropic-messages.js"
-import * as Gemini from "../src/protocols/gemini.js"
 import * as OpenAIChat from "../src/protocols/openai-chat.js"
 import * as OpenAIResponses from "../src/protocols/openai-responses.js"
 import { ToolSchemaProjection } from "../src/protocols/utils/tool-schema.js"
@@ -157,19 +156,6 @@ describe("tool schema projections", () => {
         name: names[index],
         input_schema,
       })),
-    },
-    {
-      api: Gemini.api,
-      provider: "google",
-      baseURL: "https://generativelanguage.googleapis.com/v1beta",
-      tools: [
-        {
-          functionDeclarations: schemas.map((parametersJsonSchema, index) => ({
-            name: names[index],
-            parametersJsonSchema,
-          })),
-        },
-      ],
     },
   ]) {
     it.effect(`${scenario.api.name} prepares empty Effect Struct tools alongside nonempty and raw schemas`, () =>

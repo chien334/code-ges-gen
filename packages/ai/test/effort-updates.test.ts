@@ -4,21 +4,22 @@ import { ai, LanguageModel, Message, ToolCallPart } from "../src/effect.js"
 import { Auth } from "../src/route/auth.js"
 import { compileRequest, prepareTransport } from "../src/route/client.js"
 import { AnthropicMessages } from "../src/protocols/anthropic-messages.js"
+import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { OpenAIResponses } from "../src/protocols/openai-responses.js"
-import { Gemini } from "../src/protocols/gemini.js"
-import { Alibaba } from "../src/providers/alibaba.js"
-import { AmazonBedrock } from "../src/providers/amazon-bedrock.js"
-import { GoogleVertex } from "../src/providers/google-vertex.js"
-import { Meta } from "../src/providers/meta.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { OpenRouter } from "../src/providers/openrouter.js"
-import { XAI } from "../src/providers/xai.js"
-import { ZAICodingPlan } from "../src/providers/zai-coding-plan.js"
+import { Provider } from "../src/provider.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
 import { OpenAICompatibleResponses } from "../src/protocols/openai-compatible-responses.js"
 import { applyEffortUpdates } from "../src/effort-updates.js"
 import { it, testEffect } from "./lib/effect.js"
 import { dynamicResponse } from "./lib/http.js"
 import { sseEvents } from "./lib/sse.js"
+
+const responsesProvider = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.test/v1/",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})
 
 const anthropic = (id: string, updates?: boolean) =>
   LanguageModel.make({
@@ -63,11 +64,11 @@ describe("applyEffortUpdates", () => {
   it.effect("compiles markers away for protocols without per-message effort", () =>
     Effect.gen(function* () {
       const model = LanguageModel.make({
-        id: "gemini-3.5-flash",
-        provider: "google",
-        api: Gemini.api.with({
-          baseURL: "https://generativelanguage.test/v1beta/",
-          auth: Auth.header("x-goog-api-key", "test"),
+        id: "local-chat",
+        provider: "openai-compatible",
+        api: OpenAIChat.api.with({
+          baseURL: "http://localhost:11434/v1/",
+          auth: Auth.bearer("test"),
         }),
       })
       const withMarkers = yield* compileRequest(ai.request({ model, messages: conversation }))
@@ -302,56 +303,6 @@ describe("Anthropic Messages effort updates", () => {
       expect(betweenTools.body.output_config).toEqual({ effort: "low" })
     }),
   )
-
-  it.effect("strips markers for Opus 5.0 on Bedrock Mantle Messages while lowering Opus 5.5", () =>
-    Effect.gen(function* () {
-      const mantle = AmazonBedrock.amazonBedrock({ apiKey: "test", region: "us-east-1" })
-      const opus50 = yield* compileRequest(
-        ai.request({
-          model: mantle.model("anthropic.claude-opus-5", { api: "messages" }),
-          messages: conversation,
-          native: { effort: "low" },
-        }),
-      )
-      const opus55 = yield* compileRequest(
-        ai.request({
-          model: mantle.model("anthropic.claude-opus-5-5", { api: "messages" }),
-          messages: conversation,
-          native: { effort: "low" },
-        }),
-      )
-
-      expect(systemMessages(opus50.body)).toHaveLength(0)
-      expect(opus50.body.output_config).toEqual({ effort: "low" })
-      expect(systemMessages(opus55.body)).toEqual([{ role: "system", content: [], output_config: { effort: "low" } }])
-      expect(opus55.body.output_config).toEqual({ effort: "high" })
-    }),
-  )
-
-  it.effect("lowers markers on the Vertex Anthropic route for models that support them", () =>
-    Effect.gen(function* () {
-      const vertex = GoogleVertex.googleVertex({ accessToken: "test", location: "global", project: "test" })
-      const opus5 = yield* compileRequest(
-        ai.request({
-          model: vertex.model("claude-opus-5", { api: "messages" }),
-          messages: conversation,
-          native: { effort: "low" },
-        }),
-      )
-      const opus48 = yield* compileRequest(
-        ai.request({
-          model: vertex.model("claude-opus-4-8", { api: "messages" }),
-          messages: conversation,
-          native: { effort: "low" },
-        }),
-      )
-
-      expect(systemMessages(opus5.body)).toEqual([{ role: "system", content: [], output_config: { effort: "low" } }])
-      expect(opus5.body.output_config).toEqual({ effort: "high" })
-      expect(systemMessages(opus48.body)).toHaveLength(0)
-      expect(opus48.body.output_config).toEqual({ effort: "low" })
-    }),
-  )
 })
 
 describe("OpenAI Responses effort updates", () => {
@@ -455,7 +406,7 @@ describe("OpenAI Responses effort updates", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: OpenAI.openai({ apiKey: "fixture", body: { reasoning: { mode: "pro" } } }).model("gpt-6-sol"),
+          model: responsesProvider({ apiKey: "fixture", body: { reasoning: { mode: "pro" } } }).model("gpt-6-sol"),
           messages: conversation,
           native: { reasoningEffort: "low" },
         }),
@@ -470,7 +421,7 @@ describe("OpenAI Responses effort updates", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: OpenAI.openai({ apiKey: "fixture" }).model("gpt-6-sol"),
+          model: responsesProvider({ apiKey: "fixture" }).model("gpt-6-sol"),
           messages: conversation,
           native: { reasoningEffort: "low", reasoningMode: "pro" },
         }),
@@ -543,7 +494,7 @@ describe("OpenAI Responses effort updates", () => {
 
   const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "opaque" }
   const compactRequest = ai.request({
-    model: OpenAI.openai({ apiKey: "fixture" }).model("gpt-6-astra"),
+    model: responsesProvider({ apiKey: "fixture" }).model("gpt-6-astra"),
     messages: conversation,
     native: { reasoningEffort: "low" },
   })
@@ -629,32 +580,11 @@ describe("Open Responses effort updates", () => {
   )
 })
 
-describe("APIs built on the Anthropic Messages and Open Responses formats", () => {
-  // Each of these APIs makes its own protocol from a shared body; the effort update support must come along.
+describe("Compatible providers built on Anthropic Messages and Open Responses", () => {
   const settings = { baseURL: "https://api.example.test/v1", apiKey: "test" }
   const wrapped = [
-    Alibaba.alibaba(settings).model("test-model", { api: "messages" }),
-    Alibaba.alibaba(settings).model("test-model", { api: "responses" }),
-    Meta.meta(settings).model("test-model", { api: "messages" }),
-    Meta.meta(settings).model("test-model", { api: "responses" }),
-    OpenRouter.openrouter(settings).model("test-model", { api: "responses" }),
-    XAI.xai(settings).model("test-model", { api: "responses" }),
-    ZAICodingPlan.zaiCodingPlan(settings).model("test-model", { api: "messages" }),
-    ZAICodingPlan.zaiCodingPlan(settings).model("test-model", { api: "responses" }),
+    AnthropicCompatible.anthropicCompatible(settings).model("test-model"),
   ]
-
-  test("covers every wrapping API", () => {
-    expect(wrapped.map((base) => `${base.provider}/${base.api.name}`).toSorted()).toEqual([
-      "alibaba/messages",
-      "alibaba/responses",
-      "meta/messages",
-      "meta/responses",
-      "openrouter/responses",
-      "xai/responses",
-      "zai-coding-plan/messages",
-      "zai-coding-plan/responses",
-    ])
-  })
 
   for (const base of wrapped) {
     const label = `${base.provider}/${base.api.name}`

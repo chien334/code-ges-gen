@@ -3,7 +3,7 @@ import { Effect, Schema, Stream } from "effect"
 import { ai, LanguageModel, StreamEvent, ProviderInternalError, tool, Message } from "../src/effect.js"
 import { AI, AIError } from "../src/index.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { TestLLM } from "../src/testing.js"
 import { testEffect } from "./lib/effect.js"
 import { handlerFetch } from "./lib/http.js"
@@ -123,7 +123,9 @@ describe("AIError.partial from the promise client", () => {
 
     const error = await client
       .generate({
-        model: OpenAI.openai({ apiKey: "test" }).model("gpt-4o-mini", { api: "chat-completions" }),
+        model: OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1", apiKey: "test" }).model(
+          "gpt-4o-mini",
+        ),
         prompt: "Hello",
       })
       .catch((error: unknown) => error)

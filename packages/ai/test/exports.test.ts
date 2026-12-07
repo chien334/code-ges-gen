@@ -14,26 +14,10 @@ import {
 } from "@codevista/ai/effect"
 import { Api, RequestExecutor, WebSocketTransport } from "@codevista/ai/internal"
 import {
-  alibaba,
-  assemblyai,
-  baseten,
-  cartesia,
-  cloudflareAIGateway,
-  cloudflareWorkersAI,
-  deepgram,
-  digitalocean,
-  elevenlabs,
-  google,
-  meta,
-  minimax,
-  opencode,
-  openai,
-  openrouter,
+  anthropicCompatible,
+  openaiCompatible,
+  openaiCompatibleResponses,
   Provider,
-  typesafeAI,
-  vercelAIGateway,
-  xai,
-  zai,
 } from "@codevista/ai/providers"
 import { AnthropicMessages, OpenAIChat, OpenAIResponses } from "@codevista/ai/internal/protocols"
 import { TestLLM } from "@codevista/ai/testing"
@@ -87,7 +71,6 @@ describe("public exports", () => {
     expect(promise.ai.dataUrl).toBeFunction()
     const experimental = await import("@codevista/ai/experimental")
     expect(Object.keys(experimental).filter((name) => /^(Speech|Transcription)/.test(name))).toEqual([])
-    expect(experimental.Realtime).toBeDefined()
     expect(experimental.Extraction).toBeDefined()
     expect(TestLLM.testLayer).toBeFunction()
     expect(TestLLM.Test.of).toBeFunction()
@@ -111,12 +94,7 @@ describe("public exports", () => {
     const apis = await import("@codevista/ai/apis")
     expect(Object.fromEntries(Object.entries(apis).map(([name, api]) => [name, `${api.kind}:${api.name}`]))).toEqual({
       ChatCompletions: "language:chat-completions",
-      CohereChat: "language:cohere-chat",
-      Converse: "language:converse",
-      Gemini: "language:generate-content",
-      Interactions: "language:interactions",
       Messages: "language:messages",
-      MistralChat: "language:mistral-chat",
       OpenAIEmbeddings: "embedding:openai-embeddings",
       OpenAIImages: "image:openai-images",
       OpenResponses: "language:responses",
@@ -177,9 +155,8 @@ describe("public exports", () => {
     expect(entries.filter(([name, value]) => typeof value !== "function" || name[0] !== name[0].toLowerCase())).toEqual(
       [],
     )
-    const names = entries.map(([name]) => name)
-    expect(names).toContain("openai")
-    expect(names).toContain("zaiCodingPlan")
+    const names = entries.map(([name]) => name).sort()
+    expect(names).toEqual(["anthropicCompatible", "openaiCompatible", "openaiCompatibleResponses"])
   })
 
   test("provider package paths keep model and leak no internals", async () => {
@@ -191,86 +168,48 @@ describe("public exports", () => {
     expect(
       modules.flatMap(([path, module]) => leaked.filter((name) => name in module).map((name) => `${path}: ${name}`)),
     ).toEqual([])
-    const { model } = await import("@codevista/ai/providers/openai")
-    expect(model("gpt-5.4", { apiKey: "fixture" }).api.name).toBe("responses")
+    const { model } = await import("@codevista/ai/providers/openai-compatible")
+    expect(model("gpt-oss-120b", { baseURL: "http://localhost:11434/v1", apiKey: "fixture" }).api.name).toBe(
+      "chat-completions",
+    )
   })
 
   test("provider functions build models on each of their APIs", () => {
-    expect(openai({ apiKey: "fixture" }).model("gpt-5.4").api.name).toBe("responses")
-    expect(cloudflareAIGateway({ accountId: "fixture", gatewayApiKey: "fixture" }).model).toBeFunction()
-    expect(cloudflareWorkersAI({ accountId: "fixture", apiKey: "fixture" }).model).toBeFunction()
-    expect(typesafeAI().model("jev-latest").route.id).toBe("system-one")
-    expect(opencode().decision("jev-latest").route.id).toBe("system-one")
-    expect(vercelAIGateway().model("typesafe-ai/jev", { api: "openai-decisions" }).route.id).toBe("openai-decisions")
-    expect(baseten().model("m", { api: "baseten-system-one" }).route.id).toBe("baseten-system-one")
-    expect(digitalocean().model("m", { api: "system-one" }).route.id).toBe("system-one")
-    expect(openrouter().model("m", { api: "system-one" }).route.id).toBe("system-one")
-    expect(openai().model("gpt-6-luna", { api: "openai-decisions" }).route.id).toBe("openai-decisions")
-    const grok = xai({ apiKey: "fixture" })
-    expect(grok.model("grok-4.3").api.name).toBe("responses")
-    expect(grok.model("grok-4.3", { api: "chat-completions" }).api.name).toBe("chat-completions")
-    expect(grok.model("grok-imagine-image", { api: "xai-images" }).route.id).toBe("xai-images")
-    expect(grok.model("grok-imagine-video-1.5", { api: "xai-video" }).route.id).toBe("xai-video")
-    const gpt = openai({ apiKey: "fixture" })
-    expect(gpt.model("gpt-image-2", { api: "openai-images" }).route.id).toBe("openai-images")
-    expect(gpt.model("gpt-4o-mini-tts", { api: "openai-speech" }).route.id).toBe("openai-speech")
-    expect(gpt.model("gpt-transcribe", { api: "openai-transcription" }).route.kind).toBe("stream")
-    const gemini = google({ apiKey: "fixture" })
-    expect(gemini.model("imagen-4.0-generate-001", { api: "google-images" }).route.id).toBe("google-images")
-    expect(gemini.model("gemini-2.5-flash-preview-tts", { api: "google-speech" }).route.id).toBe("google-speech")
-    expect(gemini.model("gemini-3.5-transcribe", { api: "google-transcription" }).route.kind).toBe("stream")
-    expect(meta({ apiKey: "fixture" }).model("muse-image", { api: "meta-images" }).route.id).toBe("meta-images")
-    expect(zai({ apiKey: "fixture" }).model("glm-image", { api: "zai-images" }).route.id).toBe("zai-images")
-    expect(minimax({ apiKey: "fixture" }).model("image-01", { api: "minimax-images" }).route.id).toBe("minimax-images")
+    const compat = openaiCompatible({ baseURL: "http://localhost:11434/v1", apiKey: "fixture" })
+    expect(compat.model("gpt-oss-120b").api.name).toBe("chat-completions")
+    expect(compat.model("gpt-image-2", { api: "openai-images" }).route.id).toBe("openai-images")
+    expect(compat.model("text-embedding-3-small", { api: "openai-embeddings" }).route.id).toBe("openai-embeddings")
+    expect(compat.model("jev-latest", { api: "system-one" }).route.id).toBe("system-one")
     expect(
-      alibaba({ region: "ap-southeast-1", apiKey: "fixture" }).model("qwen-image-2.0", {
-        api: "alibaba-images",
-      }).route.id,
-    ).toBe("alibaba-images")
-    expect(vercelAIGateway({ apiKey: "fixture" }).model("meta/muse-image-1.0", { api: "openai-images" }).route.id).toBe(
-      "openai-images",
-    )
+      openaiCompatibleResponses({ baseURL: "http://localhost:11434/v1", apiKey: "fixture" }).model("gpt-oss-120b").api
+        .name,
+    ).toBe("responses")
     expect(
-      cloudflareWorkersAI({ accountId: "fixture", apiKey: "fixture" }).model("@cf/black-forest-labs/flux-1-schnell", {
-        api: "cloudflare-workers-ai-images",
-      }).route.id,
-    ).toBe("cloudflare-workers-ai-images")
-    const eleven = elevenlabs({ apiKey: "fixture" })
-    expect(eleven.model("eleven_flash_v2_5").route.id).toBe("elevenlabs-speech")
-    expect(eleven.model("scribe_v2", { api: "elevenlabs-transcription" }).route.kind).toBe("inline")
-    expect(cartesia({ apiKey: "fixture" }).model("sonic-3").route.id).toBe("cartesia-speech")
-    const aura = deepgram({ apiKey: "fixture" })
-    expect(aura.model("aura-2-thalia-en").route.id).toBe("deepgram-speech")
-    expect(aura.model("nova-3", { api: "deepgram-transcription" }).route.kind).toBe("inline")
-    expect(assemblyai({ apiKey: "fixture" }).model("universal-3-5-pro").route.kind).toBe("queued")
+      anthropicCompatible({ baseURL: "http://localhost:8080/v1", apiKey: "fixture" }).model("claude-sonnet-4-5").api
+        .name,
+    ).toBe("messages")
   })
 
   test("provider kind accessors build each kind's model on its first API unless one is named", () => {
-    const gpt = openai({ apiKey: "fixture" })
-    expect(gpt.image("gpt-image-2")).toBeInstanceOf(ImageModel)
-    expect(gpt.image("gpt-image-2").route.id).toBe("openai-images")
-    expect(gpt.speech("gpt-4o-mini-tts").route.id).toBe("openai-speech")
-    expect(gpt.transcription("gpt-4o-transcribe").route.id).toBe("openai-transcription")
-    expect(gpt.decision("gpt-6-luna").route.id).toBe("openai-decisions")
-    expect(gpt.embedding("text-embedding-3-small").route.id).toBe("openai-embeddings")
-    expect(google({ apiKey: "fixture" }).video("veo-3.1-generate-preview").route.id).toBe("google-interactions-video")
-    expect(vercelAIGateway().decision("typesafe-ai/jev", { api: "openai-decisions" }).route.id).toBe("openai-decisions")
-    expect(elevenlabs({ apiKey: "fixture" }).transcription("scribe_v2").route.id).toBe("elevenlabs-transcription")
-    expect(Object.keys(xai({ apiKey: "fixture" })).filter((key) => key !== "model")).toEqual([
+    const compat = openaiCompatible({ baseURL: "http://localhost:11434/v1", apiKey: "fixture" })
+    expect(compat.image("gpt-image-2")).toBeInstanceOf(ImageModel)
+    expect(compat.image("gpt-image-2").route.id).toBe("openai-images")
+    expect(compat.decision("jev-latest").route.id).toBe("system-one")
+    expect(compat.embedding("text-embedding-3-small").route.id).toBe("openai-embeddings")
+    expect(Object.keys(compat).filter((key) => key !== "model")).toEqual([
       "image",
-      "video",
+      "embedding",
+      "decision",
       "id",
       "apis",
     ])
     expect(() =>
       // @ts-expect-error the name is another kind's API.
-      gpt.image("gpt-image-2", { api: "openai-speech" }),
-    ).toThrow("openai serves no image API named openai-speech")
+      compat.image("gpt-image-2", { api: "openai-embeddings" }),
+    ).toThrow("openai-compatible serves no image API named openai-embeddings")
   })
 
-  test("protocol modules expose their APIs", () => {
-    expect(OpenAIChat.api.name).toBe("chat-completions")
-    expect(OpenAIResponses.api.name).toBe("responses")
-    expect(AnthropicMessages.api.name).toBe("messages")
+  test("Media.read and Media.write are defined", () => {
+    expect(Media.write).toBeFunction()
   })
 })

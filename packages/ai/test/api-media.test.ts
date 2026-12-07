@@ -7,9 +7,9 @@ import { ImageModel } from "../src/image.js"
 import { SpeechModel } from "../src/speech.js"
 import { TranscriptionModel } from "../src/transcription.js"
 import { VideoModel } from "../src/video.js"
-import { CartesiaSpeech } from "../src/protocols/cartesia-speech.js"
 import { OpenAIDecisions } from "../src/protocols/openai-decisions.js"
 import { OpenAIEmbeddings } from "../src/protocols/openai-embeddings.js"
+import { OpenAIImages } from "../src/protocols/openai-images.js"
 import { Auth } from "../src/route/auth.js"
 import { it } from "./lib/effect.js"
 import { dynamicResponse, observe, type Call } from "./lib/http.js"
@@ -83,9 +83,9 @@ const normalize = (call: Call) => {
 describe("media Api.bind", () => {
   it.effect("names the model after the API and the provider it binds to", () =>
     Effect.sync(() => {
-      const model = Api.bind(CartesiaSpeech.api.with({ baseURL, auth }), "proxy").model({ id: "sonic" })
+      const model = Api.bind(OpenAIImages.api.with({ baseURL, auth }), "proxy").model({ id: "gpt-image-1" })
       expect(String(model.provider)).toBe("proxy")
-      expect(model.route.id).toBe("cartesia-speech")
+      expect(model.route.id).toBe("openai-images")
     }),
   )
 
@@ -110,16 +110,19 @@ describe("media Api.bind", () => {
 
   it.effect("sends the API's query and headers under the model's", () =>
     Effect.gen(function* () {
-      const api = { ...CartesiaSpeech.api, headers: { "Cartesia-Version": "api", "x-pin": "api" } }.with({
+      const api = { ...OpenAIImages.api, headers: { "x-api-version": "api", "x-pin": "api" } }.with({
         baseURL,
         auth,
         query: { v: "2" },
         headers: { "x-pin": "host" },
       })
-      const model = Api.bind(api, "proxy").model({ id: "sonic", transport: { http: { headers: { "x-model": "1" } } } })
+      const model = Api.bind(api, "proxy").model({
+        id: "gpt-image-1",
+        transport: { http: { headers: { "x-model": "1" } } },
+      })
       const calls = yield* sent(model)
       expect(new URL(calls[0]?.url ?? "").searchParams.get("v")).toBe("2")
-      expect(calls[0]?.headers).toMatchObject({ "cartesia-version": "api", "x-pin": "host", "x-model": "1" })
+      expect(calls[0]?.headers).toMatchObject({ "x-api-version": "api", "x-pin": "host", "x-model": "1" })
     }),
   )
 

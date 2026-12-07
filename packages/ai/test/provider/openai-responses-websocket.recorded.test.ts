@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
 import { Effect, Stream } from "effect"
 import { Socket } from "effect/socket"
-import { ai, Message, ToolRuntime } from "../../src/effect.js"
+import { ai, LanguageModel, Message, ToolRuntime } from "../../src/effect.js"
 import {
   WebSocketTransport,
   type ChannelCheckpoint,
@@ -10,13 +10,24 @@ import {
   type WebSocketChannelExecutor,
   type WebSocketConnection,
 } from "../../src/route/transport/index.js"
-import { openai } from "../../src/providers/openai.js"
+import * as Provider from "../../src/provider.js"
+import * as OpenAIResponses from "../../src/protocols/openai-responses.js"
+import { openAIDefaultOptions } from "../../src/providers/openai-options.js"
 import { decodeJson } from "../../src/protocols/shared.js"
 import { weatherRuntimeTool, weatherTool } from "../recorded-scenarios.js"
 import { recordedTests } from "../recorded-test.js"
 import { generateResponse } from "../lib/response.js"
 
-const model = openai({ apiKey: process.env.OPENAI_API_KEY ?? "fixture" }).model("gpt-5.5")
+const rawModel = Provider.make({
+  id: "openai",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  baseURL: "https://api.openai.com/v1",
+  apis: { "openai-responses": OpenAIResponses.api },
+})({ apiKey: process.env.OPENAI_API_KEY ?? "fixture" }).model("gpt-5.5")
+
+const model = LanguageModel.update(rawModel, {
+  api: rawModel.api.with({ options: { native: openAIDefaultOptions("gpt-5.5") } }),
+})
 const recorded = recordedTests({
   prefix: "openai-responses-websocket",
   provider: "openai",

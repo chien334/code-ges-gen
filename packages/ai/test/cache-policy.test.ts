@@ -3,18 +3,8 @@ import { Effect } from "effect"
 import { ai, CacheHint, CompactionPart, LanguageModel, Message, ProviderID, ToolCallPart } from "../src/effect.js"
 import { Auth } from "../src/route/auth.js"
 import { compileRequest } from "../src/route/client.js"
-import { Alibaba } from "../src/providers/alibaba.js"
-import { AmazonBedrock } from "../src/providers/amazon-bedrock.js"
 import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
-import { CloudflareAIGateway } from "../src/providers/cloudflare-ai-gateway.js"
-import { DigitalOcean } from "../src/providers/digitalocean.js"
-import { GoogleVertex } from "../src/providers/google-vertex.js"
-import { Meta } from "../src/providers/meta.js"
-import { MiniMax } from "../src/providers/minimax.js"
-import { Moonshot } from "../src/providers/moonshot.js"
-import { ZAICodingPlan } from "../src/providers/zai-coding-plan.js"
 import * as AnthropicMessages from "../src/protocols/anthropic-messages.js"
-import * as Gemini from "../src/protocols/gemini.js"
 import * as OpenAIChat from "../src/protocols/openai-chat.js"
 import { applyCachePolicy } from "../src/cache-policy.js"
 import { it } from "./lib/effect.js"
@@ -28,23 +18,10 @@ const anthropicModel = LanguageModel.make({
   }),
 })
 
-const bedrockModel = AmazonBedrock.amazonBedrock({
-  credentials: { region: "us-east-1", accessKeyId: "fixture", secretAccessKey: "fixture" },
-}).model("anthropic.claude-3-5-sonnet-20241022-v2:0")
-
 const openaiModel = LanguageModel.make({
   id: "gpt-4o-mini",
   provider: "openai",
   api: OpenAIChat.api.with({ baseURL: "https://api.openai.test/v1/", auth: Auth.bearer("test") }),
-})
-
-const geminiModel = LanguageModel.make({
-  id: "gemini-2.5-flash",
-  provider: "google",
-  api: Gemini.api.with({
-    baseURL: "https://generativelanguage.test/v1beta/",
-    auth: Auth.header("x-goog-api-key", "test"),
-  }),
 })
 
 describe("applyCachePolicy", () => {
@@ -104,108 +81,6 @@ describe("applyCachePolicy", () => {
     }),
   )
 
-  it.effect("'auto' emits Anthropic cache markers on Vertex", () =>
-    Effect.gen(function* () {
-      const prepared = yield* compileRequest(
-        ai.request({
-          model: GoogleVertex.googleVertex({ accessToken: "test", location: "global", project: "test" }).model(
-            "claude-opus-4-8",
-            { api: "messages" },
-          ),
-          system: "You are concise.",
-          tools: [{ name: "lookup", description: "Look up a value", inputSchema: { type: "object", properties: {} } }],
-          prompt: "hi",
-        }),
-      )
-
-      expect(prepared.body).toMatchObject({
-        tools: [{ name: "lookup", cache_control: { type: "ephemeral" } }],
-        system: [{ type: "text", text: "You are concise.", cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] }],
-      })
-    }),
-  )
-
-  it.effect("'auto' emits cache_control markers on DigitalOcean", () =>
-    Effect.gen(function* () {
-      const prepared = yield* compileRequest(
-        ai.request({
-          model: DigitalOcean.digitalocean({ apiKey: "test" }).model("anthropic-claude-fable-5.1"),
-          system: "You are concise.",
-          tools: [{ name: "lookup", description: "Look up a value", inputSchema: { type: "object", properties: {} } }],
-          prompt: "hi",
-        }),
-      )
-
-      expect(prepared.body).toMatchObject({
-        tools: [{ type: "function", function: { name: "lookup" }, cache_control: { type: "ephemeral" } }],
-        messages: [
-          {
-            role: "system",
-            content: [{ text: "You are concise.", cache_control: { type: "ephemeral" } }],
-          },
-          {
-            role: "user",
-            content: [{ text: "hi", cache_control: { type: "ephemeral" } }],
-          },
-        ],
-      })
-    }),
-  )
-
-  it.effect("Alibaba chat caches the system and conversation tail without marking tools", () =>
-    Effect.gen(function* () {
-      const prepared = yield* compileRequest(
-        ai.request({
-          model: Alibaba.alibaba({ region: "ap-southeast-1", apiKey: "test" }).model("qwen3.8-max"),
-          system: "You are concise.",
-          tools: [{ name: "lookup", description: "Look up a value", inputSchema: { type: "object", properties: {} } }],
-          prompt: "hi",
-        }),
-      )
-
-      expect(prepared.body).toMatchObject({
-        tools: [{ type: "function", function: { name: "lookup" } }],
-        messages: [
-          {
-            role: "system",
-            content: [{ text: "You are concise.", cache_control: { type: "ephemeral" } }],
-          },
-          { role: "user", content: [{ text: "hi", cache_control: { type: "ephemeral" } }] },
-        ],
-      })
-      expect(prepared.body.tools?.[0]?.cache_control).toBeUndefined()
-    }),
-  )
-
-  it.effect("Alibaba chat omits automatic cache markers when cache is none", () =>
-    Effect.gen(function* () {
-      const prepared = yield* compileRequest(
-        ai.request({
-          model: Alibaba.alibaba({ region: "ap-southeast-1", apiKey: "test" }).model("qwen3.8-max"),
-          system: "You are concise.",
-          prompt: "hi",
-          cache: "none",
-        }),
-      )
-
-      expect(JSON.stringify(prepared.body)).not.toContain("cache_control")
-    }),
-  )
-
-  it.effect("Alibaba chat does not assume non-Qwen models support cache markers", () =>
-    Effect.gen(function* () {
-      const alibaba = Alibaba.alibaba({ region: "ap-southeast-1", apiKey: "test" })
-      for (const modelID of ["kimi-k3", "glm-5.2", "deepseek-v4-flash-0731", "MiniMax-M2.5"]) {
-        const prepared = yield* compileRequest(
-          ai.request({ model: alibaba.model(modelID), system: "You are concise.", prompt: "hi" }),
-        )
-
-        expect(JSON.stringify(prepared.body)).not.toContain("cache_control")
-      }
-    }),
-  )
-
   it.effect("'auto' emits Anthropic cache markers on Anthropic-compatible routes", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
@@ -227,39 +102,6 @@ describe("applyCachePolicy", () => {
     }),
   )
 
-  const messagesModels = [
-    [
-      "alibaba-messages",
-      Alibaba.alibaba({ region: "ap-southeast-1", apiKey: "test" }).model("qwen3.8-max", { api: "messages" }),
-    ],
-    [
-      "cloudflare-ai-gateway-messages",
-      CloudflareAIGateway.model("anthropic/claude-sonnet-4-6", {
-        accountId: "test",
-        gatewayId: "test",
-        apiKey: "test",
-      }),
-    ],
-    ["meta-messages", Meta.meta({ apiKey: "test" }).model("muse-spark-1.3", { api: "messages" })],
-    ["minimax-messages", MiniMax.minimax({ apiKey: "test" }).model("MiniMax-M3")],
-    ["moonshot-messages", Moonshot.moonshot({ apiKey: "test" }).model("kimi-k3", { api: "messages" })],
-    ["zai-coding-messages", ZAICodingPlan.zaiCodingPlan({ apiKey: "test" }).model("glm-5.3", { api: "messages" })],
-  ] as const
-
-  messagesModels.forEach(([name, model]) =>
-    it.effect(`'auto' emits cache markers on ${name}`, () =>
-      Effect.gen(function* () {
-        const prepared = yield* compileRequest(ai.request({ model, system: "Sys", prompt: "hi" }))
-
-        expect(prepared.api).toBe("messages")
-        expect(prepared.body).toMatchObject({
-          system: [{ type: "text", text: "Sys", cache_control: { type: "ephemeral" } }],
-          messages: [{ role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] }],
-        })
-      }),
-    ),
-  )
-
   it.effect("'auto' is a no-op on OpenAI (implicit caching protocol)", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
@@ -276,57 +118,6 @@ describe("applyCachePolicy", () => {
       const flat = JSON.stringify(body)
       expect(flat).not.toContain("cache_control")
       expect(flat).not.toContain("cachePoint")
-    }),
-  )
-
-  it.effect("'auto' is a no-op on Gemini (out-of-band caching protocol)", () =>
-    Effect.gen(function* () {
-      const prepared = yield* compileRequest(
-        ai.request({
-          model: geminiModel,
-          system: "Sys",
-          prompt: "hi",
-          cache: "auto",
-        }),
-      )
-
-      const flat = JSON.stringify(prepared.body)
-      expect(flat).not.toContain("cache_control")
-      expect(flat).not.toContain("cachePoint")
-    }),
-  )
-
-  it.effect("'auto' on Bedrock emits cachePoint markers in the right places", () =>
-    Effect.gen(function* () {
-      const prepared = yield* compileRequest(
-        ai.request({
-          model: bedrockModel,
-          system: [
-            { type: "text", text: "Base agent" },
-            { type: "text", text: "Project instructions" },
-          ],
-          tools: [{ name: "t1", description: "t1", inputSchema: { type: "object", properties: {} } }],
-          messages: [Message.user("first user"), Message.assistant("reply"), Message.user("latest user")],
-          cache: "auto",
-        }),
-      )
-
-      expect(prepared.body).toMatchObject({
-        toolConfig: {
-          tools: [{ toolSpec: { name: "t1" } }, { cachePoint: { type: "default" } }],
-        },
-        system: [
-          { text: "Base agent" },
-          { cachePoint: { type: "default" } },
-          { text: "Project instructions" },
-          { cachePoint: { type: "default" } },
-        ],
-        messages: [
-          { role: "user", content: [{ text: "first user" }] },
-          { role: "assistant", content: [{ text: "reply" }] },
-          { role: "user", content: [{ text: "latest user" }, { cachePoint: { type: "default" } }] },
-        ],
-      })
     }),
   )
 
@@ -414,25 +205,6 @@ describe("applyCachePolicy", () => {
           system: body.system.filter((part) => part.cache_control !== undefined).length,
           messages: markedIndexes(body.messages, (message) =>
             message.content.some((part) => part.cache_control !== undefined),
-          ),
-        }).toEqual(expected)
-      }),
-    )
-
-    it.effect(`${name} on Bedrock keeps automatic placements for omitted keys`, () =>
-      Effect.gen(function* () {
-        const prepared = yield* compileRequest(placementRequest(bedrockModel, cache))
-        const body = prepared.body as {
-          toolConfig: { tools: Array<{ cachePoint?: unknown }> }
-          system: Array<{ cachePoint?: unknown }>
-          messages: Array<{ content: Array<{ cachePoint?: unknown }> }>
-        }
-
-        expect({
-          tools: body.toolConfig.tools.some((tool) => tool.cachePoint !== undefined),
-          system: body.system.filter((part) => part.cachePoint !== undefined).length,
-          messages: markedIndexes(body.messages, (message) =>
-            message.content.some((part) => part.cachePoint !== undefined),
           ),
         }).toEqual(expected)
       }),

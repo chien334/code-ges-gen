@@ -1,8 +1,8 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { ai, StreamEvent, Message } from "../../src/effect.js"
-import { Meta } from "../../src/providers/meta.js"
-import { OpenAI } from "../../src/providers/openai.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
 import { openaiCompatibleResponses } from "../../src/providers/openai-compatible-responses.js"
 import { compileRequest } from "../../src/route/client.js"
 import { it } from "../lib/effect.js"
@@ -10,8 +10,15 @@ import { fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
 import { generateResponse } from "../lib/response.js"
 
+const openai = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.com/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})({ apiKey: "test-key" })
+
 for (const model of [
-  OpenAI.openai({ apiKey: "test-key" }).model("example-model"),
+  openai.model("example-model"),
   openaiCompatibleResponses({ apiKey: "test-key", baseURL: "https://responses.example.test/v1" }).model(
     "example-model",
   ),
@@ -139,10 +146,9 @@ describe("Responses replay of commentary after a tool call in the same turn", ()
   })
 
   for (const [model, keepsPhase] of [
-    [Meta.meta({ apiKey: "test-key" }).model("muse-ember-1.0", { api: "responses" }), false],
-    [OpenAI.openai({ apiKey: "test-key" }).model("muse-ember-1.0"), false],
+    [openai.model("muse-ember-1.0"), false],
     [compatible.model("meta/muse-spark-1.3"), false],
-    [OpenAI.openai({ apiKey: "test-key" }).model("gpt-6.1"), true],
+    [openai.model("gpt-6.1"), true],
     [compatible.model("example-model"), true],
   ] as const) {
     it.effect(`${keepsPhase ? "keeps" : "drops"} the phase for ${model.api.protocol.id} ${model.id}`, () =>

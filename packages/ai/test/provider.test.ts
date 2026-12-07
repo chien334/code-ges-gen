@@ -1,18 +1,14 @@
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Effect, Layer, Stream } from "effect"
 import { Api } from "../src/api.js"
-import { AI, ai, DecisionModel, ImageModel, LanguageModel, ProviderConfigurationError } from "../src/effect.js"
+import { AI, ai, DecisionModel, ImageModel, LanguageModel } from "../src/effect.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { OpenAIImages } from "../src/protocols/openai-images.js"
 import { OpenAIResponses } from "../src/protocols/openai-responses.js"
 import { SystemOne } from "../src/protocols/system-one.js"
-import { XAIResponses } from "../src/protocols/xai-responses.js"
 import { Provider } from "../src/provider.js"
-import { AmazonBedrock } from "../src/providers/amazon-bedrock.js"
-import { GoogleVertex } from "../src/providers/google-vertex.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { XAI } from "../src/providers/xai.js"
-import { compileRequest } from "../src/route/client.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { it } from "./lib/effect.js"
 import { dynamicResponse, observe, type Call } from "./lib/http.js"
 
@@ -115,8 +111,7 @@ describe("Provider.make", () => {
 
   it.effect("carries an API's compaction operations into its models", () =>
     Effect.sync(() => {
-      expect(OpenAI.openai().model("gpt-5.4").api.compact).toBe(OpenAIResponses.api.compact)
-      expect(XAI.xai().model("grok-4.3").api.compact?.endpoint).toBe(XAIResponses.compact)
+      expect(local().model("m", { api: "responses" }).api.compact).toBe(OpenAIResponses.api.compact)
       expect(local().model("m").api.compact).toBeUndefined()
     }),
   )
@@ -134,49 +129,24 @@ describe("Provider.make", () => {
   )
 })
 
-describe("cloud providers", () => {
-  it.effect("read the region when a request is sent", () =>
+describe("compatible providers", () => {
+  it.effect("resolve baseURL from settings and apply provider identity", () =>
     Effect.gen(function* () {
-      const model = AmazonBedrock.amazonBedrock({ apiKey: "k" }).model("m")
-      expect(typeof model.api.baseURL).not.toBe("string")
-      const resolved = yield* Api.resolveBaseURL(model).pipe(withEnv({ AWS_REGION: "eu-west-3" }))
-      expect(resolved.baseURL).toBe("https://bedrock-runtime.eu-west-3.amazonaws.com")
-      expect((yield* Api.resolveBaseURL(model).pipe(withEnv({}))).baseURL).toBe(
-        "https://bedrock-runtime.us-east-1.amazonaws.com",
-      )
-      expect(AmazonBedrock.amazonBedrock({ apiKey: "k", region: "ap-south-1" }).model("m").api.baseURL).toBe(
-        "https://bedrock-runtime.ap-south-1.amazonaws.com",
-      )
-    }),
-  )
+      const compat = OpenAICompatible.openaiCompatible({
+        provider: "ollama",
+        baseURL: "http://localhost:11434/v1",
+        apiKey: false,
+      }).model("llama3.2")
+      expect(String(compat.provider)).toBe("ollama")
+      expect((yield* Api.resolveBaseURL(compat)).baseURL).toBe("http://localhost:11434/v1")
 
-  it.effect("surface bad settings as typed errors, not throws", () =>
-    Effect.gen(function* () {
-      const model = AmazonBedrock.amazonBedrock({ apiKey: "k", auth: "sigv4" }).model("m", { api: "responses" })
-      const error = yield* Api.resolveBaseURL(model).pipe(Effect.flip)
-      expect(error).toBeInstanceOf(ProviderConfigurationError)
-      expect(error.message).toBe("Amazon Bedrock Mantle SigV4 auth does not accept apiKey")
-      const request = yield* compileRequest(ai.request({ model, prompt: "hi" })).pipe(Effect.flip)
-      expect(request.reason).toMatchObject({
-        _tag: "InvalidRequest",
-        message: "Amazon Bedrock Mantle SigV4 auth does not accept apiKey",
-      })
-    }),
-  )
-
-  it.effect("read Google Vertex's project and location from the environment", () =>
-    Effect.gen(function* () {
-      const model = GoogleVertex.googleVertex({ accessToken: "t" }).model("gemini-3.5-flash")
-      const resolved = yield* Api.resolveBaseURL(model).pipe(
-        withEnv({ GOOGLE_CLOUD_PROJECT: "env-project", GOOGLE_CLOUD_LOCATION: "us-east5" }),
-      )
-      expect(resolved.baseURL).toBe(
-        "https://us-east5-aiplatform.googleapis.com/v1beta1/projects/env-project/locations/us-east5/publishers/google",
-      )
-      const tuned = yield* Api.resolveBaseURL(
-        GoogleVertex.googleVertex({ accessToken: "t", project: "p", location: "global" }).model("endpoints/42"),
-      )
-      expect(tuned.baseURL).toBe("https://aiplatform.googleapis.com/v1beta1/projects/p/locations/global")
+      const anthropic = AnthropicCompatible.anthropicCompatible({
+        provider: "local-anthropic",
+        baseURL: "http://localhost:8080/v1",
+        apiKey: "test",
+      }).model("claude-local")
+      expect(String(anthropic.provider)).toBe("local-anthropic")
+      expect((yield* Api.resolveBaseURL(anthropic)).baseURL).toBe("http://localhost:8080/v1")
     }),
   )
 })

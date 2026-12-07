@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { ai, Message } from "../src/index.js"
-import { Anthropic } from "../src/providers/anthropic.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
 import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { sseEvents } from "./lib/sse.js"
 
@@ -78,8 +78,8 @@ describe("apiKey: false", () => {
     expect(lastHeaders().get("authorization")).toBeNull()
   })
 
-  test("Anthropic sends no x-api-key header", async () => {
-    const model = Anthropic.model("claude-local", { apiKey: false, baseURL: baseURL() })
+  test("Anthropic-compatible sends no x-api-key header", async () => {
+    const model = AnthropicCompatible.model("claude-local", { apiKey: false, baseURL: baseURL() })
     const response = await ai.generate({ model, prompt: "hi" })
     expect(Message.text(response.message)).toBe("ok")
     expect(lastHeaders().get("x-api-key")).toBeNull()

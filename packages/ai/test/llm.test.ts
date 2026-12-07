@@ -9,7 +9,7 @@ import {
   ToolEntry,
   ToolNamespace,
 } from "../src/effect.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import * as OpenAIChat from "../src/protocols/openai-chat.js"
 import * as OpenAIResponses from "../src/protocols/openai-responses.js"
 import {
@@ -252,9 +252,9 @@ describe("llm constructors", () => {
   })
 
   test("generates and streams from input or a prebuilt request", async () => {
-    const model = OpenAI.openai({ apiKey: "test", baseURL: "https://openai.test/v1" }).model("gpt-4o-mini", {
-      api: "chat-completions",
-    })
+    const model = OpenAICompatible.openaiCompatible({ apiKey: "test", baseURL: "https://openai.test/v1" }).model(
+      "gpt-4o-mini",
+    )
     const layer = fixedResponse(
       sseEvents({ choices: [{ delta: { content: "Hello" } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }),
     )

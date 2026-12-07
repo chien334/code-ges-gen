@@ -1,9 +1,14 @@
 import { expect } from "bun:test"
 import { Effect, Schema } from "effect"
 import { ai, Message } from "../../src/effect.js"
-import { Anthropic } from "../../src/providers/anthropic.js"
-import { GoogleVertex } from "../../src/providers/google-vertex.js"
+import { AnthropicCompatible } from "../../src/providers/anthropic-compatible.js"
 import { testEffect } from "../lib/effect.js"
+
+const anthropic = AnthropicCompatible.anthropicCompatible({
+  provider: "anthropic",
+  baseURL: "https://api.anthropic.test/v1",
+  apiKey: "test",
+})
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
 import { generateResponse } from "../lib/response.js"
@@ -85,7 +90,7 @@ for (const fixture of [
     Effect.gen(function* () {
       const result = yield* ai.generate(
         ai.request({
-          model: Anthropic.anthropic({ apiKey: "test" }).model("claude-opus-4-6"),
+          model: anthropic.model("claude-opus-4-6"),
           prompt: "hello",
         }),
       )
@@ -141,7 +146,7 @@ testEffect(
   Effect.gen(function* () {
     const result = yield* ai.generate(
       ai.request({
-        model: Anthropic.anthropic({ apiKey: "test" }).model("claude-opus-4-6"),
+        model: anthropic.model("claude-opus-4-6"),
         prompt: "hello",
       }),
     )
@@ -158,8 +163,12 @@ testEffect(
 )
 
 for (const model of [
-  Anthropic.anthropic({ apiKey: "test" }).model("claude-opus-4-6"),
-  GoogleVertex.googleVertex({ accessToken: "test", project: "test" }).model("claude-opus-4-6", { api: "messages" }),
+  anthropic.model("claude-opus-4-6"),
+  AnthropicCompatible.anthropicCompatible({
+    provider: "custom-anthropic",
+    baseURL: "https://custom.anthropic.test/v1",
+    apiKey: "test",
+  }).model("claude-opus-4-6"),
 ]) {
   for (const summary of ["Summary of the conversation", null]) {
     const block = { type: "compaction", content: summary }
@@ -261,7 +270,7 @@ for (const events of [
       Effect.gen(function* () {
         const error = yield* ai
           .generate(
-            ai.request({ model: Anthropic.anthropic({ apiKey: "test" }).model("claude-opus-4-6"), prompt: "hello" }),
+            ai.request({ model: anthropic.model("claude-opus-4-6"), prompt: "hello" }),
           )
           .pipe(Effect.flip)
         expect(error.reason._tag).toBe("InvalidProviderOutput")

@@ -4,14 +4,21 @@ import { ai, LanguageModel, Message, ToolDefinition } from "../../src/effect.js"
 import { Api } from "../../src/api.js"
 import { Auth } from "../../src/route/auth.js"
 import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
-import { OpenAI } from "../../src/providers/openai.js"
-import { Azure } from "../../src/providers/azure.js"
-import { XAI } from "../../src/providers/xai.js"
-import { Anthropic } from "../../src/providers/anthropic.js"
+import { Provider } from "../../src/provider.js"
+import { AnthropicCompatible } from "../../src/providers/anthropic-compatible.js"
 import { OpenAICompatibleResponses } from "../../src/providers/openai-compatible-responses.js"
+import { statelessResponses } from "../../src/providers/open-responses-options.js"
+import { openAIDefaultOptions, type OpenAIOptionsInput } from "../../src/providers/openai-options.js"
 import { testEffect } from "../lib/effect.js"
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
+
+const openai = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.com/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api.with<OpenAIOptionsInput>({ options: statelessResponses }) },
+})({ apiKey: "test" })
 
 const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "opaque" }
 const retained = {
@@ -104,13 +111,9 @@ testEffect(
   }),
 )
 
-for (const model of [
-  OpenAI.openai({ apiKey: "test" }).model("fixture"),
-  Azure.azure({ apiKey: "test", resourceName: "test" }).model("fixture"),
-  XAI.xai({ apiKey: "test" }).model("fixture"),
-]) {
+for (const model of [openai.model("fixture")]) {
   const item = {
-    type: model.provider === "xai" ? "x_search_call" : "computer_call",
+    type: "computer_call",
     id: "hosted_1",
     status: "completed",
   }
@@ -159,7 +162,7 @@ for (const model of [
         ],
         [
           { ...request, native: { contextManagement: "invalid-generation-option" } },
-          model.provider === "xai" ? "UnsupportedOperation" : "InvalidRequest",
+          "InvalidRequest",
         ],
       ] as const) {
         const error = yield* ai.generate(candidate).pipe(Effect.flip)
@@ -213,7 +216,7 @@ const retainedItems = [
 ]
 
 for (const model of [
-  OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"),
+  openai.model("gpt-5.3-codex"),
   ...[undefined, "custom"].map((providerMetadataKey) =>
     LanguageModel.make({
       id: "fixture",
@@ -293,7 +296,7 @@ for (const overlay of [undefined, { service_tier: "priority", prompt_cache_key: 
   ).effect(`compact preserves supported request controls${overlay ? " with HTTP overrides" : ""}`, () =>
     ai.compact(
       ai.request({
-        model: OpenAI.openai({ apiKey: "test" }).model("fixture"),
+        model: openai.model("fixture"),
         prompt: "hello",
         affinity: "affinity",
         native: {
@@ -357,7 +360,7 @@ for (const item of [
     () =>
       Effect.gen(function* () {
         const error = yield* ai
-          .compact(ai.request({ model: OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"), prompt: "hello" }))
+          .compact(ai.request({ model: openai.model("gpt-5.3-codex"), prompt: "hello" }))
           .pipe(Effect.flip)
         expect(error.reason._tag).toBe("InvalidProviderOutput")
         expect(error.reason.body).toContain(JSON.stringify(item))
@@ -366,11 +369,7 @@ for (const item of [
   )
 }
 
-for (const model of [
-  OpenAI.openai({ apiKey: "test" }).model("fixture"),
-  Azure.azure({ apiKey: "test", resourceName: "test" }).model("fixture"),
-  XAI.xai({ apiKey: "test" }).model("fixture"),
-]) {
+for (const model of [openai.model("fixture")]) {
   const images = [undefined, "low", "high", "auto"].map((detail) => ({
     type: "input_image",
     image_url: "https://example.com/image.png",
@@ -401,32 +400,13 @@ for (const model of [
   )
 }
 
-testEffect(fixedResponse("must not execute")).effect("xAI rejects automatic compaction options", () =>
-  Effect.gen(function* () {
-    const request = {
-      ...ai.request({ model: XAI.xai({ apiKey: "test" }).model("grok-4.6"), prompt: "hello" }),
-      native: { contextManagement: [{ type: "compaction" }] },
-    }
-    const error = yield* ai.generate(request).pipe(Effect.flip)
-    expect(error.reason._tag).toBe("UnsupportedOperation")
-    expect(error.message).toContain("ai.compact")
-    if (error.reason._tag === "UnsupportedOperation") expect(error.reason.operation).toBe("in-band-compaction")
-  }),
-)
-
-for (const model of [
-  OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"),
-  Azure.azure({ apiKey: "test", resourceName: "test" }).model("deployment"),
-  XAI.xai({ apiKey: "test" }).model("grok-4.6"),
-]) {
+for (const model of [openai.model("gpt-5.3-codex")]) {
   testEffect(
     dynamicResponse(({ request, text, respond }) =>
       Effect.sync(() => {
         const body = JSON.parse(text)
         expect(request.method).toBe("POST")
-        expect(request.headers[model.provider === "azure" ? "api-key" : "authorization"]).toBe(
-          model.provider === "azure" ? "test" : "Bearer test",
-        )
+        expect(request.headers.authorization).toBe("Bearer test")
         if (new URL(request.url).pathname.endsWith("/responses/compact")) {
           expect(body).toEqual({
             model: model.id,
@@ -435,7 +415,7 @@ for (const model of [
               { type: "message", role: "user", content: [{ type: "input_text", text: "original" }] },
             ],
             include: ["reasoning.encrypted_content"],
-            ...(model.id === "gpt-5.3-codex" ? { reasoning: { effort: "medium", summary: "auto" } } : {}),
+            reasoning: { effort: "medium", summary: "auto" },
           })
           return respond(
             JSON.stringify({
@@ -463,7 +443,13 @@ for (const model of [
     ),
   ).effect(`${model.provider} explicitly compacts and replays the entire canonical window`, () =>
     Effect.gen(function* () {
-      const request = ai.request({ model, prompt: "original", system: "system", http: { body: { store: false } } })
+      const request = ai.request({
+        model,
+        prompt: "original",
+        system: "system",
+        native: openAIDefaultOptions(model.id),
+        http: { body: { store: false } },
+      })
       const compacted = yield* ai.compact(request)
       expect(compacted.usage?.totalTokens).toBe(1010)
       expect(compacted.replacement.map((message) => message.role)).toEqual(["user", "assistant"])
@@ -479,7 +465,10 @@ for (const model of [
 }
 
 for (const model of [
-  Anthropic.anthropic({ apiKey: "test" }).model("claude-opus-4-6"),
+  AnthropicCompatible.anthropicCompatible({
+    apiKey: "test",
+    baseURL: "https://anthropic.example/v1",
+  }).model("claude-opus-4-6"),
   OpenAICompatibleResponses.openaiCompatibleResponses({
     apiKey: "test",
     baseURL: "https://compatible.example/v1",
@@ -503,7 +492,7 @@ testEffect(
 ).effect("invalid explicit compaction preserves the original response and HTTP context", () =>
   Effect.gen(function* () {
     const error = yield* ai
-      .compact(ai.request({ model: OpenAI.openai({ apiKey: "test" }).model("gpt-5.3-codex"), prompt: "hello" }))
+      .compact(ai.request({ model: openai.model("gpt-5.3-codex"), prompt: "hello" }))
       .pipe(Effect.flip)
     expect(error.reason._tag).toBe("InvalidProviderOutput")
     expect(error.reason.body).toContain("original payload")

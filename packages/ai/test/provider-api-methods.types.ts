@@ -1,16 +1,13 @@
 import { ai } from "../src/index.js"
-import { DigitalOcean } from "../src/providers/digitalocean.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { OpenRouter } from "../src/providers/openrouter.js"
-import { Venice } from "../src/providers/venice.js"
-import { XAI } from "../src/providers/xai.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
+import { OpenAICompatibleResponses } from "../src/providers/openai-compatible-responses.js"
 
 const models = [
-  OpenAI.openai().model("x", { api: "chat-completions" }),
-  XAI.xai().model("x", { api: "chat-completions" }),
-  Venice.venice().model("x", { api: "chat-completions" }),
-  OpenRouter.openrouter().model("x", { api: "chat-completions" }),
-  DigitalOcean.digitalocean().model("x", { api: "chat-completions" }),
+  OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1" }).model("x"),
+  OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1" }).model("x", { api: "chat-completions" }),
+  OpenAICompatibleResponses.openaiCompatibleResponses({ baseURL: "http://localhost:11434/v1" }).model("x"),
+  AnthropicCompatible.anthropicCompatible({ baseURL: "http://localhost:8080/v1" }).model("x"),
 ]
 
 for (const model of models) {

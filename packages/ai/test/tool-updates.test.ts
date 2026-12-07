@@ -13,16 +13,13 @@ import {
 } from "../src/effect.js"
 import { toDefinitions } from "../src/tool.js"
 import { PromiseAPI } from "./lib/promise-api.js"
-import { Gemini } from "../src/protocols/gemini.js"
 import { TestLLM } from "../src/testing.js"
 import { Auth } from "../src/route/auth.js"
 import { compileRequest, prepareTransport } from "../src/route/client.js"
 import { AnthropicMessages } from "../src/protocols/anthropic-messages.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { OpenAIResponses } from "../src/protocols/openai-responses.js"
-import { gatewayProtocol } from "../src/protocols/utils/gateway-protocol.js"
-import { GoogleVertex } from "../src/providers/google-vertex.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
 import { planToolUpdates, type ToolUpdate } from "../src/tool-updates.js"
 import { it, testEffect } from "./lib/effect.js"
 import { dynamicResponse } from "./lib/http.js"
@@ -77,17 +74,6 @@ const chat = LanguageModel.make({
     baseURL: "https://api.openai.test/v1/",
     auth: Auth.bearer("test"),
     metadataKey: "openai",
-  }),
-  capabilities: updates(ALL),
-})
-
-const gemini = LanguageModel.make({
-  id: "gemini-3.5-flash",
-  provider: "google",
-  api: Gemini.api.with({
-    baseURL: "https://generativelanguage.test/v1beta/",
-    auth: Auth.header("x-goog-api-key", "test"),
-    metadataKey: "google",
   }),
   capabilities: updates(ALL),
 })
@@ -248,7 +234,6 @@ describe("planToolUpdates", () => {
 describe("leading declaration", () => {
   const routes = [
     ["OpenAI Chat", chat],
-    ["Gemini", gemini],
     ["Anthropic without updates", anthropic("claude-opus-5")],
     ["Anthropic", opus5],
     ["OpenAI Responses without updates", openai("gpt-6-astra")],
@@ -271,7 +256,7 @@ describe("leading declaration", () => {
 
   it.effect("folding every marker matches listing the final tools up front, with no empty system message", () =>
     Effect.gen(function* () {
-      for (const model of [chat, gemini, anthropic("claude-opus-5"), openai("gpt-6-astra")]) {
+      for (const model of [chat, anthropic("claude-opus-5"), openai("gpt-6-astra")]) {
         const withMarkers = yield* compileRequest(
           ai.request({ model, tools: [read, edit], messages: conversation, cache: "none" }),
         )
@@ -336,14 +321,8 @@ describe("ai.loop", () => {
 
 describe("protocol wrappers", () => {
   test("forward the tool update encoding", () => {
-    const wrapped = gatewayProtocol(AnthropicMessages.protocol, {
-      id: "gateway-anthropic",
-      prepare: (request) => Effect.succeed({ request, body: {} }),
-    })
-    expect(wrapped.toolUpdates).toBe(AnthropicMessages.protocol.toolUpdates)
-
-    const vertex = GoogleVertex.googleVertex({ accessToken: "test", location: "global", project: "test" })
-    expect(vertex.model("claude-opus-5", { api: "messages" }).api.protocol.toolUpdates).toBe(
+    const compat = AnthropicCompatible.anthropicCompatible({ apiKey: "test", baseURL: "https://example.test/v1" })
+    expect(compat.model("claude-opus-5").api.protocol.toolUpdates).toBe(
       AnthropicMessages.protocol.toolUpdates,
     )
   })
@@ -759,7 +738,12 @@ describe("OpenAI Responses tool updates", () => {
 
   it.effect("keeps hosted tools top-level and folds changes to them", () =>
     Effect.gen(function* () {
-      const image = OpenAI.imageGeneration()
+      const image = ToolDefinition.make({
+        name: "image_generation",
+        description: "Generate an image.",
+        inputSchema: { type: "object", properties: {} },
+        native: { openai: { type: "image_generation" } },
+      })
       const prepared = yield* compileRequest(ai.request({ model: astra, tools: [read, image], prompt: "Go." }))
       const added = yield* compileRequest(
         ai.request({

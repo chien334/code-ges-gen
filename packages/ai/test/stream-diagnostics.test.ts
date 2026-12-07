@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test"
 import { Effect, Schema, Stream } from "effect"
 import * as OpenAIChat from "../src/protocols/openai-chat.js"
 import { ai, AIError, HttpContext, InvalidProviderOutputError, LanguageModel } from "../src/effect.js"
-import { Anthropic } from "../src/providers/anthropic.js"
+import { AnthropicCompatible } from "../src/providers/anthropic-compatible.js"
 import { Api } from "../src/api.js"
 import { Framing } from "../src/route/framing.js"
 import { HttpTransport } from "../src/route/transport/index.js"
@@ -104,7 +104,10 @@ describe("Stream diagnostics", () => {
       const error = yield* ai
         .generate(
           ai.request({
-            model: Anthropic.anthropic({ apiKey: "test", baseURL: "https://provider.test" }).model("claude"),
+            model: AnthropicCompatible.anthropicCompatible({
+              apiKey: "test",
+              baseURL: "https://provider.test",
+            }).model("claude"),
             prompt: "Hello",
           }),
         )

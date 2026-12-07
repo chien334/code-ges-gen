@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { AI, Message } from "../src/index.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { handlerFetch } from "./lib/http.js"
 import { sseEvents } from "./lib/sse.js"
 
-const openai = OpenAI.openai({
+const openai = OpenAICompatible.openaiCompatible({
   apiKey: "test",
   baseURL: "https://openai.test/v1",
   headers: { "x-shared": "provider" },

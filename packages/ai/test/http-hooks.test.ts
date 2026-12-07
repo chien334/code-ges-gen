@@ -2,26 +2,89 @@ import { describe, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect } from "effect"
-import { AI, AIError, StreamEvent, Media, Message, type FetchMiddleware } from "../src/index.js"
-import { AssemblyAI } from "../src/providers/assemblyai.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { XAI } from "../src/providers/xai.js"
+import { Effect, Schema } from "effect"
+import { AI, AIError, Media, Message, type FetchMiddleware } from "../src/index.js"
+import { OpenAIChat } from "../src/protocols/openai-chat.js"
+import { OpenAIDecisions } from "../src/protocols/openai-decisions.js"
+import { OpenAIEmbeddings } from "../src/protocols/openai-embeddings.js"
+import { OpenAIImages } from "../src/protocols/openai-images.js"
+import { OpenAIResponses } from "../src/protocols/openai-responses.js"
+import { Provider } from "../src/provider.js"
+import { Auth } from "../src/route/auth.js"
+import { MediaProtocol } from "../src/route/media-protocol.js"
+import { SpeechModel, SpeechResponse } from "../src/speech.js"
+import { TranscriptionModel, TranscriptionResponse } from "../src/transcription.js"
+import { VideoModel, VideoResponse } from "../src/video.js"
 import { handlerFetch } from "./lib/http.js"
 import { sseEvents } from "./lib/sse.js"
 
-// Every Promise method that talks to a provider must send its requests through the caller's `middleware`. The
-// Promise client runs the Effect API under `RequestExecutor.withMiddleware`, so this covers the Effect side too.
-// Adding a method to the client fails "lists every method" until it is listed here: as a provider call, with a way to
-// call it, or as a local helper.
-
-const openai = OpenAI.openai({ apiKey: "test", baseURL: "https://openai.test/v1" })
-const video = XAI.xai({ apiKey: "test", baseURL: "https://xai.test/v1" }).model("grok-imagine-video-1.5", {
-  api: "xai-video",
+const openai = Provider.make({
+  id: "openai",
+  baseURL: "https://openai.test/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: {
+    language: OpenAIResponses.api,
+    chat: OpenAIChat.api,
+    image: OpenAIImages.api,
+    decision: OpenAIDecisions.api,
+    embedding: OpenAIEmbeddings.api,
+  },
+})({ apiKey: "test" })
+const videoRoute = MediaProtocol.identity({ id: "test-video", name: "Test Video", provider: "test" })
+const speechRoute = MediaProtocol.identity({ id: "test-speech", name: "Test Speech", provider: "test" })
+const transcriptionRoute = MediaProtocol.identity({
+  id: "test-transcription",
+  name: "Test Transcription",
+  provider: "test",
 })
-const transcription = AssemblyAI.assemblyai({ apiKey: "test", baseURL: "https://assemblyai.test" }).model(
-  "universal-2",
-  { api: "assemblyai-transcription" },
+const video = VideoModel.fromRoute(
+  {
+    protocol: MediaProtocol.queued(videoRoute, {
+      token: Schema.String,
+      start: {
+        body: { from: () => Effect.succeed(MediaProtocol.json({})) },
+        decode: () => Effect.succeed({ token: "job", status: { status: "running" as const } }),
+      },
+      status: { path: (id) => `/videos/${id}`, decode: () => Effect.succeed({ status: "completed" as const }) },
+      result: {
+        path: (id) => `/videos/${id}`,
+        decode: () => Effect.succeed(new VideoResponse({ videos: [] })),
+      },
+    }),
+    baseURL: "https://video.test/v1",
+    path: "/videos",
+  },
+  { id: "test-video", auth: Auth.bearer("test") },
+)
+const speech = SpeechModel.fromRoute(
+  {
+    protocol: MediaProtocol.inline(speechRoute, {
+      body: { from: () => Effect.succeed(MediaProtocol.json({})) },
+      response: { decode: () => Effect.succeed(new SpeechResponse({ audio: Media.bytes(Uint8Array.of(1), "audio/mpeg") })) },
+    }),
+    baseURL: "https://speech.test/v1",
+    path: "/speech",
+  },
+  { id: "test-speech", auth: Auth.bearer("test") },
+)
+const transcription = TranscriptionModel.fromRoute(
+  {
+    protocol: MediaProtocol.queued(transcriptionRoute, {
+      token: Schema.String,
+      start: {
+        body: { from: () => Effect.succeed(MediaProtocol.json({})) },
+        decode: () => Effect.succeed({ token: "tr_1", status: { status: "running" as const } }),
+      },
+      status: { path: (id) => `/transcriptions/${id}`, decode: () => Effect.succeed({ status: "completed" as const }) },
+      result: {
+        path: (id) => `/transcriptions/${id}`,
+        decode: () => Effect.succeed(new TranscriptionResponse({ text: "" })),
+      },
+    }),
+    baseURL: "https://transcription.test/v1",
+    path: "/transcriptions",
+  },
+  { id: "test-transcription", auth: Auth.bearer("test") },
 )
 const audio = Media.bytes(Uint8Array.from([0x49, 0x44, 0x33, 1, 2, 3]), "audio/mpeg")
 const image = openai.model("gpt-image-2", { api: "openai-images" })
@@ -64,16 +127,8 @@ const providerCalls: Record<string, Call> = {
   "video.status": (ai, middleware) => ai.video.status(video, "job", { middleware }),
   "video.result": (ai, middleware) => ai.video.result(video, "job", { middleware }),
   "video.cancel": (ai, middleware) => ai.video.cancel(video, "job", { middleware }),
-  "speech.generate": (ai, middleware) =>
-    ai.speech.generate(
-      { model: openai.model("gpt-4o-mini-tts", { api: "openai-speech" }), text: "Hello" },
-      { middleware },
-    ),
-  "speech.stream": (ai, middleware) =>
-    ai.speech.stream(
-      { model: openai.model("gpt-4o-mini-tts", { api: "openai-speech" }), text: "Hello" },
-      { middleware },
-    ),
+  "speech.generate": (ai, middleware) => ai.speech.generate({ model: speech, text: "Hello" }, { middleware }),
+  "speech.stream": (ai, middleware) => ai.speech.stream({ model: speech, text: "Hello" }, { middleware }),
   "transcription.generate": (ai, middleware) =>
     ai.transcription.generate({ model: transcription, audio }, { middleware }),
   "transcription.stream": (ai, middleware) => ai.transcription.stream({ model: transcription, audio }, { middleware }),

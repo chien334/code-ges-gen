@@ -1,31 +1,37 @@
 import { describe, expect } from "bun:test"
-import { Deferred, Effect, Fiber, Layer, Redacted, Stream } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { AI, ai, type AIError, LanguageModel, Media, Message } from "../src/effect.js"
-import { Realtime } from "../src/experimental.js"
 import { Api } from "../src/api.js"
 import { Auth } from "../src/route/auth.js"
 import { RequestExecutor } from "../src/route/executor.js"
+import { MediaProtocol } from "../src/route/media-protocol.js"
 import { mergeTransport } from "../src/schema/index.js"
 import { Provider } from "../src/provider.js"
-import { AssemblyAITranscription } from "../src/protocols/assemblyai-transcription.js"
+import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { OpenAIDecisions } from "../src/protocols/openai-decisions.js"
 import { OpenAIEmbeddings } from "../src/protocols/openai-embeddings.js"
 import { OpenAIImages } from "../src/protocols/openai-images.js"
-import { OpenAISpeech } from "../src/protocols/openai-speech.js"
-import { SeedanceVideo } from "../src/protocols/seedance-video.js"
-import { BytePlus } from "../src/providers/byteplus.js"
-import { OpenAI } from "../src/providers/openai.js"
+import { OpenAIResponses } from "../src/protocols/openai-responses.js"
+import { SpeechModel, SpeechResponse } from "../src/speech.js"
+import { TranscriptionModel, TranscriptionResponse } from "../src/transcription.js"
+import { VideoModel, VideoResponse } from "../src/video.js"
 import { dynamicResponse, handlerLayer } from "./lib/http.js"
 import { deltaChunk, finishChunk } from "./lib/openai-chunks.js"
 import { sseEvents, sseRaw } from "./lib/sse.js"
 import { it } from "./lib/effect.js"
 
-const openai = OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" })
-const model = openai.model("gpt-4.1-mini", { api: "chat-completions" })
-const video = BytePlus.byteplus({ baseURL: "https://api.byteplus.test/v3", apiKey: "test" }).model("seedance-1-5", {
-  api: "seedance-video",
+const openaiProvider = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.test/v1/",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: {
+    language: OpenAIResponses.api,
+    chat: OpenAIChat.api,
+  },
 })
+const openai = openaiProvider({ apiKey: "test" })
+const model = openai.model("gpt-4.1-mini", { api: "chat-completions" })
 const SSE = { headers: { "content-type": "text/event-stream" } }
 
 const silentServer = dynamicResponse(() => Effect.never)
@@ -187,29 +193,71 @@ describe("HTTP transport timeouts", () => {
     Effect.gen(function* () {
       const timeout = { headers: 1_000 }
       const transport = { http: { timeout } }
-      const timedOpenAI = OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" })
+      const timedOpenAI = openaiProvider({ apiKey: "test" })
       const openaiConnection = {
         baseURL: "https://api.openai.test/v1/",
         auth: Auth.fromAuthentication(Provider.apiKey("OPENAI_API_KEY"), "test"),
       }
-      const timedVideo = Api.bind(
-        SeedanceVideo.api.with({
-          baseURL: "https://api.byteplus.test/v3",
-          auth: Auth.fromAuthentication(Provider.apiKey("BYTEPLUS_API_KEY"), "test"),
-        }),
-        "byteplus",
-      ).model({ id: "seedance-1-5", transport })
-      const timedTranscription = Api.bind(
-        AssemblyAITranscription.api.with({
-          baseURL: "https://assemblyai.test",
-          auth: Auth.fromAuthentication(Provider.apiKey("ASSEMBLYAI_API_KEY", { prefix: "" }), "test"),
-        }),
-        "assemblyai",
-      ).model({ id: "universal-2", transport })
-      const timedSpeech = Api.bind(OpenAISpeech.api.with(openaiConnection), "openai").model({
-        id: "gpt-4o-mini-tts",
-        transport,
-      })
+      const timedVideo = VideoModel.fromRoute(
+        {
+          protocol: MediaProtocol.queued(MediaProtocol.identity({ id: "test-video", name: "Video", provider: "test" }), {
+            token: Schema.String,
+            start: {
+              body: { from: () => Effect.succeed(MediaProtocol.json({})) },
+              decode: () => Effect.succeed({ token: "job", status: { status: "running" as const } }),
+            },
+            status: { path: (id) => `/videos/${id}`, decode: () => Effect.succeed({ status: "completed" as const }) },
+            result: {
+              path: (id) => `/videos/${id}`,
+              decode: () => Effect.succeed(new VideoResponse({ videos: [] })),
+            },
+          }),
+          baseURL: "https://video.test/v1",
+          path: "/videos",
+        },
+        { id: "test-video", auth: openaiConnection.auth, transport },
+      )
+      const timedTranscription = TranscriptionModel.fromRoute(
+        {
+          protocol: MediaProtocol.queued(
+            MediaProtocol.identity({ id: "test-transcription", name: "Transcription", provider: "test" }),
+            {
+              token: Schema.String,
+              start: {
+                body: { from: () => Effect.succeed(MediaProtocol.json({})) },
+                decode: () => Effect.succeed({ token: "tr_1", status: { status: "running" as const } }),
+              },
+              status: {
+                path: (id) => `/transcriptions/${id}`,
+                decode: () => Effect.succeed({ status: "completed" as const }),
+              },
+              result: {
+                path: (id) => `/transcriptions/${id}`,
+                decode: () => Effect.succeed(new TranscriptionResponse({ text: "" })),
+              },
+            },
+          ),
+          baseURL: "https://transcription.test/v1",
+          path: "/transcriptions",
+        },
+        { id: "test-transcription", auth: openaiConnection.auth, transport },
+      )
+      const timedSpeech = SpeechModel.fromRoute(
+        {
+          protocol: MediaProtocol.inline(
+            MediaProtocol.identity({ id: "test-speech", name: "Speech", provider: "test" }),
+            {
+              body: { from: () => Effect.succeed(MediaProtocol.json({})) },
+              response: {
+                decode: () => Effect.succeed(new SpeechResponse({ audio: Media.bytes(Uint8Array.of(1), "audio/mpeg") })),
+              },
+            },
+          ),
+          baseURL: "https://speech.test/v1",
+          path: "/speech",
+        },
+        { id: "test-speech", auth: openaiConnection.auth, transport },
+      )
       const audio = Media.bytes(Uint8Array.from([0x49, 0x44, 0x33, 1, 2, 3]), "audio/mpeg")
       const image = Api.bind(OpenAIImages.api.with(openaiConnection), "openai").model({ id: "gpt-image-2", transport })
       const chat = {
@@ -308,15 +356,6 @@ describe("HTTP transport timeouts", () => {
         })
 
       for (const effect of Object.values(calls)) yield* check(effect)
-      yield* check(
-        Realtime.connect({
-          engine: Realtime.engines[1],
-          model: "gpt-realtime",
-          apiKey: Redacted.make("test"),
-          transport: { type: "websocket" },
-          timeout,
-        }),
-      )
     }),
   )
 })

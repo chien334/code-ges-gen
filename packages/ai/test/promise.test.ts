@@ -5,21 +5,27 @@ import { join } from "node:path"
 import { Effect, Schema } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { AIError, Media, Message } from "../src/effect.js"
-import { SpeechEvent } from "../src/speech.js"
 import { AI, type RunOptions, tool, ai } from "../src/index.js"
-import { AssemblyAI } from "../src/providers/assemblyai.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { XAI } from "../src/providers/xai.js"
+import { OpenAIChat } from "../src/protocols/openai-chat.js"
+import { OpenAIImages } from "../src/protocols/openai-images.js"
+import { OpenAIResponses } from "../src/protocols/openai-responses.js"
+import { Provider } from "../src/provider.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
 import { handlerFetch, json } from "./lib/http.js"
 import { finishChunk, toolCallChunk } from "./lib/openai-chunks.js"
 import { sseEvents } from "./lib/sse.js"
 
-const openai = OpenAI.openai({ apiKey: "test", baseURL: "https://openai.test/v1" })
-const xai = XAI.xai({ apiKey: "test", baseURL: "https://xai.test/v1" })
-const assemblyai = AssemblyAI.assemblyai({ apiKey: "test", baseURL: "https://assemblyai.test" }).model("universal-2", {
-  api: "assemblyai-transcription",
-})
-const audio = Media.url("https://audio.test/hello.mp3")
+const openai = Provider.make({
+  id: "openai",
+  baseURL: "https://openai.test/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: {
+    language: OpenAIResponses.api,
+    chat: OpenAIChat.api,
+    image: OpenAIImages.api,
+  },
+})({ apiKey: "test" })
+const compatible = OpenAICompatible.openaiCompatible({ apiKey: "test", baseURL: "https://slow.test/v1" })
 
 const chatBody = sseEvents(
   { choices: [{ delta: { content: "Hello" } }] },
@@ -28,10 +34,8 @@ const chatBody = sseEvents(
 )
 
 /**
- * Executor layer that answers chat completions with SSE text, image generations with one base64 PNG, xAI video
- * requests with a pending submission that succeeds on the second poll, speech with raw audio or SSE audio deltas, OpenAI
- * transcription with JSON or SSE text deltas, AssemblyAI transcripts that complete on the second poll, and `slow.test`
- * chat completions that send one text delta and never finish.
+ * Executor layer that answers chat completions with SSE text, image generations with one base64 PNG,
+ * and `slow.test` chat completions that send one text delta and never finish.
  */
 const executor = (seen: Array<string>) =>
   handlerFetch((input) =>
@@ -67,60 +71,6 @@ const executor = (seen: Array<string>) =>
         )
       if (web.url.endsWith("/chat/completions"))
         return input.respond(chatBody, { headers: { "content-type": "text/event-stream" } })
-      if (web.url.endsWith("/audio/speech"))
-        return JSON.parse(input.text).stream_format === "sse"
-          ? input.respond(
-              sseEvents(
-                { type: "speech.audio.delta", audio: "AQI=" },
-                { type: "speech.audio.delta", audio: "Aw==" },
-                { type: "speech.audio.done", usage: { input_tokens: 4, output_tokens: 8, total_tokens: 12 } },
-              ),
-              { headers: { "content-type": "text/event-stream" } },
-            )
-          : input.respond(Uint8Array.from([1, 2, 3]), { headers: { "content-type": "audio/pcm" } })
-      if (web.url.endsWith("/audio/transcriptions"))
-        return input.text.includes('name="stream"')
-          ? input.respond(
-              sseEvents(
-                { type: "transcript.text.delta", delta: "Hello" },
-                { type: "transcript.text.delta", delta: " there." },
-                { type: "transcript.text.done", text: "Hello there." },
-              ),
-              { headers: { "content-type": "text/event-stream" } },
-            )
-          : input.respond(JSON.stringify({ text: "Hello there." }), {
-              headers: { "content-type": "application/json" },
-            })
-      if (web.url.endsWith("/v2/transcript"))
-        return input.respond(JSON.stringify({ id: "tr_1", status: "queued" }), {
-          headers: { "content-type": "application/json" },
-        })
-      if (web.url.endsWith("/v2/transcript/tr_1")) {
-        const polls = seen.filter((url) => url.endsWith("/v2/transcript/tr_1")).length
-        return input.respond(
-          JSON.stringify(
-            polls === 1
-              ? { id: "tr_1", status: "processing" }
-              : { id: "tr_1", status: "completed", text: "Hello there." },
-          ),
-          { headers: { "content-type": "application/json" } },
-        )
-      }
-      if (web.url.endsWith("/videos/generations"))
-        return input.respond(JSON.stringify({ request_id: "req_1" }), {
-          headers: { "content-type": "application/json" },
-        })
-      if (web.url.endsWith("/videos/req_1")) {
-        const polls = seen.filter((url) => url.endsWith("/videos/req_1")).length
-        return input.respond(
-          JSON.stringify(
-            polls === 1
-              ? { status: "pending", progress: 50 }
-              : { status: "done", video: { url: "https://vidgen.x.ai/out.mp4" } },
-          ),
-          { headers: { "content-type": "application/json" } },
-        )
-      }
       return input.respond(JSON.stringify({ error: { message: "not found" } }), {
         status: 404,
         headers: { "content-type": "application/json" },
@@ -195,34 +145,6 @@ describe("AI promise client", () => {
     await ai.dispose()
   })
 
-  test("starts video jobs and reads their status and result by token over the same runtime", async () => {
-    const seen: Array<string> = []
-    const ai = AI.make({ fetch: executor(seen) })
-    const model = xai.model("grok-imagine-video-1.5", { api: "xai-video" })
-
-    const job = await ai.video.start({ model, prompt: "A kite" })
-    expect(job).toEqual({ id: "req_1" })
-
-    // The ID is plain text: store it and read the job back from any process.
-    const id = job.id
-    expect(await ai.video.status(model, id)).toEqual({ status: "running", progress: 0.5 })
-    expect(await ai.video.status(model, id)).toEqual({ status: "completed" })
-    const response = await ai.video.result(model, id)
-    expect(response.videos[0]).toBeInstanceOf(Media.Asset)
-    expect(response.videos[0].source).toMatchObject({ type: "url", url: "https://vidgen.x.ai/out.mp4" })
-    expect(await ai.video.cancel(model, id).catch((error: unknown) => error)).toMatchObject({
-      reason: { _tag: "UnsupportedOperation" },
-    })
-
-    expect(seen).toEqual([
-      "https://xai.test/v1/videos/generations",
-      "https://xai.test/v1/videos/req_1",
-      "https://xai.test/v1/videos/req_1",
-      "https://xai.test/v1/videos/req_1",
-    ])
-    await ai.dispose()
-  })
-
   test("rejects image job calls on an inline route without a request", async () => {
     const seen: Array<string> = []
     const ai = AI.make({ fetch: executor(seen) })
@@ -266,28 +188,6 @@ describe("AI promise client", () => {
     expect(ai.canCompact(responses)).toBe(true)
     expect(ai.canCompact(responses, { mechanism: "trigger" })).toBe(true)
     expect(ai.canCompact(ai.request(request))).toBe(false)
-    await ai.dispose()
-  })
-
-  test("reads a started transcription's status and result by job ID", async () => {
-    const ai = AI.make({ fetch: executor([]) })
-    const job = await ai.transcription.start({ model: assemblyai, audio })
-    expect(job).toEqual({ id: "tr_1" })
-    expect(await ai.transcription.status(assemblyai, job.id)).toEqual({ status: "running" })
-    expect(await ai.transcription.status(assemblyai, job.id)).toEqual({ status: "completed" })
-    expect((await ai.transcription.result(assemblyai, job.id)).text).toBe("Hello there.")
-    expect(await ai.transcription.cancel(assemblyai, job.id).catch((error: unknown) => error)).toMatchObject({
-      reason: { _tag: "UnsupportedOperation", operation: "transcription.cancel" },
-    })
-    await ai.dispose()
-  })
-
-  test("streams a queued transcription's progress, then its transcript", async () => {
-    const ai = AI.make({ fetch: executor([]) })
-    const events: Array<string> = []
-    for await (const event of ai.transcription.stream({ model: assemblyai, audio }, { poll: { interval: 10 } }))
-      events.push(event.type)
-    expect(events).toEqual(["generation-progress", "finish"])
     await ai.dispose()
   })
 
@@ -343,51 +243,6 @@ describe("AI promise client", () => {
     }
   })
 
-  test("generates, streams, and starts transcriptions over the same runtime", async () => {
-    const ai = AI.make({ fetch: executor([]) })
-    const audio = Media.url("https://audio.test/hello.mp3")
-    const bytes = Media.bytes(Uint8Array.from([0x49, 0x44, 0x33]), "audio/mpeg")
-
-    expect(
-      (
-        await ai.transcription.generate({
-          model: openai.model("gpt-4o-mini-transcribe", { api: "openai-transcription" }),
-          audio: bytes,
-        })
-      ).text,
-    ).toBe("Hello there.")
-
-    const deltas: Array<string> = []
-    for await (const event of ai.transcription.stream({
-      model: openai.model("gpt-4o-mini-transcribe", { api: "openai-transcription" }),
-      audio: bytes,
-    }))
-      if (event.type === "text-delta") deltas.push(event.text)
-    expect(deltas).toEqual(["Hello", " there."])
-
-    const model = AssemblyAI.assemblyai({ apiKey: "test", baseURL: "https://assemblyai.test" }).model("universal-2", {
-      api: "assemblyai-transcription",
-    })
-    expect(await ai.transcription.start({ model, audio })).toEqual({ id: "tr_1" })
-    expect((await ai.transcription.generate({ model, audio }, { poll: { interval: 10 } })).text).toBe("Hello there.")
-    await ai.dispose()
-  })
-
-  test("generates and streams speech over the same runtime", async () => {
-    const ai = AI.make({ fetch: executor([]) })
-    const model = openai.model("gpt-4o-mini-tts", { api: "openai-speech" })
-
-    const response = await ai.speech.generate({ model, text: "Hello", voice: "coral", format: "pcm" })
-    expect(await ai.bytes(response.audio)).toEqual(Uint8Array.from([1, 2, 3]))
-
-    const events: Array<SpeechEvent> = []
-    for await (const event of ai.speech.stream({ model, text: "Hello", voice: "coral" })) events.push(event)
-    expect(events.map((event) => event.type)).toEqual(["audio-delta", "audio-delta", "finish"])
-    const finish = events.find((event) => event.type === "finish")
-    expect(await ai.bytes(finish!.audio)).toEqual(Uint8Array.from([1, 2, 3]))
-    await ai.dispose()
-  })
-
   test("rethrows AIError unchanged and honors abort signals", async () => {
     const ai = AI.make({ fetch: executor([]) })
 
@@ -424,9 +279,7 @@ describe("AI promise client", () => {
 
   test("aborted calls reject and aborted streams throw with the signal's reason", async () => {
     const ai = AI.make({ fetch: executor([]) })
-    const slow = OpenAI.openai({ apiKey: "test", baseURL: "https://slow.test/v1" }).model("gpt-4o-mini", {
-      api: "chat-completions",
-    })
+    const slow = compatible.model("gpt-4o-mini", { api: "chat-completions" })
     const aborted = new AbortController()
     aborted.abort()
     const reason = new Error("mine")
@@ -443,15 +296,6 @@ describe("AI promise client", () => {
       await ai.generate({ model: slow, prompt: "Hello" }, { signal: inFlight.signal }).catch((error: unknown) => error),
     ).toBe(reason)
 
-    const preAborted = await Array.fromAsync(
-      ai.speech.stream(
-        { model: openai.model("gpt-4o-mini-tts", { api: "openai-speech" }), text: "Hello" },
-        { signal: aborted.signal },
-      ),
-    ).catch((error: unknown) => error)
-    expect(preAborted).toBe(aborted.signal.reason)
-    expect(preAborted).toMatchObject({ name: "AbortError" })
-
     const midStream = new AbortController()
     const deltas: Array<string> = []
     const midStreamFailure = await Array.fromAsync(
@@ -466,26 +310,12 @@ describe("AI promise client", () => {
     expect(midStreamFailure).toBe(midStream.signal.reason)
     expect(midStreamFailure).toMatchObject({ name: "AbortError" })
 
-    const polling = new AbortController()
-    const events: Array<string> = []
-    const eventsFailure = await Array.fromAsync(
-      ai.transcription.stream({ model: assemblyai, audio }, { poll: { interval: 60_000 }, signal: polling.signal }),
-      (event) => {
-        events.push(event.type)
-        polling.abort(reason)
-      },
-    ).catch((error: unknown) => error)
-    expect(events).toEqual(["generation-progress"])
-    expect(eventsFailure).toBe(reason)
-
     await ai.dispose()
   })
 
   test("breaking out of an abortable stream cleans up without throwing", async () => {
     const ai = AI.make({ fetch: executor([]) })
-    const slow = OpenAI.openai({ apiKey: "test", baseURL: "https://slow.test/v1" }).model("gpt-4o-mini", {
-      api: "chat-completions",
-    })
+    const slow = compatible.model("gpt-4o-mini", { api: "chat-completions" })
     const controller = new AbortController()
     const deltas: Array<string> = []
     for await (const event of ai.stream({ model: slow, prompt: "Hello" }, { signal: controller.signal })) {

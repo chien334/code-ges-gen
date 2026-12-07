@@ -1,16 +1,25 @@
 import { expect } from "bun:test"
 import { Effect, Schema } from "effect"
 import { ai, Media, Message } from "../../src/effect.js"
-import { OpenAI } from "../../src/providers/openai.js"
-import { Azure } from "../../src/providers/azure.js"
-import { XAI } from "../../src/providers/xai.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
+import { OpenAICompatibleResponses } from "../../src/providers/openai-compatible-responses.js"
 import { compileRequest } from "../../src/route/client.js"
 import { it } from "../lib/effect.js"
 
+const openai = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.com/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})({ apiKey: "test" })
+
 for (const model of [
-  OpenAI.openai({ apiKey: "test" }).model("fixture"),
-  Azure.azure({ apiKey: "test", resourceName: "test" }).model("fixture"),
-  XAI.xai({ apiKey: "test" }).model("fixture"),
+  openai.model("fixture"),
+  OpenAICompatibleResponses.openaiCompatibleResponses({
+    apiKey: "test",
+    baseURL: "https://responses.example.test/v1",
+  }).model("fixture"),
 ]) {
   it.effect(`${model.provider} preserves image detail through message serialization and lowering`, () =>
     Effect.gen(function* () {
@@ -45,7 +54,7 @@ it.effect("rejects malformed image detail instead of silently discarding it", ()
   Effect.gen(function* () {
     const error = yield* compileRequest(
       ai.request({
-        model: OpenAI.openai({ apiKey: "test" }).model("fixture"),
+        model: openai.model("fixture"),
         messages: [
           Message.user({
             type: "media",

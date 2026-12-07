@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { Base64 } from "effect/encoding"
 import { ai, AIError, Media, MediaPart } from "../src/effect.js"
-import { OpenAI } from "../src/providers/openai.js"
-import { OpenCode } from "../src/providers/opencode.js"
+import { OpenAICompatible } from "../src/providers/openai-compatible.js"
+
+const compatible = OpenAICompatible.openaiCompatible({ baseURL: "http://localhost:11434/v1", apiKey: "test" })
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const PNG_BASE64 = Base64.encode(PNG)
@@ -61,7 +62,7 @@ describe("Media.make", () => {
 describe("plain file input", () => {
   test("request media parts accept plain data", () => {
     const request = ai.request({
-      model: OpenAI.openai({ apiKey: "test" }).model("gpt-4o-mini", { api: "chat-completions" }),
+      model: compatible.model("gpt-4o-mini"),
       prompt: [
         { type: "text", text: "Describe these" },
         { type: "media", media: PNG, filename: "a.png" },
@@ -77,7 +78,7 @@ describe("plain file input", () => {
 
   test("image edit inputs accept plain data", () => {
     const request = ai.image.request({
-      model: OpenAI.openai({ apiKey: "test" }).model("gpt-image-2", { api: "openai-images" }),
+      model: compatible.model("gpt-image-2", { api: "openai-images" }),
       prompt: "Make it blue",
       images: [PNG, `data:image/png;base64,${PNG_BASE64}`, "https://example.test/a.png"],
     })
@@ -87,7 +88,7 @@ describe("plain file input", () => {
 
   test("decision media parts accept plain data", () => {
     const request = ai.decision.request({
-      model: OpenCode.opencode({ apiKey: "test" }).model("jev-1.13", { api: "system-one" }),
+      model: compatible.model("jev-1.13", { api: "system-one" }),
       input: [
         { type: "text", text: "Is this a receipt?" },
         { type: "media", media: "AQID", mediaType: "image/png", filename: "a.png" },

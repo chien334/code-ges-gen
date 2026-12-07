@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Effect, Layer, Logger, Ref, Stream } from "effect"
+import { ConfigProvider, Effect, Layer, Ref, Stream } from "effect"
 import { Headers, HttpClientRequest } from "effect/http"
 import {
   AI,
@@ -21,10 +21,8 @@ import { Auth } from "../../src/route/auth.js"
 import { RequestExecutor } from "../../src/route/executor.js"
 import { WebSocketTransport, type ChannelCreate, type ChannelObservation } from "../../src/route/transport/index.js"
 import { compileRequest } from "../../src/route/client.js"
-import * as Azure from "../../src/providers/azure.js"
-import * as OpenAI from "../../src/providers/openai.js"
-import * as XAI from "../../src/providers/xai.js"
-import { Meta } from "../../src/providers/meta.js"
+import * as Provider from "../../src/provider.js"
+import { openAIDefaultOptions, type OpenAIOptionsInput } from "../../src/providers/openai-options.js"
 import { OpenAICompatibleResponses } from "../../src/protocols/openai-compatible-responses.js"
 import * as OpenAIResponses from "../../src/protocols/openai-responses.js"
 import { OpenResponses } from "../../src/protocols/open-responses.js"
@@ -47,7 +45,33 @@ const model = LanguageModel.make({
   }),
 })
 
-const xaiModel = XAI.xai({ apiKey: "test", baseURL: "https://api.x.ai/v1" }).model("grok-4.5")
+const foreignModel = LanguageModel.make({
+  id: "foreign-model",
+  provider: "foreign",
+  api: OpenAICompatibleResponses.api.with({ baseURL: "https://api.example.test/v1", auth: Auth.bearer("test") }),
+})
+
+const openai = (settings?: Provider.Settings<OpenAIOptionsInput>) =>
+  Provider.make({
+    id: "openai",
+    auth: Provider.apiKey("OPENAI_API_KEY"),
+    baseURL: "https://api.openai.test/v1/",
+    apis: { "openai-responses": OpenAIResponses.api },
+  })({ store: false, ...settings })
+
+const openaiModel = (modelID: string, settings?: Provider.Settings<OpenAIOptionsInput>) => {
+  const instance = openai(settings).model(modelID)
+  const defaults = openAIDefaultOptions(modelID)
+  return defaults ? LanguageModel.update(instance, { api: instance.api.with({ options: { native: defaults } }) }) : instance
+}
+
+const imageGenerationTool = (options: Record<string, unknown>) =>
+  ToolDefinition.make({
+    name: "image_generation",
+    description: "Generate or edit an image using OpenAI's hosted image generation tool.",
+    inputSchema: { type: "object", properties: {} },
+    native: { openai: { type: "image_generation", ...options } },
+  })
 
 const baseChannelObserve = (_create: ChannelCreate, frame: string): Effect.Effect<ChannelObservation, AIError> => {
   const event = ProviderShared.decodeJson(frame)
@@ -150,7 +174,7 @@ describe("OpenAI Responses route", () => {
         ai.request({
           model,
           prompt: "Show me a rooftop garden.",
-          tools: [OpenAI.imageGeneration({ action: "generate", quality: "high", size: "1024x1024" })],
+          tools: [imageGenerationTool({ action: "generate", quality: "high", size: "1024x1024" })],
           toolChoice: { type: "tool", name: "image_generation" },
         }),
       )
@@ -278,7 +302,7 @@ describe("OpenAI Responses route", () => {
         ai.request({
           model,
           prompt: "Show me a rooftop garden.",
-          tools: [OpenAI.imageGeneration({ outputCompression: -1, partialImages: 4, size: "bogus" })],
+          tools: [imageGenerationTool({ outputCompression: -1, partialImages: 4, size: "bogus" })],
         }),
       ).pipe(Effect.flip)
 
@@ -493,10 +517,10 @@ describe("OpenAI Responses route", () => {
       })
       const response = yield* generateResponse(
         ai.request({
-          model: OpenAI.openai({
-            baseURL: "https://api.openai.test/v1/",
+          model: openai({
             apiKey: "test",
             headers: { "openai-beta": "custom-protocol" },
+            include: ["reasoning.encrypted_content"],
           }).model("gpt-4.1-mini"),
           prompt: "Say hello.",
         }),
@@ -547,7 +571,7 @@ describe("OpenAI Responses route", () => {
         RequestExecutor.Service,
         RequestExecutor.Service.of({ execute: () => Effect.die("unexpected HTTP request") }),
       )
-      const model = OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini")
+      const model = openai({ apiKey: "test" }).model("gpt-4.1-mini")
 
       const errors = yield* Effect.forEach(["late", "mismatch"], (prompt) =>
         ai
@@ -583,7 +607,7 @@ describe("OpenAI Responses route", () => {
         RequestExecutor.Service,
         RequestExecutor.Service.of({ execute: () => Effect.die("unexpected HTTP request") }),
       )
-      const model = OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini")
+      const model = openai({ apiKey: "test" }).model("gpt-4.1-mini")
 
       const response = yield* ai
         .generate(ai.request({ model, prompt: "hi" }), { webSocket })
@@ -1086,7 +1110,7 @@ describe("OpenAI Responses route", () => {
       const response = yield* ai
         .generate(
           ai.request({
-            model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini"),
+            model: openai({ apiKey: "test" }).model("gpt-4.1-mini"),
             prompt: "Say hello.",
             http: {
               headers: { "x-request": "request" },
@@ -1153,7 +1177,7 @@ describe("OpenAI Responses route", () => {
       yield* ai
         .generate(
           ai.request({
-            model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini"),
+            model: openai({ apiKey: "test" }).model("gpt-4.1-mini"),
             prompt: "Say \uD800hello \u{1F600}.",
             http: { body: { metadata: { source: "overlay\uDC00" } } },
           }),
@@ -1190,145 +1214,6 @@ describe("OpenAI Responses route", () => {
       }
       expect(JSON.parse(yield* Ref.get(message))).toMatchObject(expected)
       expect(JSON.parse(yield* Ref.get(body))).toMatchObject(expected)
-    }),
-  )
-
-  it.effect("builds xAI WebSocket requests without OpenAI handshake headers", () =>
-    Effect.gen(function* () {
-      const deps = Layer.succeed(
-        RequestExecutor.Service,
-        RequestExecutor.Service.of({ execute: () => Effect.die("unexpected HTTP request") }),
-      )
-      const response = yield* generateResponse(ai.request({ model: xaiModel, prompt: "Say hello." }), {
-        webSocket: {
-          execute: (exchange) =>
-            Effect.gen(function* () {
-              expect(exchange.connect.url).toBe("wss://api.x.ai/v1/responses")
-              expect(exchange.connect.rotateAfterMs).toBe(24 * 60 * 1000)
-              expect(exchange.connect.headers.authorization).toBe("Bearer test")
-              expect(exchange.connect.headers["openai-beta"]).toBeUndefined()
-              expect(JSON.parse((yield* exchange.driver.create(undefined)).message)).toMatchObject({
-                type: "response.create",
-                model: "grok-4.5",
-                store: false,
-              })
-              return {
-                frames: Stream.make(
-                  JSON.stringify({ type: "response.created", response: { id: "resp_xai" } }),
-                  JSON.stringify({ type: "response.completed", response: { id: "resp_xai" } }),
-                ),
-                complete: Effect.void,
-              }
-            }),
-        },
-      }).pipe(Effect.provide(AI.layer.pipe(Layer.provide(deps))))
-
-      expect(response.finish.reason).toBe("stop")
-    }),
-  )
-
-  // Azure's WebSocket upgrade accepts the same credential header as HTTP: `api-key` for keys,
-  // `Authorization: Bearer` for Entra tokens. Rewriting a key into a bearer is rejected.
-  it.effect("builds Azure WebSocket requests with v1 URLs and the route's auth header", () =>
-    Effect.gen(function* () {
-      const deps = Layer.succeed(
-        RequestExecutor.Service,
-        RequestExecutor.Service.of({ execute: () => Effect.die("unexpected HTTP request") }),
-      )
-      const entra = Azure.azure({ resourceName: "opencode-test" }).model("deployment")
-      const cases = [
-        {
-          model: Azure.azure({ resourceName: "opencode-test", apiKey: "azure-key" }).model("deployment"),
-          headers: { "api-key": "azure-key", authorization: undefined },
-        },
-        {
-          model: LanguageModel.update(entra, { api: entra.api.with({ auth: Auth.bearer("entra-token") }) }),
-          headers: { "api-key": undefined, authorization: "Bearer entra-token" },
-        },
-      ]
-
-      yield* Effect.forEach(cases, (item) =>
-        ai
-          .generate(ai.request({ model: item.model, prompt: "Say hello." }), {
-            webSocket: {
-              execute: (exchange) =>
-                Effect.gen(function* () {
-                  expect(exchange.connect.url).toBe("wss://opencode-test.openai.azure.com/openai/v1/responses")
-                  expect(exchange.connect.rotateAfterMs).toBe(55 * 60 * 1000)
-                  expect(exchange.connect.headers.authorization).toBe(item.headers.authorization)
-                  expect(exchange.connect.headers["api-key"]).toBe(item.headers["api-key"])
-                  expect(exchange.connect.headers["openai-beta"]).toBeUndefined()
-                  expect(JSON.parse((yield* exchange.driver.create(undefined)).message)).toMatchObject({
-                    type: "response.create",
-                    model: "deployment",
-                    store: false,
-                  })
-                  return {
-                    frames: Stream.make(
-                      JSON.stringify({ type: "response.created", response: { id: "resp_azure" } }),
-                      JSON.stringify({ type: "response.completed", response: { id: "resp_azure" } }),
-                    ),
-                    complete: Effect.void,
-                  }
-                }),
-            },
-          })
-          .pipe(Effect.provide(AI.layer.pipe(Layer.provide(deps)))),
-      )
-    }),
-  )
-
-  it.effect("keeps unsupported Azure endpoints and API versions on HTTP", () =>
-    Effect.gen(function* () {
-      const cases = [
-        {
-          model: Azure.azure({
-            resourceName: "opencode-test",
-            apiKey: "azure-key",
-            apiVersion: "2025-04-01-preview",
-          }).model("deployment"),
-          url: "https://opencode-test.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
-        },
-        {
-          model: Azure.azure({
-            resourceName: "opencode-test",
-            apiKey: "azure-key",
-            useDeploymentBasedUrls: true,
-          }).model("deployment"),
-          url: "https://opencode-test.openai.azure.com/openai/deployments/deployment/responses?api-version=v1",
-        },
-        {
-          model: Azure.azure({ baseURL: "https://gateway.example/azure", apiKey: "azure-key" }).model("deployment"),
-          url: "https://gateway.example/azure/responses",
-        },
-      ]
-
-      const warnings: string[] = []
-      const logger = Logger.make((entry) => {
-        if (entry.logLevel !== "Warn") return
-        warnings.push(String(Array.isArray(entry.message) ? entry.message[0] : entry.message))
-      })
-      yield* Effect.forEach(cases, (item) =>
-        ai
-          .generate(ai.request({ model: item.model, prompt: "Say hello." }), {
-            webSocket: { execute: () => Effect.die("unexpected WebSocket request") },
-          })
-          .pipe(
-            Effect.provide(
-              dynamicResponse((input) =>
-                Effect.gen(function* () {
-                  expect(input.request.url).toBe(item.url)
-                  return input.respond(sseEvents({ type: "response.completed", response: {} }), {
-                    headers: { "content-type": "text/event-stream" },
-                  })
-                }),
-              ),
-            ),
-          ),
-      ).pipe(Effect.provide(Logger.layer([logger])))
-      expect(warnings).toEqual(
-        cases.map(() => "Azure OpenAI Responses does not offer WebSocket for this endpoint; using HTTP"),
-      )
     }),
   )
 
@@ -1372,7 +1257,7 @@ describe("OpenAI Responses route", () => {
       yield* ai
         .stream(
           ai.request({
-            model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini"),
+            model: openai({ apiKey: "test" }).model("gpt-4.1-mini"),
             prompt: "Say hello.",
           }),
           { webSocket },
@@ -1417,7 +1302,7 @@ describe("OpenAI Responses route", () => {
         ai
           .generate(
             ai.request({
-              model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini"),
+              model: openai({ apiKey: "test" }).model("gpt-4.1-mini"),
               prompt: "Say hello.",
             }),
             {
@@ -1483,7 +1368,7 @@ describe("OpenAI Responses route", () => {
             close: Effect.void,
           }),
       })
-      const model = OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini")
+      const model = openai({ apiKey: "test" }).model("gpt-4.1-mini")
 
       const errors = yield* Effect.forEach(["first", "second"], (prompt) =>
         ai
@@ -1558,40 +1443,11 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
-  it.effect("uses Azure api-key header for static OpenAI Responses keys", () =>
-    Effect.gen(function* () {
-      yield* ai
-        .generate({
-          ...request,
-          model: Azure.azure({
-            baseURL: "https://opencode-test.openai.azure.com/openai/",
-            apiKey: "azure-key",
-            headers: { authorization: "Bearer stale" },
-          }).model("gpt-4.1-mini"),
-        })
-        .pipe(
-          Effect.provide(
-            dynamicResponse((input) =>
-              Effect.gen(function* () {
-                const web = yield* HttpClientRequest.toWeb(input.request).pipe(Effect.orDie)
-                expect(web.url).toBe("https://opencode-test.openai.azure.com/openai/v1/responses?api-version=v1")
-                expect(web.headers.get("api-key")).toBe("azure-key")
-                expect(web.headers.get("authorization")).toBeNull()
-                return input.respond(sseEvents({ type: "response.completed", response: {} }), {
-                  headers: { "content-type": "text/event-stream" },
-                })
-              }),
-            ),
-          ),
-        )
-    }),
-  )
-
   it.effect("loads OpenAI default auth from Effect Config", () =>
     ai
       .generate({
         ...request,
-        model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/" }).model("gpt-4.1-mini"),
+        model: openai().model("gpt-4.1-mini"),
       })
       .pipe(
         configEnv({ OPENAI_API_KEY: "env-key" }),
@@ -1610,7 +1466,7 @@ describe("OpenAI Responses route", () => {
   )
 
   it.effect("lets explicit auth override OpenAI default API key auth", () => {
-    const oauth = OpenAI.openai({ baseURL: "https://api.openai.test/v1/" }).model("gpt-4.1-mini")
+    const oauth = openai().model("gpt-4.1-mini")
     return ai
       .generate({
         ...request,
@@ -1833,11 +1689,11 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
-  it.effect("uses standard inline file encoding for xAI PDF tool results", () =>
+  it.effect("uses standard inline file encoding for foreign PDF tool results", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: xaiModel,
+          model: foreignModel,
           messages: [
             Message.assistant([ToolCallPart.make({ id: "call_1", name: "read", input: {} })]),
             Message.tool({
@@ -1949,55 +1805,19 @@ describe("OpenAI Responses route", () => {
           { type: "input_video", video_url: "https://example.com/clip.mp4" },
         ),
       )
-      expect(
-        (yield* compileRequest(ai.request({ model: xaiModel, messages }))).body.input,
-        "xAI uses input_file for user and tool video",
-      ).toMatchObject(
-        expectedInput(
-          { type: "input_file", filename: "inline.mp4", file_data: "data:video/mp4;base64,AAECAw==" },
-          { type: "input_file", filename: "clip.mp4", file_url: "https://example.com/clip.mp4" },
-        ),
+      const nested = yield* compileRequest(
+        ai.request({
+          model: custom,
+          messages: [
+            Message.assistant([
+              ToolCallPart.make({ id: "call_video", name: "record", input: {} }),
+              ToolCallPart.make({ id: "call_text", name: "read", input: {} }),
+            ]),
+            videoResult,
+            Message.tool({ id: "call_text", name: "read", resultType: "text", result: "plain result" }),
+          ],
+        }),
       )
-
-      const meta = Meta.meta({ apiKey: "test" }).model("muse-spark-1.3")
-      const metaRequest = ai.request({
-        model: meta,
-        messages: [
-          Message.assistant([
-            ToolCallPart.make({ id: "call_video", name: "record", input: {} }),
-            ToolCallPart.make({ id: "call_text", name: "read", input: {} }),
-          ]),
-          videoResult,
-          Message.tool({ id: "call_text", name: "read", resultType: "text", result: "plain result" }),
-        ],
-      })
-      const metaInput = [
-        { type: "function_call", call_id: "call_video", name: "record", arguments: "{}" },
-        { type: "function_call", call_id: "call_text", name: "read", arguments: "{}" },
-        {
-          type: "function_call_output",
-          call_id: "call_video",
-          output: "Video attached in the following user message.",
-        },
-        { type: "function_call_output", call_id: "call_text", output: "plain result" },
-        {
-          type: "message",
-          role: "user",
-          content: [{ type: "input_video", video_url: "https://example.com/clip.mp4" }],
-        },
-      ]
-      expect((yield* compileRequest(metaRequest)).body.input, "Meta flushes videos at end of history").toMatchObject(
-        metaInput,
-      )
-      const continued = yield* compileRequest({
-        ...metaRequest,
-        messages: [...metaRequest.messages, Message.user("continue")],
-      })
-      expect(continued.body.input, "Meta flushes videos before the next user message").toMatchObject([
-        ...metaInput,
-        { type: "message", role: "user", content: [{ type: "input_text", text: "continue" }] },
-      ])
-      const nested = yield* compileRequest({ ...metaRequest, model: custom })
       expect(nested.body.input, "the shared protocol keeps tool video nested").toMatchObject([
         { type: "function_call", call_id: "call_video", name: "record", arguments: "{}" },
         { type: "function_call", call_id: "call_text", name: "read", arguments: "{}" },
@@ -2061,7 +1881,7 @@ describe("OpenAI Responses route", () => {
 
   it.effect("sends the cache TTL as prompt_cache_options, or prompt_cache_retention for 24h", () =>
     Effect.gen(function* () {
-      const model = OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" })
+      const model = openai({ apiKey: "test" })
       const options = yield* compileRequest(
         ai.request({ model: model.model("gpt-5.6"), prompt: "hi", cache: { ttl: "30m" } }),
       )
@@ -2083,7 +1903,7 @@ describe("OpenAI Responses route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-5.2"),
+          model: openaiModel("gpt-5.2", { apiKey: "test" }),
           prompt: "think",
           affinity: "session_123",
           presencePenalty: 0.25,
@@ -2224,7 +2044,7 @@ describe("OpenAI Responses route", () => {
       // `reasoning.encrypted_content` automatically.
       const prepared = yield* compileRequest(
         ai.request({
-          model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-5.2"),
+          model: openaiModel("gpt-5.2", { apiKey: "test" }),
           prompt: "hi",
         }),
       )
@@ -2239,7 +2059,7 @@ describe("OpenAI Responses route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: OpenAI.openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-5.2"),
+          model: openaiModel("gpt-5.2", { apiKey: "test" }),
           prompt: "hi",
           native: { include: [] },
         }),
@@ -2253,8 +2073,7 @@ describe("OpenAI Responses route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: OpenAI.openai({
-            baseURL: "https://api.openai.test/v1/",
+          model: openai({
             apiKey: "test",
           }).model("gpt-4.1-mini"),
           prompt: "no cache",
@@ -3831,7 +3650,7 @@ describe("OpenAI Responses route", () => {
       const item = { type: "web_search_call", id: "ws_1", status: "completed" }
       const prepared = yield* compileRequest(
         ai.request({
-          model: xaiModel,
+          model: foreignModel,
           messages: [
             Message.assistant([
               ToolCallPart.make({
@@ -4038,7 +3857,7 @@ describe("OpenAI Responses route", () => {
 
   it.effect("continues stateless hosted image generation with the generated image", () =>
     Effect.gen(function* () {
-      const imageTool = OpenAI.imageGeneration({ action: "edit" })
+      const imageTool = imageGenerationTool({ action: "edit" })
       const prepared = yield* compileRequest(
         ai.request({
           model,
@@ -4082,7 +3901,7 @@ describe("OpenAI Responses route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: xaiModel,
+          model: foreignModel,
           messages: [
             Message.assistant([
               ToolCallPart.make({
@@ -5060,11 +4879,11 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
-  it.effect("uses standard inline file encoding for xAI user PDFs", () =>
+  it.effect("uses standard inline file encoding for foreign user PDFs", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          model: xaiModel,
+          model: foreignModel,
           messages: [
             Message.user({
               type: "media",

@@ -1,16 +1,12 @@
 import { describe, expect } from "bun:test"
 import { Effect, Schema } from "effect"
 import { ai, type Freeform, LanguageModel, StreamEvent, Message, ToolCallPart } from "../../src/effect.js"
-import * as AmazonBedrock from "../../src/providers/amazon-bedrock.js"
-import * as Anthropic from "../../src/providers/anthropic.js"
-import * as Azure from "../../src/providers/azure.js"
-import * as DigitalOcean from "../../src/providers/digitalocean.js"
-import * as OpenAI from "../../src/providers/openai.js"
+import { OpenAIChat } from "../../src/protocols/openai-chat.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
+import * as AnthropicCompatible from "../../src/providers/anthropic-compatible.js"
 import * as OpenAICompatible from "../../src/providers/openai-compatible.js"
 import * as OpenAICompatibleResponses from "../../src/providers/openai-compatible-responses.js"
-import * as OpenRouter from "../../src/providers/openrouter.js"
-import * as Venice from "../../src/providers/venice.js"
-import * as VercelAIGateway from "../../src/providers/vercel-ai-gateway.js"
 import { compileRequest } from "../../src/route/client.js"
 import { toDefinitions, tool } from "../../src/tool.js"
 import { it } from "../lib/effect.js"
@@ -49,8 +45,18 @@ const withFreeform = <Model extends LanguageModel>(model: Model) =>
     },
   })
 
-const responses = withFreeform(OpenAI.model("gpt-5.4", { apiKey: "test" }))
-const chat = withFreeform(OpenAI.openai({ apiKey: "test" }).model("gpt-5.4", { api: "chat-completions" }))
+const openaiProvider = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.com/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api, chat: OpenAIChat.api },
+})({ apiKey: "test" })
+const anthropicModel = AnthropicCompatible.model("claude-sonnet-4-5", {
+  baseURL: "https://api.anthropic.test/v1",
+  apiKey: "test",
+})
+const responses = withFreeform(openaiProvider.model("gpt-5.4"))
+const chat = withFreeform(openaiProvider.model("gpt-5.4", { api: "chat-completions" }))
 
 const RESPONSES_LARK = {
   type: "custom",
@@ -112,21 +118,9 @@ describe("freeform tools", () => {
     Effect.gen(function* () {
       const settings = { apiKey: "test" }
       const responsesModels = [
-        Azure.azure({ ...settings, resourceName: "fixture" }).model("gpt-5.4", { api: "responses" }),
-        AmazonBedrock.amazonBedrock({ ...settings, region: "us-east-1" }).model("openai.gpt-5.4", { api: "responses" }),
-        VercelAIGateway.vercelAIGateway(settings).model("openai/gpt-5.4", { api: "responses" }),
         OpenAICompatibleResponses.model("gpt-5.4", { ...settings, baseURL: "https://responses.test/v1" }),
-        OpenRouter.openrouter(settings).model("openai/gpt-5.4", { api: "responses" }),
-        DigitalOcean.digitalocean(settings).model("openai-gpt-5.4", { api: "responses" }),
-        Venice.venice(settings).model("openai-gpt-54", { api: "responses" }),
       ].map(withFreeform)
       const chatModels = [
-        Azure.azure({ ...settings, resourceName: "fixture" }).model("gpt-5.4", { api: "chat-completions" }),
-        AmazonBedrock.amazonBedrock({ ...settings, region: "us-east-1" }).model("openai.gpt-5.4", {
-          api: "chat-completions",
-        }),
-        VercelAIGateway.vercelAIGateway(settings).model("openai/gpt-5.4", { api: "chat-completions" }),
-        OpenRouter.model("openai/gpt-5.4", settings),
         OpenAICompatible.model("gpt-5.4", { ...settings, baseURL: "https://chat.test/v1" }),
       ].map(withFreeform)
       for (const model of responsesModels) {
@@ -146,7 +140,7 @@ describe("freeform tools", () => {
       expect(prepared.tools).toMatchObject([{ type: "function", name: "run" }])
       expect(prepared.tool_choice).toEqual({ type: "function", name: "run" })
       expect((yield* body(chat, plain)).tools).toMatchObject([{ type: "function", function: { name: "run" } }])
-      expect((yield* body(Anthropic.model("claude-sonnet-4-5", { apiKey: "test" }))).tools).toMatchObject([
+      expect((yield* body(anthropicModel)).tools).toMatchObject([
         { name: "run", input_schema: { properties: { code: { type: "string" } } } },
       ])
     }),
@@ -293,7 +287,7 @@ describe("freeform tools", () => {
         },
         { role: "tool", tool_call_id: "call_1", content: '"ok"' },
       ])
-      expect(yield* messages(Anthropic.model("claude-sonnet-4-5", { apiKey: "test" }))).toMatchObject([
+      expect(yield* messages(anthropicModel)).toMatchObject([
         { role: "assistant", content: [{ type: "tool_use", id: "call_1", name: "run", input: { code: "ZZ123" } }] },
         { role: "user", content: [{ type: "tool_result", tool_use_id: "call_1" }] },
       ])
@@ -355,7 +349,7 @@ describe("freeform tools", () => {
       // A model that only takes text gets no grammar, and other protocols the JSON tool as is.
       const text = LanguageModel.update(responses, { capabilities: { tools: { freeform: ["text"] } } })
       expect((yield* body(text, optionsTool)).tools).toEqual([{ ...sent, format: { type: "text" } }])
-      expect((yield* body(Anthropic.model("claude-sonnet-4-5", { apiKey: "test" }), optionsTool)).tools).toMatchObject([
+      expect((yield* body(anthropicModel, optionsTool)).tools).toMatchObject([
         { name: "run", description: "Run code", input_schema: { properties: { background: {}, timeout: {} } } },
       ])
     }),

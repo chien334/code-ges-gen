@@ -8,28 +8,27 @@ import { Auth } from "../src/route/auth.js"
 import { RequestExecutor } from "../src/route/executor.js"
 import { Framing } from "../src/route/framing.js"
 import { Protocol } from "../src/route/protocol.js"
-import { openai } from "@codevista/ai/providers"
+import { openaiCompatible } from "@codevista/ai/providers"
 
 /**
  * A runnable walkthrough of the LLM package use-site API.
  *
- * Run from `packages/ai` with an OpenAI key in the environment:
+ * Run from `packages/ai` against a local or remote OpenAI-compatible server:
  *
- *   OPENAI_API_KEY=... bun example/tutorial.ts [example]
+ *   bun example/tutorial.ts [example]
  *
  * where `example` is one of the keys of `examples` at the bottom (default
- * `tools`). The `fake` example runs offline and needs no key.
+ * `tools`). The `fake` example runs offline and needs no server or key.
  *
  * The file is intentionally written as a normal TypeScript program. You can
  * hover imports and local values to see how the public API is typed.
  */
 
 // 1. Create a provider from flat settings. Connection settings (`apiKey`,
-// `baseURL`, `headers`, ...) sit next to provider options such as `store`. The
-// API key defaults to `OPENAI_API_KEY`. `.model(id, { api })` picks the API:
-// the default language API (responses), `"chat-completions"`, or
-// `"openai-images"` for image generation.
-const provider = openai({ store: false })
+// `baseURL`, `headers`, ...) sit next to provider options such as `store`.
+// `.model(id, { api })` picks the API: the default language API (chat
+// completions) or `"openai-images"` for image generation.
+const provider = openaiCompatible({ baseURL: "http://localhost:11434/v1", apiKey: false, store: false })
 const model = LanguageModel.update(provider.model("gpt-4o-mini"), { options: { maxTokens: 160 } })
 
 // 2. Build a provider-neutral request. This is useful when reusing one request

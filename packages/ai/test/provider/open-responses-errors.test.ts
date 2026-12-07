@@ -2,15 +2,20 @@ import { expect } from "bun:test"
 import { Effect, Schema, Stream } from "effect"
 import { ai } from "../../src/effect.js"
 import { OpenResponses } from "../../src/protocols/open-responses.js"
-import { Azure } from "../../src/providers/azure.js"
-import { Meta } from "../../src/providers/meta.js"
-import { OpenAI } from "../../src/providers/openai.js"
-import { XAI } from "../../src/providers/xai.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
 import { WebSocketTransport } from "../../src/route/transport/index.js"
 import { openaiCompatibleResponses } from "../../src/providers/openai-compatible-responses.js"
 import { it } from "../lib/effect.js"
 import { fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
+
+const openai = Provider.make({
+  id: "openai",
+  baseURL: "https://api.openai.com/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: { language: OpenAIResponses.api },
+})({ apiKey: "fixture" })
 
 const decodeEvent = Schema.decodeUnknownEffect(OpenResponses.protocol.stream.event)
 
@@ -91,11 +96,7 @@ it.effect("extracts error details from every shape and falls back to the raw fra
   }),
 )
 
-for (const model of [
-  OpenAI.openai({ apiKey: "fixture" }).model("gpt-5.6-sol"),
-  XAI.xai({ apiKey: "fixture" }).model("grok-4.6"),
-  Azure.azure({ apiKey: "fixture", resourceName: "fixture" }).model("deployment"),
-]) {
+for (const model of [openai.model("gpt-5.6-sol")]) {
   it.effect(`preserves string error messages and raw bodies through ${model.provider} Responses`, () =>
     Effect.gen(function* () {
       const raw = '{ "type": "error", "error": "Gateway rejected the request", "trace": "original" }'
@@ -114,7 +115,7 @@ for (const model of [
   )
 }
 
-it.effect("retains classification and original error bodies through Meta and generic Responses routes", () =>
+it.effect("retains classification and original error bodies through generic Responses routes", () =>
   Effect.gen(function* () {
     const raw = `{
   "type": "error",
@@ -125,7 +126,6 @@ it.effect("retains classification and original error bodies through Meta and gen
   "diagnostic": "retain-original-frame"
 }`
     for (const model of [
-      Meta.meta({ apiKey: "fixture" }).model("muse-spark-1.3"),
       openaiCompatibleResponses({
         apiKey: "fixture",
         provider: "gateway",

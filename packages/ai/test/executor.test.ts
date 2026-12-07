@@ -6,7 +6,8 @@ import { ai, AIError, HttpContext, InvalidProviderOutputError, LanguageModel, Tr
 import { RequestExecutor, type HttpMiddleware } from "../src/route/executor.js"
 import { WebSocketTransport, type WebSocketChannelExecutor } from "../src/route/transport/index.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
-import { openai } from "../src/providers/openai.js"
+import { OpenAIResponses } from "../src/protocols/openai-responses.js"
+import { Provider } from "../src/provider.js"
 import { dynamicResponse, fixedResponse, handlerLayer, systemError, truncatedStream } from "./lib/http.js"
 import { deltaChunk } from "./lib/openai-chunks.js"
 import { sseEvents, sseRaw } from "./lib/sse.js"
@@ -821,7 +822,12 @@ describe("RequestExecutor", () => {
 })
 
 describe("WebSocket channel execution", () => {
-  const model = openai({ baseURL: "https://api.openai.test/v1/", apiKey: "test" }).model("gpt-4.1-mini")
+  const model = Provider.make({
+    id: "openai",
+    baseURL: "https://api.openai.test/v1/",
+    auth: Provider.apiKey("OPENAI_API_KEY"),
+    apis: { language: OpenAIResponses.api },
+  })({ apiKey: "test" }).model("gpt-4.1-mini")
   const request = ai.request({ model, prompt: "Say hello." })
   const frames = [
     JSON.stringify({ type: "response.output_item.added", item: { type: "message", id: "msg_1" } }),

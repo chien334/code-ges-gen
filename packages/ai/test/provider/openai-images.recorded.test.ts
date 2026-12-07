@@ -1,11 +1,13 @@
 import { describe, expect } from "bun:test"
 import { Effect, Stream } from "effect"
-import { ai, ImageEvent, Media } from "../../src/effect.js"
-import { OpenAI } from "../../src/providers/openai.js"
+import { ai, Media } from "../../src/effect.js"
+import { OpenAICompatible } from "../../src/providers/openai-compatible.js"
 import { dimensions } from "../lib/image.js"
 import { recordedTests } from "../recorded-test.js"
 
-const model = OpenAI.openai({
+const model = OpenAICompatible.openaiCompatible({
+  provider: "openai",
+  baseURL: "https://api.openai.com/v1",
   apiKey: process.env.OPENAI_API_KEY ?? "fixture",
 }).model("gpt-image-1-mini", { api: "openai-images" })
 

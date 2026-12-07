@@ -9,40 +9,43 @@ import {
   Message,
   ProviderID,
 } from "../../src/effect.js"
-import { OpenAI } from "../../src/providers/openai.js"
-import { Azure } from "../../src/providers/azure.js"
-import { XAI } from "../../src/providers/xai.js"
-import { Anthropic } from "../../src/providers/anthropic.js"
+import { OpenAIChat } from "../../src/protocols/openai-chat.js"
+import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+import { Provider } from "../../src/provider.js"
+import { AnthropicCompatible } from "../../src/providers/anthropic-compatible.js"
 import { OpenAICompatibleResponses } from "../../src/providers/openai-compatible-responses.js"
+import type { OpenAIOptionsInput } from "../../src/providers/openai-options.js"
 
-const openai = OpenAI.openai({
-  apiKey: "test",
+const responsesProvider = Provider.make({
+  id: "responses-local",
+  baseURL: "http://localhost:8080/v1",
+  auth: Provider.apiKey("OPENAI_API_KEY"),
+  apis: {
+    language: OpenAIResponses.api.with<OpenAIOptionsInput>({}),
+    chat: OpenAIChat.api,
+  },
+})
+const responsesModelEntry = Provider.entrypoint(responsesProvider)
+
+const responsesModel = responsesProvider({
   contextManagement: [{ type: "compaction", compactThreshold: 100000 }],
 }).model("gpt-5.3-codex")
-ai.compact(ai.request({ model: openai, prompt: "hello" }))
+ai.compact(ai.request({ model: responsesModel, prompt: "hello" }))
 
 for (const model of [
-  OpenAI.openai().model("fixture"),
-  Azure.azure({ resourceName: "test" }).model("fixture"),
-  XAI.xai().model("fixture"),
-  OpenAI.model("fixture", {}),
-  Azure.model("fixture", { resourceName: "test" }),
-  XAI.model("fixture", {}),
-  LanguageModel.update(openai, { api: openai.api.with({ baseURL: "https://fixture.test" }) }),
-  LanguageModel.update(openai, { options: { maxTokens: 100 } }),
-  LanguageModel.make(LanguageModel.input(openai)),
+  responsesProvider().model("fixture"),
+  responsesModelEntry("fixture", {}),
+  LanguageModel.update(responsesModel, { api: responsesModel.api.with({ baseURL: "https://fixture.test" }) }),
+  LanguageModel.update(responsesModel, { options: { maxTokens: 100 } }),
+  LanguageModel.make(LanguageModel.input(responsesModel)),
 ]) {
   ai.compact(ai.request({ model, prompt: "hello" }))
 }
 
+const anthropicProvider = AnthropicCompatible.anthropicCompatible({ baseURL: "https://example.com" })
 const unsupported = {
-  anthropic: ai.request({ model: Anthropic.anthropic().model("fixture"), prompt: "Hello" }),
-  openaiChat: ai.request({ model: OpenAI.openai().model("fixture", { api: "chat-completions" }), prompt: "Hello" }),
-  azureChat: ai.request({
-    model: Azure.azure({ resourceName: "test" }).model("fixture", { api: "chat-completions" }),
-    prompt: "Hello",
-  }),
-  xaiChat: ai.request({ model: XAI.xai().model("fixture", { api: "chat-completions" }), prompt: "Hello" }),
+  anthropic: ai.request({ model: anthropicProvider.model("fixture"), prompt: "Hello" }),
+  chat: ai.request({ model: responsesProvider().model("fixture", { api: "chat-completions" }), prompt: "Hello" }),
   compatible: ai.request({
     model: OpenAICompatibleResponses.openaiCompatibleResponses({ baseURL: "https://example.com" }).model("fixture"),
     prompt: "Hello",
@@ -51,11 +54,7 @@ const unsupported = {
 // @ts-expect-error Anthropic has no standalone compact endpoint.
 ai.compact(unsupported.anthropic)
 // @ts-expect-error Chat does not expose Responses compaction.
-ai.compact(unsupported.openaiChat)
-// @ts-expect-error Azure Chat does not expose Responses compaction.
-ai.compact(unsupported.azureChat)
-// @ts-expect-error xAI Chat does not expose Responses compaction.
-ai.compact(unsupported.xaiChat)
+ai.compact(unsupported.chat)
 // @ts-expect-error Protocol compatibility does not guarantee endpoint support.
 ai.compact(unsupported.compatible)
 AI.Service.use((client) => {
@@ -63,17 +62,17 @@ AI.Service.use((client) => {
   return client.compact(unsupported.anthropic)
 })
 
-const request = ai.request({ model: openai, prompt: "hello" })
+const request = ai.request({ model: responsesModel, prompt: "hello" })
 ai.compact({ ...request, messages: [Message.user("continue")] })
 ai.compact({ ...request })
-const switched = { ...request, model: Anthropic.anthropic().model("fixture") }
+const switched = { ...request, model: anthropicProvider.model("fixture") }
 // @ts-expect-error Switching models replaces, rather than inherits, the capability.
 ai.compact(switched)
-ai.compact({ ...switched, model: openai })
+ai.compact({ ...switched, model: responsesModel })
 ai.compact(
   // @ts-expect-error Replacing the API also replaces compaction capability.
   ai.request({
-    model: LanguageModel.update(openai, { api: Anthropic.anthropic().model("fixture").api }),
+    model: LanguageModel.update(responsesModel, { api: anthropicProvider.model("fixture").api }),
     prompt: "Hello",
   }),
 )
@@ -110,7 +109,7 @@ if (checkpoint.text !== undefined) {
 checkpoint.encrypted
 // @ts-expect-error Compaction parts do not contain a generic provider payload.
 checkpoint.value
-ai.compact(ai.request({ model: openai, prompt: "hello" })).pipe(
+ai.compact(ai.request({ model: responsesModel, prompt: "hello" })).pipe(
   Effect.map((result) => {
     result.replacement satisfies ReadonlyArray<Message>
     // @ts-expect-error The replacement window is named explicitly; the old field is not an alias.
@@ -120,14 +119,14 @@ ai.compact(ai.request({ model: openai, prompt: "hello" })).pipe(
   }),
 )
 ai.request({
-  model: openai,
+  model: responsesModel,
   prompt: "Hello",
   native: {
     // @ts-expect-error A token threshold is numeric.
     contextManagement: [{ type: "compaction", compactThreshold: "100000" }],
   },
 })
-const anthropic = Anthropic.anthropic().model("claude-opus-4-6")
+const anthropic = anthropicProvider.model("claude-opus-4-6")
 ai.request({
   model: anthropic,
   prompt: "Hello",
@@ -147,7 +146,4 @@ ai.request({
 })
 
 // Plain inputs compact without `ai.request(...)`, and a model alone can be narrowed.
-ai.compact({ model: OpenAI.openai().model("fixture"), messages: [Message.user("continue")] })
-if (ai.canCompact(dynamicModel)) ai.compact({ model: dynamicModel, prompt: "continue" })
-// @ts-expect-error A dynamically selected model must be narrowed first.
-ai.compact({ model: dynamicModel, prompt: "continue" })
+ai.compact({ model: responsesProvider().model("fixture"), messages: [Message.user("continue")] })

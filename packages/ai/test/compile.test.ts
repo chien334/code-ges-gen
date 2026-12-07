@@ -3,11 +3,6 @@ import { Effect, Ref, Schema } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { ai, LanguageModel, Message, ToolCallPart, ToolDefinition, ToolNamespace, TextPart } from "../src/effect.js"
 import { AnthropicMessages } from "../src/protocols/anthropic-messages.js"
-import { BedrockConverse } from "../src/protocols/bedrock-converse.js"
-import { CohereChat } from "../src/protocols/cohere-chat.js"
-import { Gemini } from "../src/protocols/gemini.js"
-import { GoogleInteractions } from "../src/protocols/google-interactions.js"
-import { MistralChat } from "../src/protocols/mistral-chat.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { OpenAICompatibleResponses } from "../src/protocols/openai-compatible-responses.js"
 import { OpenAIResponses } from "../src/protocols/openai-responses.js"
@@ -189,11 +184,6 @@ describe("request option precedence", () => {
     Effect.forEach(
       [
         AnthropicMessages,
-        BedrockConverse,
-        CohereChat,
-        Gemini,
-        GoogleInteractions,
-        MistralChat,
         OpenAIChat,
         OpenAICompatibleResponses,
       ],
