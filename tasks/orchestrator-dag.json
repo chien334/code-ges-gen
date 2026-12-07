@@ -1,0 +1,346 @@
+[
+  {
+    "task_id": "CV-01",
+    "agent": "builder",
+    "complexity": "low",
+    "parallel_group": "WAVE-0-PREP",
+    "depends_on": [],
+    "target_lane": "mac",
+    "file_scope": ["git/toolchain"],
+    "scope": "Upgrade Bun 1.3.4 -> 1.4.4, checkout tag v2.4.5 on branch codevista-main, rename origin -> upstream, document Rust 1.90+ requirement"
+  },
+  {
+    "task_id": "CV-02",
+    "agent": "doc-generator",
+    "complexity": "low",
+    "parallel_group": "WAVE-0-DOCS",
+    "depends_on": ["CV-01"],
+    "read_only": false,
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["LICENSE", "NOTICE", "UPSTREAM_VERSION"],
+    "scope": "Retain MIT LICENSE verbatim, create NOTICE and UPSTREAM_VERSION (v2.4.5 + commit SHA)"
+  },
+  {
+    "task_id": "CV-03",
+    "agent": "test-engineer",
+    "complexity": "medium",
+    "parallel_group": "WAVE-0-DOCS",
+    "depends_on": ["CV-01"],
+    "target_lane": "mac-or-ubuntu",
+    "file_scope": ["node_modules", "packages/cli/dist"],
+    "scope": "Run bun install and verify baseline typechecks (core, cli, app, desktop) and single-target CLI build"
+  },
+  {
+    "task_id": "CV-04",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-1-PRUNE",
+    "depends_on": ["CV-02", "CV-03"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["services/**", "packages/cli-rs/**", "packages/data/**", "packages/plugins/**", "packages/lab/**", "packages/nav-menus/**", "salesforce/**", "nix/**", "flake.*", "packages/desktop/script/picker*"],
+    "scope": "Delete non-scope workspaces (keep desktop, app, gui-plugins, ui, session-ui, locale, process-daemon) and remove dev-only @brendonovich/vite-plugin-opencode"
+  },
+  {
+    "task_id": "CV-05",
+    "agent": "builder",
+    "complexity": "low",
+    "parallel_group": "WAVE-1-CFG",
+    "depends_on": ["CV-04"],
+    "target_lane": "mac",
+    "file_scope": ["package.json", "turbo.json", ".github/workflows/**"],
+    "scope": "Clean root package.json workspaces/scripts/patches, turbo.json, and upstream public CI workflows"
+  },
+  {
+    "task_id": "CV-06",
+    "agent": "test-engineer",
+    "complexity": "medium",
+    "parallel_group": "WAVE-1-VERIFY",
+    "depends_on": ["CV-05"],
+    "target_lane": "ubuntu-or-mac",
+    "file_scope": ["bun.lock"],
+    "scope": "Refresh bun.lock and run bun run check to confirm clean pruned workspace graph"
+  },
+  {
+    "task_id": "CV-07",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-2A-FOUNDATION",
+    "depends_on": ["CV-06"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/util/src/global.ts", "packages/core/src/config/**", "packages/core/src/instruction-discovery.ts", "packages/cli/src/database-path.ts", "packages/cli/src/config/schema.ts"],
+    "scope": "Rebrand XDG paths (codevista), DB (codevista.db), config files (codevista.json{,c}, .codevista), MDM plist, and Option A discovery (keep .agents/AGENTS.md, remove .claude/CLAUDE.md)"
+  },
+  {
+    "task_id": "CV-08",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-2B-PROTOCOL",
+    "depends_on": ["CV-07"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/schema/src/**", "packages/protocol/src/**", "packages/server/src/**", "packages/client/src/**", "packages/cli/src/version.ts", "packages/cli/src/env.ts"],
+    "scope": "Rename OPENCODE_* -> CODEVISTA_*, x-opencode-* -> x-codevista-*, cv_locale, codevista://, metrics, and regenerate packages/client"
+  },
+  {
+    "task_id": "CV-09",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-2C-REBRAND-FANOUT",
+    "depends_on": ["CV-08"],
+    "target_lane": "mac",
+    "file_scope": ["packages/cli/package.json", "packages/cli/bin/**", "packages/cli/src/commands/commands.ts", "packages/cli/script/**"],
+    "scope": "Rebrand CLI binary (codevista), drop opencode2, update commands.ts, build.ts (--user-agent=codevista/...), build-node.ts, pack.ts, install script"
+  },
+  {
+    "task_id": "CV-10",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-2C-REBRAND-FANOUT",
+    "depends_on": ["CV-08"],
+    "target_lane": "ubuntu",
+    "file_scope": ["packages/tui/src/logo.ts", "packages/identity/**", "packages/core/src/tool/plugin/opencode.ts", "packages/core/src/plugin/skill/**", "packages/core/src/plugin/system-prompt/**", "packages/core/src/plugin/command/**"],
+    "scope": "Rebrand TUI ASCII logo (CODEVISTA), identity SVG/PNG marks, OpenCodeTools -> CodeVistaTools, skills, and system prompts"
+  },
+  {
+    "task_id": "CV-11",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-2C-REBRAND-FANOUT",
+    "depends_on": ["CV-08"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/desktop/**"],
+    "scope": "Rebrand Electron Desktop app (ai.codevista.desktop, CodeVista, icons, linux .desktop/rpm, windows installer.nsh, sidecar codevista, deep-links)"
+  },
+  {
+    "task_id": "CV-12",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-2D-CODEMOD",
+    "depends_on": ["CV-09", "CV-10", "CV-11"],
+    "target_lane": "mac",
+    "file_scope": ["packages/*/package.json", "packages/**/*.ts", "packages/**/*.tsx"],
+    "scope": "Run isolated codemod renaming all internal workspace scopes @opencode/* -> @codevista/* (Option B1, single clean commit)"
+  },
+  {
+    "task_id": "CV-13",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-2E-RUST-PTY",
+    "depends_on": ["CV-12"],
+    "target_lane": "ubuntu",
+    "file_scope": ["packages/process-daemon/**", "packages/cli/script/opencode-pty.ts"],
+    "scope": "Rebrand packages/process-daemon (opencode-pty -> codevista-pty / @codevista/pty, state dir ~/.local/state/codevista/pty) and compile with Rust 1.90+ for linux-x64/arm64 & win32-x64"
+  },
+  {
+    "task_id": "CV-14",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-3A-AI-CORE",
+    "depends_on": ["CV-12"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/ai/**"],
+    "scope": "Strip ~35 cloud providers & unused cloud/media protocols from packages/ai; keep openai-compatible, openai-compatible-responses, anthropic-compatible"
+  },
+  {
+    "task_id": "CV-15",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-3B-CORE-PROVIDERS",
+    "depends_on": ["CV-14"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/core/package.json", "packages/core/src/provider.ts", "packages/core/src/aisdk-native.ts", "packages/core/src/plugin/provider.ts", "packages/core/src/plugin/provider/**", "packages/core/src/plugin/internal.ts", "packages/core/src/github-copilot/**", "packages/core/src/modal/**", "packages/cli/src/claude-folder-worker.ts"],
+    "scope": "Strip 28 cloud provider plugins from packages/core, remove OpencodePlugin from guarded set, remove claude-folder-worker.ts entrypoint"
+  },
+  {
+    "task_id": "CV-16",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-3C-PROVIDERS-FANOUT",
+    "depends_on": ["CV-15"],
+    "target_lane": "mac",
+    "file_scope": ["packages/core/src/models-dev.ts", "packages/core/src/models-dev/**", "packages/core/src/plugin/models-dev.ts", "packages/core/script/models-snapshot.ts"],
+    "scope": "Delete 9.8 MB models-dev/snapshot.txt, disable online fetch, set MINIMUM_PROVIDERS = 0, support CODEVISTA_MODELS_PATH"
+  },
+  {
+    "task_id": "CV-17",
+    "agent": "builder",
+    "complexity": "low",
+    "parallel_group": "WAVE-3C-PROVIDERS-FANOUT",
+    "depends_on": ["CV-15"],
+    "target_lane": "ubuntu",
+    "file_scope": ["packages/core/src/plugin/provider/local.ts", "packages/core/src/plugin/provider/ollama.ts", "packages/core/src/plugin/provider/vllm.ts", "packages/core/src/plugin/provider/lmstudio.ts"],
+    "scope": "Convert Ollama, vLLM, and LM Studio local adapters to strict opt-in (poll ONLY when baseURL is explicitly set in codevista.json)"
+  },
+  {
+    "task_id": "CV-18",
+    "agent": "doc-generator",
+    "complexity": "medium",
+    "parallel_group": "WAVE-3D-EMPTY-STATE",
+    "depends_on": ["CV-16", "CV-17"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/tui/src/component/go-upsell-art.ts", "packages/tui/src/component/dialog-*.tsx", "packages/app/src/providers/**", "packages/cli/src/commands/handlers/models.ts", "docs/local-providers.md"],
+    "scope": "Update zero-provider empty-state UX (CLI/TUI/Web/Desktop), remove Go upsell, export codevista.schema.json, author docs/local-providers.md"
+  },
+  {
+    "task_id": "CV-19",
+    "agent": "security-auditor",
+    "complexity": "critical",
+    "has_security_impact": true,
+    "parallel_group": "WAVE-4A-SECURITY",
+    "depends_on": ["CV-18"],
+    "target_lane": "mac-pro-security",
+    "file_scope": ["packages/core/src/effect/egress-guard.ts", "packages/core/src/effect/app-node-platform.ts", "packages/core/src/session/model-transport.ts", "packages/core/test/egress-guard.test.ts"],
+    "scope": "Implement and audit central HTTP/WS egress guard (loopback default + CODEVISTA_ALLOWED_HOSTS / CIDR allowlist, block cross-host redirects & ::ffff: bypass)"
+  },
+  {
+    "task_id": "CV-20",
+    "agent": "builder",
+    "complexity": "low",
+    "has_security_impact": true,
+    "parallel_group": "WAVE-4B-HARDENING-FANOUT",
+    "depends_on": ["CV-19"],
+    "target_lane": "mac",
+    "file_scope": ["packages/core/src/plugin/provider/dynamic.ts", "packages/core/src/provider.ts"],
+    "scope": "Disable DynamicProviderPlugin runtime npm install against public registries"
+  },
+  {
+    "task_id": "CV-21",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-4B-HARDENING-FANOUT",
+    "depends_on": ["CV-19"],
+    "target_lane": "ubuntu",
+    "file_scope": ["packages/cli/src/services/remote-tunnel.ts", "packages/cli/src/services/updater.ts", "packages/desktop/electron-builder.config.ts"],
+    "scope": "Disable/remove @opentunnel/client, @number0/iroh, WebSearchPlugins, WebFetchTool, WellKnownPlugin, BrowserTunnelGateway, CLI & Desktop auto-updaters"
+  },
+  {
+    "task_id": "CV-22",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-4B-HARDENING-FANOUT",
+    "depends_on": ["CV-19"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/app/src/entry.tsx", "packages/app/src/app.tsx", "packages/app/vite.config.ts", "packages/desktop/src/renderer/startup/sentry.ts", "packages/desktop/electron.vite.config.ts", "packages/util/src/observability.ts", "packages/cli/src/services/web-ui.ts"],
+    "scope": "Remove @sentry/solid & @sentry/vite-plugin from app & desktop, tighten CSP, gate OTLP exporter to egress allowlist"
+  },
+  {
+    "task_id": "CV-23",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-5A-I18N-PRUNE",
+    "depends_on": ["CV-20", "CV-21", "CV-22"],
+    "target_lane": "mac",
+    "file_scope": ["packages/locale/**", "README.*.md", "packages/app/src/runtime/i18n/*", "packages/ui/src/i18n/*", "packages/gui-plugins/src/*/i18n/*"],
+    "scope": "Delete ~60 unneeded locale files (>750 files) and trim packages/locale to ['en', 'vi'] (drop RTL)"
+  },
+  {
+    "task_id": "CV-24",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-5B-I18N-FANOUT",
+    "depends_on": ["CV-23"],
+    "target_lane": "mac",
+    "file_scope": ["packages/app/src/runtime/i18n/desktop-native.ts", "packages/app/src/runtime/i18n/language.tsx", "packages/gui-plugins/src/*/index.ts", "packages/desktop/src/main/native/translations.ts", "packages/desktop/src/main/native/spellcheck-languages.ts"],
+    "scope": "Update Web UI, gui-plugins, and Desktop native locale loaders & spellcheck languages strictly to en/vi"
+  },
+  {
+    "task_id": "CV-25",
+    "agent": "doc-generator",
+    "complexity": "medium",
+    "parallel_group": "WAVE-5B-I18N-FANOUT",
+    "depends_on": ["CV-23"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["packages/app/src/runtime/i18n/en.ts", "packages/app/src/runtime/i18n/vi.ts", "packages/ui/src/i18n/en.ts", "packages/ui/src/i18n/vi.ts", "packages/gui-plugins/src/*/i18n/vi.ts", "script/check-i18n.ts"],
+    "scope": "Complete missing vi.ts translations (~493 lines), replace OpenCode -> CodeVista, add script/check-i18n.ts parity check"
+  },
+  {
+    "task_id": "CV-26",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-5B-I18N-FANOUT",
+    "depends_on": ["CV-23"],
+    "target_lane": "ubuntu",
+    "file_scope": ["packages/cli/src/i18n/**", "packages/tui/src/i18n/**", "packages/tui/src/component/**"],
+    "scope": "Add lightweight en/vi i18n dictionary layer to CLI and TUI (priority: --locale -> CODEVISTA_LOCALE -> config -> LANG)"
+  },
+  {
+    "task_id": "CV-27",
+    "agent": "builder",
+    "complexity": "low",
+    "parallel_group": "WAVE-6A-VSCODE",
+    "depends_on": ["CV-24", "CV-25", "CV-26"],
+    "target_lane": "mac",
+    "file_scope": ["sdks/vscode/package.json", "sdks/vscode/images/**", "sdks/vscode/src/extension.ts"],
+    "scope": "VS Code Phase A: Rebrand manifest, icons, commands (codevista.*), terminal integration, editor/explorer context menus"
+  },
+  {
+    "task_id": "CV-28",
+    "agent": "builder",
+    "complexity": "low",
+    "parallel_group": "WAVE-6B-VSCODE-NLS",
+    "depends_on": ["CV-27"],
+    "target_lane": "mac",
+    "file_scope": ["sdks/vscode/package.nls*.json", "sdks/vscode/l10n/**", "sdks/vscode/src/config.ts", "sdks/vscode/src/binary.ts"],
+    "scope": "VS Code Phase A: Add configuration settings, smart binary discovery, and en/vi NLS localization"
+  },
+  {
+    "task_id": "CV-29",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-6C-VSCODE-SIDEBAR",
+    "depends_on": ["CV-28"],
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["sdks/vscode/src/server.ts", "sdks/vscode/src/sidebar.ts", "sdks/vscode/esbuild.js"],
+    "scope": "VS Code Phase B: Implement Sidebar Chat WebviewViewProvider embedding @codevista/app against local 127.0.0.1 server with strict local-only CSP"
+  },
+  {
+    "task_id": "CV-30",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-6D-VSCODE-BRIDGE",
+    "depends_on": ["CV-29"],
+    "target_lane": "ubuntu",
+    "file_scope": ["sdks/vscode/src/bridge.ts", "sdks/vscode/src/diagnostics.ts", "sdks/vscode/src/diff.ts"],
+    "scope": "VS Code Phase B: Implement IDE postMessage bridge (selection, diagnostics, file open at line, native vscode.diff, ACP command)"
+  },
+  {
+    "task_id": "CV-31",
+    "agent": "builder",
+    "complexity": "medium",
+    "parallel_group": "WAVE-6C-VSCODE-SIDEBAR",
+    "depends_on": ["CV-13", "CV-24", "CV-25", "CV-26"],
+    "target_lane": "ubuntu",
+    "file_scope": ["script/release-codevista.ts"],
+    "scope": "Build standalone offline CLI binaries for linux-x64, linux-arm64, win32-x64 with embedded Web UI, ripgrep, and codevista-pty"
+  },
+  {
+    "task_id": "CV-32",
+    "agent": "builder",
+    "complexity": "high",
+    "parallel_group": "WAVE-6E-DESKTOP-PACK",
+    "depends_on": ["CV-31"],
+    "target_lane": "ubuntu",
+    "file_scope": ["packages/desktop/script/build.ts", "packages/desktop/script/pack.ts", ".github/workflows/release-codevista.yml"],
+    "scope": "Build offline Electron Desktop installers (.deb/.rpm/.AppImage for linux-x64/arm64, NSIS .exe for win32-x64) + internal CI workflow"
+  },
+  {
+    "task_id": "CV-33",
+    "agent": "builder",
+    "complexity": "low",
+    "parallel_group": "WAVE-6F-VSIX-PACK",
+    "depends_on": ["CV-30", "CV-32"],
+    "target_lane": "ubuntu-or-mac",
+    "file_scope": ["sdks/vscode/script/release", "sdks/vscode/.vscodeignore"],
+    "scope": "Package offline codevista-<version>.vsix and emit unified dist/release/SHA256SUMS.txt"
+  },
+  {
+    "task_id": "CV-34",
+    "agent": "code-reviewer",
+    "complexity": "high",
+    "parallel_group": "WAVE-6G-RELEASE-GATE",
+    "depends_on": ["CV-33"],
+    "read_only": false,
+    "target_lane": "mac-desktop-app",
+    "file_scope": ["README.md", "README.vi.md", "docs/offline-install.md", "docs/smoke-checklist.md"],
+    "scope": "Execute offline E2E smoke checklist, final zero-opencode / zero-egress audit review, and finalize bilingual README.md / README.vi.md"
+  }
+]

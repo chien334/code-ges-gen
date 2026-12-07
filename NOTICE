@@ -1,0 +1,19 @@
+CodeVista
+=========
+
+This software is a downstream distribution derived from the upstream OpenCode project.
+
+Upstream Attribution
+--------------------
+- Upstream Project: anomalyco/opencode (https://github.com/anomalyco/opencode)
+- Upstream Version: v2.4.5
+- Upstream Commit:  891bb1ba27226896e237752663fa4d9e5067ed1d
+- Upstream License: MIT License (Copyright (c) 2025 opencode) — see LICENSE
+
+Downstream Modifications (CodeVista)
+------------------------------------
+CodeVista is an internal local-only customized fork of anomalyco/opencode, including:
+- Rebranded CLI/TUI, Electron Desktop app, Web UI, and VS Code extension
+- Stripped cloud and OpenLLM providers
+- Added local-only egress guard
+- Trimmed internationalization (i18n) locales to English and Vietnamese
