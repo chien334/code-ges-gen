@@ -27,9 +27,11 @@ const dispatch = (event: MainOnboardingEvent) => {
 export const initializeFirstLaunchOnboarding = Effect.fn("Onboarding.initialize")(function* (_userDataPath: string) {
   // Local-only mode skips cloud/account onboarding prompts on first launch.
   const store = getStore()
+
   if (store.get(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY) !== true) {
     store.set(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY, true)
   }
+
   dispatch({ type: "initialized", complete: true })
 
   return true

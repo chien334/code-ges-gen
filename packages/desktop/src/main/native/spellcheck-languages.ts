@@ -1,7 +1,7 @@
-const SPELLCHECK_LANGUAGE_MAP: Readonly<Record<string, string>> = {
-  en: "en-US",
-  vi: "vi",
-}
+const SPELLCHECK_LANGUAGE_MAP = new Map<string, string>([
+  ["en", "en-US"],
+  ["vi", "vi"],
+])
 
 const base = (tag: string) => tag.split("-")[0].toLowerCase()
 
@@ -12,7 +12,7 @@ export function defaultSpellcheckLanguages(available: readonly string[], preferr
 
   const languages = preferred
     .flatMap((tag) => {
-      const mapped = SPELLCHECK_LANGUAGE_MAP[base(tag)]
+      const mapped = SPELLCHECK_LANGUAGE_MAP.get(base(tag))
 
       if (!mapped) return []
 

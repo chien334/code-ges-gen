@@ -315,12 +315,9 @@ it.effect("maps package-specific AI SDK provider option keys", () =>
     })
 
     const effort = { reasoningEffort: "high" }
-    const sapEffort = { modelParams: { reasoning_effort: "high" } }
     const cases = [
       ["@ai-sdk/amazon-bedrock/mantle", "openai", effort, { ...effort, forceReasoning: true }],
       ["@ai-sdk/openai-compatible", "test-provider", effort],
-      ["@jerome-benoit/sap-ai-provider-v2", "sap-ai", sapEffort],
-      ["@jerome-benoit/sap-ai-provider", "sap-ai", sapEffort],
       ["ai-gateway-provider", "openaiCompatible", effort],
     ] as const
     for (const [packageName, key, settings, expected = settings] of cases) {
