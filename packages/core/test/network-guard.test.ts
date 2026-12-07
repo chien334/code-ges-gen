@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { AppNodeBuilder } from "@codevista/core/effect/app-node-builder"
 import { LayerNodePlatform } from "@codevista/util/effect/app-node-platform"
+import { EgressBlockedError } from "@codevista/util/network/egress-guard"
 import { it, refuseNetwork } from "./lib/effect"
 
 describe("test harness network guard", () => {
@@ -18,10 +19,10 @@ describe("test harness network guard", () => {
     expect(violations).toHaveLength(2)
   })
 
-  it.live("the default http client node requests through the harness fetch", () =>
+  it.live("the default http client node requests allowlisted hosts through the harness fetch", () =>
     Effect.gen(function* () {
       const seen: string[] = []
-      const response = yield* HttpClient.get("https://example.invalid/catalog").pipe(
+      const response = yield* HttpClient.get("http://127.0.0.1/catalog").pipe(
         Effect.flatMap((response) => response.text),
         Effect.provide(AppNodeBuilder.build(LayerNodePlatform.httpClient)),
         Effect.provideService(
@@ -36,7 +37,33 @@ describe("test harness network guard", () => {
         ),
       )
       expect(response).toBe("from fetch")
-      expect(seen).toEqual(["https://example.invalid/catalog"])
+      expect(seen).toEqual(["http://127.0.0.1/catalog"])
+    }),
+  )
+
+  it.live("blocks unallowlisted external requests fail-closed before calling the harness fetch", () =>
+    Effect.gen(function* () {
+      const seen: string[] = []
+      const exit = yield* HttpClient.get("https://example.invalid/catalog").pipe(
+        Effect.flatMap((response) => response.text),
+        Effect.provide(AppNodeBuilder.build(LayerNodePlatform.httpClient)),
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          Object.assign(
+            (input: string | URL | Request) => {
+              seen.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)
+              return Promise.resolve(new Response("from fetch"))
+            },
+            { preconnect: fetch.preconnect },
+          ),
+        ),
+        Effect.exit,
+      )
+      expect(exit._tag).toBe("Failure")
+      expect(seen).toEqual([])
+      if (exit._tag === "Failure") {
+        expect(String(exit.cause)).toContain(EgressBlockedError.name)
+      }
     }),
   )
 

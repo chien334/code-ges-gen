@@ -61,6 +61,12 @@ export const make = Effect.fn("PluginModule.make")(function* () {
 // A local plugin's directory (or legacy standalone file), where clients resolve its other parts.
 export function source(target: string, version?: string): Source {
   if (path.isAbsolute(target)) return { type: "local", path: target }
+  if (target.startsWith("file://")) {
+    const parsed = URL.parse(target)
+    if (parsed && parsed.protocol === "file:" && (!parsed.hostname || parsed.hostname === "localhost")) {
+      return { type: "local", path: fileURLToPath(parsed) }
+    }
+  }
   return { type: "package", target, ...(version ? { version } : {}) }
 }
 
@@ -104,24 +110,36 @@ const load = Effect.fn("PluginModule.load")(function* (
   watch: (file: string) => Effect.Effect<void>,
   options?: { readonly install?: boolean },
 ) {
-  const local = path.isAbsolute(operation.target)
+  const fileUrl = operation.target.startsWith("file://") ? URL.parse(operation.target) : undefined
+  if (
+    operation.target.startsWith("file://") &&
+    (!fileUrl || fileUrl.protocol !== "file:" || (fileUrl.hostname && fileUrl.hostname !== "localhost"))
+  ) {
+    return yield* new LoadError({
+      message: `Remote file:// plugin target is disabled in CodeVista air-gap mode: ${operation.target}`,
+    })
+  }
+  const targetPath = fileUrl ? fileURLToPath(fileUrl) : operation.target
+  const local = path.isAbsolute(targetPath)
   const npm = yield* Npm.Service
-  const installed = local
-    ? undefined
-    : options?.install === false
-      ? yield* npm.resolve(operation.target)
-      : yield* npm.add(operation.target)
+  const installed = local ? undefined : yield* npm.resolve(targetPath)
   // Legacy auto-discovery still admits standalone server sources. Configured
   // local plugins always arrive here as directories.
   const entrypoints: Host.Entrypoints =
-    local && (yield* Effect.promise(() => stat(operation.target))).isFile()
-      ? { server: pathToFileURL(operation.target).href }
-      : yield* Effect.sync(() => Host.resolve(installed ?? { directory: operation.target }))
+    local && (yield* Effect.promise(() => stat(targetPath))).isFile()
+      ? { server: pathToFileURL(targetPath).href }
+      : yield* Effect.sync(() => Host.resolve(installed ?? { directory: targetPath }))
   const entrypoint = entrypoints.server
   // A TUI-only package is not the server's to list; the TUI loads it from its own config.
   const found = entrypoint || entrypoints.gui
   if (!local && options?.install === false && !found) return { pending: true as const }
-  if (!found) return yield* new LoadError({ message: `Plugin entrypoint not found: ${operation.target}` })
+  if (!found) {
+    return yield* new LoadError({
+      message: local
+        ? `Plugin entrypoint not found: ${operation.target}`
+        : `Runtime npm plugin installation is disabled in CodeVista air-gap mode (${operation.target}). Pre-install the plugin locally or configure a local filesystem / file:// plugin path instead.`,
+    })
+  }
   yield* Effect.log({ msg: "loading plugin", id: operation.target, entrypoint: found })
   // A package with only a GUI part (and maybe a TUI part) has nothing to run here: its id is its package name, and its
   // other parts load from this listing.
@@ -129,7 +147,7 @@ const load = Effect.fn("PluginModule.load")(function* (
     ? yield* loadServer(entrypoint, local ? sources : undefined, installed?.revision)
     : undefined
   const plugin = server?.plugin ?? {
-    id: Host.packageID(installed ?? { directory: operation.target }),
+    id: Host.packageID(installed ?? { directory: targetPath }),
     effect: () => Effect.void,
   }
   const revision = JSON.stringify([operation, server ? server.version : installed?.revision])

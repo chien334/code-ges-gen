@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { Clock, Deferred, Duration, Effect, Layer, Stream } from "effect"
+import { Deferred, Duration, Effect, Layer, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import type { LanguageModelV3 } from "@ai-sdk/provider"
 import { define } from "@codevista/plugin/effect/plugin"
@@ -209,7 +209,7 @@ describe("PluginSupervisor", () => {
     }),
   )
 
-  it.effect("updates only packages that follow updates, once per check interval", () =>
+  it.effect("blocks runtime package installs, update checks, and updates in air-gap mode without calling npm.add/check/update", () =>
     Effect.gen(function* () {
       const follows = ["latest-plugin@latest", "ranged-plugin@^1.0.0", "github:acme/branch-plugin#dev"]
       packages.stays = ["plain-plugin", "next-plugin@next", "github:acme/default-plugin"]
@@ -219,19 +219,17 @@ describe("PluginSupervisor", () => {
         options: {},
       }))
       packages.available = true
+      packages.checks = 0
       packages.updated = []
       const directory = yield* tmpdirScoped()
       const locations = yield* LocationServiceMap.Service
-      yield* Effect.gen(function* () {
-        yield* Plugin.Service
-        yield* advance(() => packages.updated.length >= follows.length)
-        // Each update reloads and checks again; the newer version is still reported but isn't installed twice.
-        yield* drain
-        expect(packages.updated.toSorted()).toEqual(follows.toSorted())
-        // The next interval's scheduled check installs again.
+      const result = yield* Effect.gen(function* () {
+        const plugins = yield* Plugin.Service
+        yield* plugins.awaitActivation
+        const inventory = yield* plugins.list()
         yield* TestClock.adjust(PluginUpdate.interval)
-        yield* advance(() => packages.updated.length >= follows.length * 2)
         yield* drain
+        return { inventory }
       }).pipe(
         Effect.scoped,
         Effect.provide(locations.get(Location.Ref.make({ directory: AbsolutePath.make(directory.path) }))),
@@ -243,56 +241,28 @@ describe("PluginSupervisor", () => {
           }),
         ),
       )
-      expect(packages.updated.toSorted()).toEqual([...follows, ...follows].toSorted())
-    }),
-  )
 
-  it.effect("checks and updates once per interval, 24 hours after a slow startup", () =>
-    Effect.gen(function* () {
-      source.operations = [{ type: "add", target: "latest-plugin@latest", options: {} }]
-      packages.available = true
-      // Checks take a while, so the first ones finish well after startup.
-      packages.delay = Duration.seconds(10)
-      packages.checks = 0
-      packages.updated = []
-      source.activations = 0
-      const sdk = yield* SdkPlugins.Service
-      const directory = yield* tmpdirScoped()
-      const locations = yield* LocationServiceMap.Service
-      const started = yield* Clock.currentTimeMillis
-      yield* Effect.gen(function* () {
-        const plugins = yield* Plugin.Service
-        yield* advance(() => packages.updated.length === 1)
-        // The update reloads and checks again; the newer version is still reported but isn't installed twice.
-        yield* drain
-        yield* plugins.awaitActivation
-        expect(packages.updated).toEqual(["latest-plugin@latest"])
-        // Other reloads in the same interval reuse the checks.
-        const checks = packages.checks
-        const activations = source.activations
-        yield* sdk.register(greeter("interval-greet", "interval"))
-        yield* advance(() => source.activations > activations)
-        yield* drain
-        yield* plugins.awaitActivation
-        expect(packages.checks).toBe(checks)
-        expect(packages.updated).toHaveLength(1)
-        // The scheduled check exactly one interval after startup checks and installs again.
-        yield* TestClock.adjust(started + PluginUpdate.interval - (yield* Clock.currentTimeMillis))
-        yield* advance(() => packages.updated.length === 2)
-        yield* drain
-        expect(packages.checks).toBeGreaterThan(checks)
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(locations.get(Location.Ref.make({ directory: AbsolutePath.make(directory.path) }))),
-        Effect.ensuring(
-          Effect.sync(() => {
-            source.operations = []
-            packages.available = false
-            packages.delay = Duration.zero
-          }),
-        ),
-      )
-      expect(packages.updated).toEqual(["latest-plugin@latest", "latest-plugin@latest"])
+      const direct = yield* Effect.gen(function* () {
+        const updates = yield* PluginUpdate.Service
+        const checkResult = yield* updates.check("latest-plugin@latest", { refresh: true })
+        const updateError = yield* updates.update("latest-plugin@latest").pipe(Effect.flip)
+        return { checkResult, updateError }
+      }).pipe(Effect.scoped, Effect.provide(AppNodeBuilder.build(PluginUpdate.node, [Global.node.replace(tempGlobalLayer)])))
+
+      expect(packages.checks).toBe(0)
+      expect(packages.updated).toEqual([])
+      expect(direct.checkResult).toBe(false)
+      expect(direct.updateError).toBeInstanceOf(Npm.InstallFailedError)
+      expect(direct.updateError.message).toContain("air-gap mode")
+      for (const target of [...follows, ...packages.stays]) {
+        const item = result.inventory.find(
+          (entry) => entry.source.type === "package" && entry.source.target === target,
+        )
+        expect(item?.state.status).toBe("failed")
+        if (item?.state.status === "failed") {
+          expect(item.state.error).toContain("air-gap mode")
+        }
+      }
     }),
   )
 

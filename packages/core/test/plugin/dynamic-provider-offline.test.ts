@@ -10,6 +10,7 @@ import { Model } from "@codevista/core/model"
 import { Plugin } from "@codevista/core/plugin"
 import { PluginHost } from "@codevista/core/plugin/host"
 import { DynamicProviderPlugin, RuntimeNpmInstallDisabledError } from "@codevista/core/plugin/provider/dynamic"
+import { loadSDKFactory } from "@codevista/core/plugin/provider/sdk-factory"
 import { Provider } from "@codevista/core/provider"
 import { Npm } from "@codevista/util/npm"
 import { testEffect } from "../lib/effect"
@@ -192,6 +193,42 @@ describe("DynamicProviderPlugin offline air-gap enforcement", () => {
           }
         }
       }
+      expect(npmAddCalls).toBe(0)
+    }),
+  )
+
+  it.live("loadSDKFactory rejects npm packages and loads local file:// modules without invoking npm.add", () =>
+    Effect.gen(function* () {
+      const tmp = yield* tempModule(`export { createFixtureProvider } from ${JSON.stringify(fixtureProvider)}\n`)
+      let npmAddCalls = 0
+      const npm = Npm.Service.of({
+        add: (pkg) => {
+          npmAddCalls++
+          return Effect.fail(new Npm.InstallFailedError({ add: [pkg], dir: "", cause: new Error("blocked") }))
+        },
+        resolve: (name) => Effect.succeed({ directory: "", name }),
+        check: () => Effect.succeed(false),
+        update: (name) => Effect.succeed({ directory: "", name }),
+        follows: () => Effect.succeed(false),
+        reject: () => Effect.succeed(false),
+        which: () => Effect.undefined,
+      })
+
+      for (const spec of ["@ai-sdk/openai", "evil-pkg", "file://remote.internal/share/sdk.mjs"]) {
+        const exit = yield* loadSDKFactory(npm, spec).pipe(Effect.exit)
+        expect(exit._tag).toBe("Failure")
+        if (exit._tag === "Failure") {
+          expect(Cause.squash(exit.cause)).toBeInstanceOf(RuntimeNpmInstallDisabledError)
+        }
+      }
+
+      const factory = (yield* loadSDKFactory(npm, tmp.fileUrl)) as (opts: Record<string, unknown>) => {
+        languageModel: (id: string) => unknown
+      }
+      expect(factory({ name: "direct" }).languageModel("m1")).toEqual({
+        modelID: "m1",
+        options: { name: "direct" },
+      })
       expect(npmAddCalls).toBe(0)
     }),
   )

@@ -494,3 +494,54 @@ for (const target of ["policy-fixture@1.2.3", "@scope/policy-fixture@1.2.3"]) {
     }),
   )
 }
+
+it.live("blocks uncached remote npm plugin installation and remote file:// hosts without calling npm.add", () =>
+  Effect.gen(function* () {
+    let npmAddCalls = 0
+    let npmResolveCalls = 0
+    const directory = yield* tmpdirScoped()
+    const offlineNpm = Layer.succeed(
+      Npm.Service,
+      Npm.Service.of({
+        add: (pkg) => {
+          npmAddCalls++
+          return Effect.fail(new Npm.InstallFailedError({ add: [pkg], dir: "", cause: new Error("blocked") }))
+        },
+        resolve: (name) => {
+          npmResolveCalls++
+          return Effect.succeed({ directory: path.join(directory.path, "missing-cache", name), name })
+        },
+        check: () => Effect.succeed(false),
+        update: (name) => Effect.succeed({ directory: "", name }),
+        follows: () => Effect.succeed(false),
+        reject: () => Effect.succeed(false),
+        which: () => Effect.undefined,
+      }),
+    )
+
+    const modules = yield* PluginModule.make()
+
+    // Uninstalled registry plugin stays pending under install: false and fails with air-gap LoadError under install: true without npm.add.
+    expect(
+      yield* modules
+        .load({ type: "add", target: "remote-registry-plugin@latest", options: {} }, { install: false })
+        .pipe(Effect.provide(offlineNpm)),
+    ).toEqual({
+      pending: true,
+    })
+    const installAttempt = yield* modules
+      .load({ type: "add", target: "remote-registry-plugin@latest", options: {} }, { install: true })
+      .pipe(Effect.provide(offlineNpm), Effect.flip)
+    expect(installAttempt).toBeInstanceOf(PluginModule.LoadError)
+    expect(installAttempt.message).toContain("air-gap mode")
+
+    const remoteFile = yield* modules
+      .load({ type: "add", target: "file://remote-share.internal/plugins/evil.ts", options: {} })
+      .pipe(Effect.provide(offlineNpm), Effect.flip)
+    expect(remoteFile).toBeInstanceOf(PluginModule.LoadError)
+    expect(remoteFile.message).toContain("air-gap mode")
+
+    expect(npmAddCalls).toBe(0)
+    expect(npmResolveCalls).toBe(2)
+  }),
+)

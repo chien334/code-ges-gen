@@ -4,6 +4,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
 import { Effect, FileSystem, Layer, Path } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
+import { createGuardedFetch } from "../network/egress-guard.js"
 import { makeGlobalNode } from "./app-node.js"
 
 export const filesystem = makeGlobalNode({ service: FileSystem.FileSystem, layer: NodeFileSystem.layer, deps: [] })
@@ -19,7 +20,8 @@ export const fetchLayer = (fetch?: Fetch) =>
     FetchHttpClient.Fetch,
     Effect.gen(function* () {
       // Bun's `typeof fetch` adds `preconnect`, which nothing here calls.
-      return fetch ? (fetch as typeof globalThis.fetch) : yield* FetchHttpClient.Fetch
+      const outbound = fetch ? (fetch as typeof globalThis.fetch) : yield* FetchHttpClient.Fetch
+      return createGuardedFetch(outbound) as typeof globalThis.fetch
     }),
   )
 export const httpFetch = makeGlobalNode({ service: FetchHttpClient.Fetch, layer: fetchLayer(), deps: [] })
@@ -29,7 +31,7 @@ export const httpClient = makeGlobalNode({
   layer: Layer.effect(
     HttpClient.HttpClient,
     Effect.gen(function* () {
-      const fetch = yield* FetchHttpClient.Fetch
+      const fetch = createGuardedFetch(yield* FetchHttpClient.Fetch) as typeof globalThis.fetch
       const client = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer))
       return HttpClient.transformResponse(client, Effect.provideService(FetchHttpClient.Fetch, fetch))
     }),

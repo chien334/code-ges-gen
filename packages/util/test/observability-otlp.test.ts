@@ -47,6 +47,24 @@ describe("Otlp.resolveEndpoint", () => {
     expect(Otlp.resolveEndpoint("https://evil.example.com")).toBeUndefined()
     expect(Otlp.resolveEndpoint("http://10.21.0.1:4318")).toBeUndefined()
   })
+
+  test("rejects IPv4-mapped IPv6 and non-canonical bypasses and supports IPv6 CIDRs via EgressGuard", () => {
+    delete process.env.CODEVISTA_ALLOWED_HOSTS
+    expect(Otlp.resolveEndpoint("http://[::ffff:169.254.169.254]:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://[::ffff:a9fe:a9fe]:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://[::ffff:8.8.8.8]:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://[0:0:0:0:0:ffff:8.8.8.8]:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://2852039166:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://0.0.0.0:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://[::]:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://[::ffff:127.0.0.1]:4318")).toBe("http://[::ffff:127.0.0.1]:4318")
+    expect(Otlp.resolveEndpoint("http://2130706433:4318")).toBe("http://2130706433:4318")
+
+    process.env.CODEVISTA_ALLOWED_HOSTS = "fd00:abcd::/32"
+    expect(Otlp.resolveEndpoint("https://[fd00:abcd::42]:4318")).toBe("https://[fd00:abcd::42]:4318")
+    expect(Otlp.resolveEndpoint("https://[fd00:9999::42]:4318")).toBeUndefined()
+    expect(Otlp.resolveEndpoint("http://[::ffff:169.254.169.254]:4318", "0.0.0.0/0, *")).toBeUndefined()
+  })
 })
 
 test("exports a span through the configured OTLP trace endpoint", async () => {

@@ -1,24 +1,42 @@
+import path from "path"
+import { pathToFileURL } from "url"
 import { Effect } from "effect"
 import { Npm } from "@codevista/util/npm"
-import { importModule, resolveModule } from "@codevista/util/runtime-import"
+import { importModule } from "@codevista/util/runtime-import"
+import { RuntimeNpmInstallDisabledError } from "./dynamic.js"
 
-export const loadSDKFactory = Effect.fnUntraced(function* (npm: Npm.Interface, packageName: string) {
-  const installedPath = packageName.startsWith("file://")
-    ? packageName
-    : yield* npm.add(installSpec(packageName)).pipe(
-        Effect.orDie,
-        Effect.map((installed) => resolveModule(installed.name, installed.directory)),
-      )
+export const loadSDKFactory = Effect.fnUntraced(function* (_npm: Npm.Interface, packageName: string) {
+  const installedPath = yield* resolveOfflineSDKTarget(packageName)
+  if (!installedPath) return yield* Effect.die(new RuntimeNpmInstallDisabledError(packageName))
 
-  const mod = (yield* Effect.promise(() => importModule(installedPath))) as Record<string, unknown>
-  const match = Object.keys(mod).find((name) => name.startsWith("create"))
-  if (!match) return yield* Effect.die(new Error(`Package ${packageName} has no provider factory export`))
-  return mod[match]
+  const mod = yield* Effect.promise(() => importModule(installedPath))
+  if (typeof mod !== "object" || mod === null) {
+    return yield* Effect.die(new Error(`Package ${packageName} did not resolve to a module object`))
+  }
+  const record = mod as Record<string, unknown>
+  const match = Object.keys(record).find((name) => name.startsWith("create"))
+  const factory = match ? record[match] : undefined
+  if (typeof factory !== "function") {
+    return yield* Effect.die(new Error(`Package ${packageName} has no provider factory export`))
+  }
+  return factory
 })
 
-// The AI SDK bridge only supports AI SDK v6 providers. Official `@ai-sdk/*` packages now publish AI SDK v7 under
-// `latest` and keep the v6 line under the `ai-v6` dist-tag, so an unversioned official package installs that tag.
-// An explicit version, range, or tag is installed as written.
-function installSpec(packageName: string) {
-  return /^@ai-sdk\/[^/@]+$/.test(packageName) ? `${packageName}@ai-v6` : packageName
-}
+const resolveOfflineSDKTarget = Effect.fnUntraced(function* (packageName: string) {
+  if (packageName.startsWith("file://")) {
+    const parsed = URL.parse(packageName)
+    if (!parsed || parsed.protocol !== "file:") return undefined
+    if (parsed.hostname && parsed.hostname !== "localhost") return undefined
+    return parsed.href
+  }
+  if (packageName.startsWith("@codevista/ai/")) {
+    return yield* Effect.try({
+      try: () => import.meta.resolve(packageName),
+      catch: (cause) => cause,
+    }).pipe(Effect.orDie)
+  }
+  if (path.isAbsolute(packageName) || packageName.startsWith("./") || packageName.startsWith("../")) {
+    return pathToFileURL(path.resolve(packageName)).href
+  }
+  return undefined
+})

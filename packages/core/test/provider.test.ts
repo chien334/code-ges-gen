@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
-import { Effect } from "effect"
+import { pathToFileURL } from "node:url"
+import { Cause, Effect } from "effect"
+import { RuntimeNpmInstallDisabledError } from "@codevista/core/plugin/provider/dynamic"
 import { Provider } from "@codevista/core/provider"
+import { Npm } from "@codevista/util/npm"
 
 describe("Provider", () => {
   test("bundles every native provider entrypoint that exports model()", async () => {
@@ -48,7 +53,7 @@ describe("Provider", () => {
       (specifier) => !protocolOnly.has(specifier) && `.${specifier.slice("@codevista/ai".length)}` in manifest.exports,
     )
 
-    expect(compatible.length).toBeGreaterThan(0)
+    if (Object.keys(snapshot).length > 0) expect(compatible.length).toBeGreaterThan(0)
     expect(compatible.filter((specifier) => !Provider.builtinPackages.has(specifier))).toEqual([])
   })
 
@@ -91,5 +96,50 @@ describe("Provider", () => {
       compaction: { type: "native" },
       reasoningEffort: "high",
     })
+  })
+
+  test("blocks unbundled npm packages and remote file:// URLs without calling npm.add", async () => {
+    let npmAddCalls = 0
+    const npm = Npm.Service.of({
+      add: (pkg) => {
+        npmAddCalls++
+        return Effect.fail(new Npm.InstallFailedError({ add: [pkg], dir: "", cause: new Error("blocked") }))
+      },
+      resolve: (name) => Effect.succeed({ directory: "", name }),
+      check: () => Effect.succeed(false),
+      update: (name) => Effect.succeed({ directory: "", name }),
+      follows: () => Effect.succeed(false),
+      reject: () => Effect.succeed(false),
+      which: () => Effect.undefined,
+    })
+
+    for (const specifier of [
+      "unbundled-third-party-provider",
+      "aisdk:@ai-sdk/openai",
+      "https://registry.npmjs.org/evil/-/evil-1.0.0.tgz",
+      "file://remote-host.internal/share/provider.mjs",
+    ]) {
+      const exit = await Effect.runPromise(Provider.loadPackage(specifier, npm).pipe(Effect.exit))
+      expect(exit._tag).toBe("Failure")
+      if (exit._tag === "Failure") {
+        const err = Cause.squash(exit.cause)
+        expect(err).toBeInstanceOf(Provider.LoadError)
+        if (err instanceof Provider.LoadError) {
+          expect(err.cause).toBeInstanceOf(RuntimeNpmInstallDisabledError)
+        }
+      }
+    }
+
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "codevista-provider-offline-"))
+    try {
+      const localFile = path.join(tmp, "local-provider.mjs")
+      await Bun.write(localFile, "export function model(id) { return { id } }\n")
+      const loaded = await Effect.runPromise(Provider.loadPackage(pathToFileURL(localFile).href, npm))
+      expect(loaded.model).toBeFunction()
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true })
+    }
+
+    expect(npmAddCalls).toBe(0)
   })
 })

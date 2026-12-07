@@ -8,7 +8,7 @@ import { HttpTimeout } from "@codevista/ai/effect"
 import type { ProviderPackage } from "@codevista/ai/internal"
 import { Npm } from "@codevista/util/npm"
 import type { DeepMutable } from "./schema.js"
-import { importModule, resolveModule } from "@codevista/util/runtime-import"
+import { importModule } from "@codevista/util/runtime-import"
 import { Bus } from "./bus.js"
 import { Integration } from "./integration.js"
 import { State } from "./state.js"
@@ -17,6 +17,7 @@ import { Credential } from "@codevista/schema/credential"
 import { Location } from "./location.js"
 import { freeze } from "immer"
 import { AISDKNative } from "./aisdk-native.js"
+import { RuntimeNpmInstallDisabledError } from "./plugin/provider/dynamic.js"
 
 export { AISDK_PREFIX, aisdk, isAISDK, mergeHeaders, mergeOverlay, packageName } from "./aisdk-native.js"
 
@@ -54,33 +55,30 @@ const builtins = new Map<string, () => Promise<unknown>>([
 /** Native `@codevista/ai/providers/*` entrypoints bundled with Core and loadable by name from config. */
 export const builtinPackages: ReadonlySet<string> = new Set(builtins.keys())
 
-export const loadPackage = Effect.fn("Provider.loadPackage")(function* (input: string, npm?: Npm.Interface) {
+export const loadPackage = Effect.fn("Provider.loadPackage")(function* (input: string, _npm?: Npm.Interface) {
   const specifier = AISDKNative.packageName(input)
   const builtin = builtins.get(specifier)
   if (builtin) return yield* importPackage(specifier, specifier, builtin)
   const resolved = yield* Effect.sync(() => {
-    if (specifier.startsWith("file://") || specifier.startsWith("@codevista/ai/")) return specifier
+    if (specifier.startsWith("file://")) {
+      const parsed = URL.parse(specifier)
+      if (!parsed || parsed.protocol !== "file:") return undefined
+      if (parsed.hostname && parsed.hostname !== "localhost") return undefined
+      return parsed.href
+    }
+    if (specifier.startsWith("@codevista/ai/")) return specifier
     try {
-      return import.meta.resolve(specifier)
+      const target = import.meta.resolve(specifier)
+      return target.startsWith("file://") ? target : undefined
     } catch {
       return undefined
     }
   })
   if (resolved) return yield* importPackage(specifier, resolved)
-  if (!npm) {
-    return yield* new LoadError({
-      package: specifier,
-      cause: new Error(`Provider package ${specifier} is not installed`),
-    })
-  }
-  const parts = specifier.split("/")
-  const root = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : (parts[0] ?? specifier)
-  const installed = yield* npm.add(root).pipe(Effect.mapError((cause) => new LoadError({ package: specifier, cause })))
-  const entrypoint = yield* Effect.try({
-    try: () => resolveModule(specifier, installed.directory),
-    catch: (cause) => new LoadError({ package: specifier, cause }),
+  return yield* new LoadError({
+    package: specifier,
+    cause: new RuntimeNpmInstallDisabledError(specifier),
   })
-  return yield* importPackage(specifier, entrypoint)
 })
 
 const settingsKeys = Struct.keys(Provider.Settings.schema.fields)

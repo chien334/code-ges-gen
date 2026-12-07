@@ -5,6 +5,7 @@ import { LayerNode } from "./effect/layer-node.js"
 import { Layer, Logger, References, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { OtlpExporter, OtlpSerialization } from "effect/observability"
+import { EgressGuard } from "./network/egress-guard.js"
 import { Logging } from "./observability/logging.js"
 import { Otlp } from "./observability/otlp.js"
 
@@ -42,7 +43,16 @@ export function layer(
   ).pipe(
     Layer.provide(LayerNode.compile(filesystem)),
     Layer.provide(OtlpSerialization.layerJson),
-    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(
+      FetchHttpClient.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            FetchHttpClient.Fetch,
+            EgressGuard.createGuardedFetch(globalThis.fetch) as typeof globalThis.fetch,
+          ),
+        ),
+      ),
+    ),
     Layer.provide(OtlpExporter.layerFlusher),
     Layer.orDie,
     Layer.merge(Layer.succeed(References.MinimumLogLevel, Logging.minimumLogLevel())),

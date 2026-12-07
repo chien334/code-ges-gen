@@ -1,6 +1,7 @@
 import { Layer, Tracer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { OtlpExporter, OtlpLogger, OtlpSerialization, OtlpTracer } from "effect/observability"
+import { EgressGuard } from "../network/egress-guard.js"
 import { runID } from "./shared.js"
 
 export interface Options {
@@ -43,66 +44,13 @@ function resourceAttributes() {
   }
 }
 
-function normalizeHost(hostname: string): string {
-  const unwrapped = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname
-  return unwrapped.toLowerCase().replace(/\.$/, "")
-}
-
-function parseIPv4(value: string): number | undefined {
-  const parts = value.split(".")
-  if (parts.length !== 4) return undefined
-  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : -1))
-  if (octets.some((octet) => octet < 0 || octet > 255)) return undefined
-  return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0
-}
-
-function matchIPv4Cidr(host: string, cidr: string): boolean {
-  const ip = parseIPv4(host)
-  if (ip === undefined) return false
-  const slash = cidr.indexOf("/")
-  if (slash < 1) return false
-  const network = parseIPv4(cidr.slice(0, slash))
-  const prefixText = cidr.slice(slash + 1)
-  if (network === undefined || !/^\d{1,2}$/.test(prefixText)) return false
-  const prefix = Number(prefixText)
-  if (prefix < 0 || prefix > 32) return false
-  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0
-  return (ip & mask) === (network & mask)
-}
-
-function isLoopbackHost(host: string): boolean {
-  if (host === "localhost" || host.endsWith(".localhost")) return true
-  if (host === "::1" || host === "0:0:0:0:0:0:0:1") return true
-  return matchIPv4Cidr(host, "127.0.0.0/8")
-}
-
-function matchesAllowEntry(host: string, rawEntry: string): boolean {
-  const entry = normalizeHost(rawEntry)
-  if (!entry) return false
-  if (entry.includes("/")) return matchIPv4Cidr(host, entry)
-  if (entry.startsWith("*.")) {
-    const suffix = entry.slice(1)
-    return host.length > suffix.length && host.endsWith(suffix)
-  }
-  return host === entry
-}
-
-export function resolveEndpoint(
-  endpoint?: string,
-  allowedHosts = process.env.CODEVISTA_ALLOWED_HOSTS,
-): string | undefined {
+export function resolveEndpoint(endpoint?: string, allowedHosts?: string): string | undefined {
   if (!endpoint) return undefined
-  const parsed = URL.parse(endpoint)
-  if (!parsed) return undefined
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
-  const host = normalizeHost(parsed.hostname)
-  if (isLoopbackHost(host)) return endpoint
-  const entries = (allowedHosts ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-  if (entries.some((entry) => matchesAllowEntry(host, entry))) return endpoint
-  return undefined
+  const decision =
+    allowedHosts !== undefined
+      ? EgressGuard.checkHttpAllowed(endpoint, { allowedHosts: EgressGuard.parseEnvAllowedHosts(allowedHosts) })
+      : EgressGuard.checkHttpAllowed(endpoint)
+  return decision.ok ? endpoint : undefined
 }
 
 export function resource(app: App = { client: "codevista", version: "unknown", channel: "local" }): {
@@ -147,7 +95,16 @@ export function tracingLayer(options: Options | undefined, app: App) {
     }),
   ).pipe(
     Layer.provide(OtlpSerialization.layerJson),
-    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(
+      FetchHttpClient.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            FetchHttpClient.Fetch,
+            EgressGuard.createGuardedFetch(globalThis.fetch) as typeof globalThis.fetch,
+          ),
+        ),
+      ),
+    ),
     Layer.provide(OtlpExporter.layerFlusher),
   )
 }

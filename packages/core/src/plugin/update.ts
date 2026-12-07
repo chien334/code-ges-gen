@@ -1,6 +1,6 @@
 export * as PluginUpdate from "./update.js"
 
-import { Context, Effect, Exit, Layer, Option, PubSub, Stream } from "effect"
+import { Context, Effect, Layer, PubSub, Stream } from "effect"
 import { Npm } from "@codevista/util/npm"
 import { EffectFlock } from "@codevista/util/effect-flock"
 import { makeGlobalNode } from "@codevista/util/effect/app-node"
@@ -30,8 +30,6 @@ const layer = Layer.effect(
   Effect.gen(function* () {
     const npm = yield* Npm.Service
     const locks = KeyedMutex.makeUnsafe<string>()
-    // A result stays fresh until its interval ends, however late in the interval it was checked. A fixed age from the
-    // check would still be fresh when the next interval starts, skipping that interval's check.
     const status = new Map<string, { readonly outdated: boolean; readonly cycle: number }>()
     const changes = yield* PubSub.unbounded<Change>()
     const intervals = yield* PubSub.unbounded<number>()
@@ -45,39 +43,26 @@ const layer = Layer.effect(
     }
 
     return Service.of({
-      check: (target, options) =>
+      check: (target) =>
         locks.withLock(target)(
-          Effect.gen(function* () {
-            const checking = cycle
-            const previous = status.get(target)
-            if (!options?.refresh && previous?.cycle === checking) return previous.outdated
-            const outdated = yield* npm.check(target).pipe(
-              Effect.tapCause((cause) => Effect.logWarning("failed to check plugin update", { target, cause })),
-              Effect.option,
-            )
-            const value = Option.getOrElse(outdated, () => previous?.outdated ?? false)
-            status.set(target, { outdated: value, cycle: checking })
-            if ((previous?.outdated ?? false) !== value)
-              yield* PubSub.publish(changes, { target, outdated: value, updating: false })
-            return value
+          Effect.sync(() => {
+            // Runtime npm registry update checks are disabled in CodeVista air-gap mode.
+            status.set(target, { outdated: false, cycle })
+            return false
           }),
         ),
-      // Serialize per target so a concurrent update cannot clear the in-progress flag of another still running.
+      // Runtime npm package updates are disabled in CodeVista air-gap mode.
       update: (target) =>
         locks.withLock(target)(
           Effect.gen(function* () {
-            const outdated = status.get(target)?.outdated ?? false
-            yield* PubSub.publish(changes, { target, outdated, updating: true })
-            yield* npm.update(target).pipe(
-              Effect.tap(() => Effect.sync(() => status.delete(target))),
-              Effect.onExit((exit) =>
-                PubSub.publish(changes, {
-                  target,
-                  outdated: Exit.isSuccess(exit) ? false : outdated,
-                  updating: false,
-                }),
+            yield* PubSub.publish(changes, { target, outdated: false, updating: false })
+            return yield* new Npm.InstallFailedError({
+              add: [target],
+              dir: "",
+              cause: new Error(
+                `Runtime npm package updates are disabled in CodeVista air-gap mode (blocked "${target}")`,
               ),
-            )
+            })
           }),
         ),
       changes: () => Stream.fromPubSub(changes),

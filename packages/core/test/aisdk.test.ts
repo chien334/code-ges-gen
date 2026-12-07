@@ -745,7 +745,7 @@ testEffect(Layer.empty).effect("sends AI SDK requests through the embedder's fet
         })
       })
       const resolved = yield* aisdk.model(
-        model("@ai-sdk/openai-compatible", { apiKey: "test", baseURL: "https://example.test/v1" }),
+        model("@ai-sdk/openai-compatible", { apiKey: "test", baseURL: "https://localhost/v1" }),
       )
       return yield* ai.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(Effect.provide(client))
     }).pipe(
@@ -754,7 +754,7 @@ testEffect(Layer.empty).effect("sends AI SDK requests through the embedder's fet
       ),
     )
 
-    expect(sent).toEqual(["https://example.test/v1/chat/completions"])
+    expect(sent).toEqual(["https://localhost/v1/chat/completions"])
     expect(Message.text(response.message)).toBe("embedded")
   }),
 )
