@@ -320,8 +320,8 @@ describe("CLI alias workflow commands", () => {
       expect(harness.prompts).toHaveLength(0)
       const skillsText = harness.synthetics.at(-1)?.text ?? ""
       expect(skillsText).toContain("profile: `compact`")
-      expect(skillsText).toContain("Bundled skills total: 26")
-      expect(skillsText).toContain("Active: 25 (auto-routed: 10, manual: 15")
+      expect(skillsText).toContain("Bundled skills total: 0")
+      expect(skillsText).toContain("Active: 0 (auto-routed: 0, manual: 0")
 
       yield* command.execute({
         name: "agents",

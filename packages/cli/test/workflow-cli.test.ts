@@ -59,7 +59,7 @@ function runGit(cwd: string, args: readonly string[]): void {
 }
 
 describe("codevista skills & workflow CLI commands", () => {
-  test("skills list --json outputs all 26 skills with full profile by default", async () => {
+  test("skills list --json outputs 0 bundled skills with full profile flag", async () => {
     const result = await runCli(["skills", "list", "--json"])
     expect(result.exitCode).toBe(0)
     const parsed = JSON.parse(result.stdout) as {
@@ -71,15 +71,14 @@ describe("codevista skills & workflow CLI commands", () => {
       skills: Array<{ id: string; active: boolean; autoinvoke: boolean; mode: string; fileCount: number }>
     }
     expect(parsed.profile).toBe("full")
-    expect(parsed.total).toBe(26)
-    expect(parsed.activeCount).toBe(26)
-    expect(parsed.autoCount).toBe(26)
+    expect(parsed.total).toBe(0)
+    expect(parsed.activeCount).toBe(0)
+    expect(parsed.autoCount).toBe(0)
     expect(parsed.manualCount).toBe(0)
-    expect(parsed.skills).toHaveLength(26)
-    expect(parsed.skills.every((item) => item.active && item.autoinvoke && item.mode === "auto")).toBe(true)
+    expect(parsed.skills).toHaveLength(0)
   })
 
-  test("skills list --profile compact --json outputs 10 auto and 16 manual skills", async () => {
+  test("skills list --profile compact --json outputs 0 bundled skills", async () => {
     const result = await runCli(["skills", "list", "--profile", "compact", "--json"])
     expect(result.exitCode).toBe(0)
     const parsed = JSON.parse(result.stdout) as {
@@ -91,12 +90,11 @@ describe("codevista skills & workflow CLI commands", () => {
       skills: Array<{ id: string; active: boolean; autoinvoke: boolean; mode: string }>
     }
     expect(parsed.profile).toBe("compact")
-    expect(parsed.total).toBe(26)
-    expect(parsed.activeCount).toBe(26)
-    expect(parsed.autoCount).toBe(10)
-    expect(parsed.manualCount).toBe(16)
-    expect(parsed.skills.filter((item) => item.mode === "auto")).toHaveLength(10)
-    expect(parsed.skills.filter((item) => item.mode === "manual")).toHaveLength(16)
+    expect(parsed.total).toBe(0)
+    expect(parsed.activeCount).toBe(0)
+    expect(parsed.autoCount).toBe(0)
+    expect(parsed.manualCount).toBe(0)
+    expect(parsed.skills).toHaveLength(0)
   })
 
   test("skills list --profile off --json reports 0 active skills", async () => {
@@ -111,11 +109,11 @@ describe("codevista skills & workflow CLI commands", () => {
       skills: Array<{ active: boolean; autoinvoke: boolean; mode: string }>
     }
     expect(parsed.profile).toBe("off")
-    expect(parsed.total).toBe(26)
+    expect(parsed.total).toBe(0)
     expect(parsed.activeCount).toBe(0)
     expect(parsed.autoCount).toBe(0)
     expect(parsed.manualCount).toBe(0)
-    expect(parsed.skills.every((item) => !item.active && !item.autoinvoke && item.mode === "off")).toBe(true)
+    expect(parsed.skills).toHaveLength(0)
   })
 
   test("workflow presets --json outputs 4 pipelines, 10 commands, 5 agents, and 4 cron presets", async () => {
@@ -142,9 +140,7 @@ describe("codevista skills & workflow CLI commands", () => {
   test("renders localized Vietnamese output for --locale vi on skills and workflow commands", async () => {
     const skillsRes = await runCli(["--locale", "vi", "skills", "list", "--profile", "compact"])
     expect(skillsRes.exitCode).toBe(0)
-    expect(skillsRes.stdout).toContain("Kỹ năng ngoại tuyến tích hợp (26)")
-    expect(skillsRes.stdout).toContain(`[${CLI_VI["cli.skills.mode.auto"]}]`)
-    expect(skillsRes.stdout).toContain(`[${CLI_VI["cli.skills.mode.manual"]}]`)
+    expect(skillsRes.stdout).toContain("Kỹ năng ngoại tuyến tích hợp (0)")
 
     const workflowRes = await runCli(["--locale", "vi", "workflow", "presets"])
     expect(workflowRes.exitCode).toBe(0)

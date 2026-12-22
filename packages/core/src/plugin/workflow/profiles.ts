@@ -27,21 +27,10 @@ export interface ResolvedWorkflowSettings {
   readonly disabledAgents: ReadonlySet<string>
 }
 
-export const COMPACT_CORE_SKILLS: ReadonlySet<string> = new Set([
-  "spec-driven-development",
-  "planning-and-task-breakdown",
-  "incremental-implementation",
-  "test-driven-development",
-  "debugging-and-error-recovery",
-  "code-review-and-quality",
-  "code-simplification",
-  "security-and-hardening",
-  "git-workflow-and-versioning",
-  "shipping-and-launch",
-])
+export const COMPACT_CORE_SKILLS: ReadonlySet<string> = new Set<string>()
 
 const DEFAULT_SETTINGS: ResolvedWorkflowSettings = {
-  profile: "full",
+  profile: "off",
   approvalMode: "semi-auto",
   secretScan: true,
   simplifyIgnore: true,

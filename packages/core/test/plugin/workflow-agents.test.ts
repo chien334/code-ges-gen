@@ -66,9 +66,16 @@ const registerAgents = Effect.fnUntraced(function* (workflows?: WorkflowSettings
 })
 
 describe("WorkflowAgentsPlugin.Plugin", () => {
-  it.effect("registers all 5 specialist subagents by default with non-empty metadata and offline directive", () =>
+  it.effect("registers zero specialist subagents by default (profile off)", () =>
     Effect.gen(function* () {
       const { agent } = yield* registerAgents()
+      expect(yield* agent.list()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("registers all 5 specialist subagents under full profile with non-empty metadata and offline directive", () =>
+    Effect.gen(function* () {
+      const { agent } = yield* registerAgents({ profile: "full" })
       const registered = yield* agent.list()
 
       expect(registered).toHaveLength(5)
@@ -88,7 +95,7 @@ describe("WorkflowAgentsPlugin.Plugin", () => {
 
   it.effect("enforces strict read-only permissions on the 4 auditor subagents", () =>
     Effect.gen(function* () {
-      const { agent } = yield* registerAgents()
+      const { agent } = yield* registerAgents({ profile: "full" })
 
       for (const id of READ_ONLY_AUDITORS) {
         const info = yield* agent.get(Agent.ID.make(id))
@@ -113,7 +120,7 @@ describe("WorkflowAgentsPlugin.Plugin", () => {
 
   it.effect("allows test-engineer to edit, write, and patch while blocking question, subagent, and web tools", () =>
     Effect.gen(function* () {
-      const { agent } = yield* registerAgents()
+      const { agent } = yield* registerAgents({ profile: "full" })
       const info = yield* agent.get(Agent.ID.make("test-engineer"))
 
       expect(info).toBeDefined()
@@ -144,6 +151,7 @@ describe("WorkflowAgentsPlugin.Plugin", () => {
   it.effect("omits only agents listed in workflows.disabledAgents", () =>
     Effect.gen(function* () {
       const { agent } = yield* registerAgents({
+        profile: "full",
         disabledAgents: ["accessibility-auditor", "web-performance-auditor"],
       })
       const ids = new Set((yield* agent.list()).map((item) => item.id as string))
@@ -159,7 +167,7 @@ describe("WorkflowAgentsPlugin.Plugin", () => {
 
   it.effect("injects the Vietnamese output directive when workflows.outputLocale is vi", () =>
     Effect.gen(function* () {
-      const { agent } = yield* registerAgents({ outputLocale: "vi" })
+      const { agent } = yield* registerAgents({ profile: "full", outputLocale: "vi" })
       const registered = yield* agent.list()
 
       expect(registered).toHaveLength(5)

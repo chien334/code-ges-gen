@@ -32,16 +32,16 @@ function configLayer(workflows?: WorkflowSettings) {
 }
 
 describe("generated workflow barrels", () => {
-  test("contain exact bundled counts: 26 skills, 29 sub-files, 5 agents, 10 commands", () => {
+  test("contain exact bundled counts: 0 skills, 0 sub-files, 5 agents, 10 commands", () => {
     const subfileCount = WORKFLOW_SKILLS.reduce(
       (sum, skill) => sum + (skill.files ? Object.keys(skill.files).length : 0),
       0,
     )
-    expect(WORKFLOW_SKILLS).toHaveLength(26)
-    expect(subfileCount).toBe(29)
+    expect(WORKFLOW_SKILLS).toHaveLength(0)
+    expect(subfileCount).toBe(0)
     expect(WORKFLOW_AGENTS).toHaveLength(5)
     expect(WORKFLOW_COMMANDS).toHaveLength(10)
-    expect(COMPACT_CORE_SKILLS.size).toBe(10)
+    expect(COMPACT_CORE_SKILLS.size).toBe(0)
   })
 
   test("all bundled entries have non-empty metadata/content and zero legacy scope strings", () => {
@@ -73,16 +73,11 @@ describe("generated workflow barrels", () => {
       expect(cmd.prompt.length).toBeGreaterThan(0)
       expect(cmd.prompt).not.toContain(legacyScope)
     }
-
-    const sdd = WORKFLOW_SKILLS.find((skill) => skill.id === "source-driven-development")
-    const devtools = WORKFLOW_SKILLS.find((skill) => skill.id === "browser-testing-with-devtools")
-    expect(sdd?.content).toContain("## CodeVista Local-Only Note")
-    expect(devtools?.content).toContain("## CodeVista Local-Only Note")
   })
 })
 
 describe("WorkflowSkillsPlugin.Plugin", () => {
-  it.effect("registers all 26 skills with autoinvoke=true and attached sub-files under full profile", () =>
+  it.effect("registers zero bundled skills under full profile after vendor skill removal", () =>
     Effect.gen(function* () {
       const skills = yield* Skill.Service
       yield* WorkflowSkillsPlugin.Plugin.effect(
@@ -96,22 +91,11 @@ describe("WorkflowSkillsPlugin.Plugin", () => {
       ).pipe(Effect.provide(configLayer({ profile: "full" })))
 
       const registered = yield* skills.list()
-      expect(registered).toHaveLength(26)
-      expect(registered.every((item) => item.autoinvoke === true)).toBe(true)
-      expect<string | undefined>(registered[0]?.path).toBe(`skill://${registered[0]?.id}/SKILL.md`)
-
-      const cddFiles = yield* skills.files(Skill.ID.make("constraint-driven-development"))
-      expect(cddFiles?.map(String)).toEqual(["references/floor-guard.md", "scripts/quality-gate.mjs"])
-
-      const scriptPath = Skill.parseFilePath("scripts/quality-gate.mjs")
-      expect(scriptPath).toBeDefined()
-      if (!scriptPath) return
-      const bytes = yield* skills.read(Skill.ID.make("constraint-driven-development"), scriptPath)
-      expect(new TextDecoder().decode(bytes).length).toBeGreaterThan(0)
+      expect(registered).toHaveLength(0)
     }),
   )
 
-  it.effect("enables autoinvoke only on the 10 compact core skills under compact profile", () =>
+  it.effect("registers zero bundled skills under compact profile with empty COMPACT_CORE_SKILLS", () =>
     Effect.gen(function* () {
       const skills = yield* Skill.Service
       yield* WorkflowSkillsPlugin.Plugin.effect(
@@ -125,12 +109,8 @@ describe("WorkflowSkillsPlugin.Plugin", () => {
       ).pipe(Effect.provide(configLayer({ profile: "compact" })))
 
       const registered = yield* skills.list()
-      expect(registered).toHaveLength(26)
-
-      const enabled = registered.filter((item) => item.autoinvoke === true).map((item) => item.id as string)
-      const disabled = registered.filter((item) => item.autoinvoke === false)
-      expect(enabled.toSorted()).toEqual(Array.from(COMPACT_CORE_SKILLS).toSorted())
-      expect(disabled).toHaveLength(16)
+      expect(registered).toHaveLength(0)
+      expect(COMPACT_CORE_SKILLS.size).toBe(0)
     }),
   )
 
@@ -152,7 +132,7 @@ describe("WorkflowSkillsPlugin.Plugin", () => {
     }),
   )
 
-  it.effect("excludes skills listed in disabledSkills", () =>
+  it.effect("handles disabledSkills cleanly when no bundled workflow skills exist", () =>
     Effect.gen(function* () {
       const skills = yield* Skill.Service
       yield* WorkflowSkillsPlugin.Plugin.effect(
@@ -166,10 +146,7 @@ describe("WorkflowSkillsPlugin.Plugin", () => {
       ).pipe(Effect.provide(configLayer({ profile: "full", disabledSkills: ["idea-refine", "interview-me"] })))
 
       const registered = yield* skills.list()
-      const ids = new Set(registered.map((item) => item.id as string))
-      expect(registered).toHaveLength(24)
-      expect(ids.has("idea-refine")).toBe(false)
-      expect(ids.has("interview-me")).toBe(false)
+      expect(registered).toHaveLength(0)
     }),
   )
 })
@@ -177,7 +154,7 @@ describe("WorkflowSkillsPlugin.Plugin", () => {
 describe("workflow profiles and locale directive helpers", () => {
   test("readWorkflowSettings applies defaults and extracts nested workflows config", () => {
     const defaults = readWorkflowSettings(undefined)
-    expect(defaults.profile).toBe("full")
+    expect(defaults.profile).toBe("off")
     expect(defaults.approvalMode).toBe("semi-auto")
     expect(defaults.secretScan).toBe(true)
     expect(defaults.simplifyIgnore).toBe(true)

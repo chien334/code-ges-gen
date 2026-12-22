@@ -502,7 +502,9 @@ describe("WorkflowHooksPlugin", () => {
       yield* config.setEntries([
         new Document({
           type: "document",
-          info: Object.assign(new Info({}), { workflows: { secretScan: false, simplifyIgnore: true } }),
+          info: Object.assign(new Info({}), {
+            workflows: { profile: "full", secretScan: false, simplifyIgnore: true },
+          }),
         }),
       ])
       const toggledOff = yield* hooks
